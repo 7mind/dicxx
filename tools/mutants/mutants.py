@@ -1554,6 +1554,21 @@ definitions.noticed('seal: the choices of a condition are checked after its repe
     data.tags = unique_choices(data.tags);''', '''    data.tags = unique_choices(data.tags);
     std::vector<std::string> of_choices = check_choices(data.tags);''')
 
+# ---- a definition on its way into a module: copied and moved from one step of the DSL to the next ----
+definitions.noticed('moves: a definition that is moved on loses its condition', BINDING, (PLANNER_TEST, MODULE_TEST),
+                    '''        : Counted(), key(std::move(other.key)), kind(other.kind), tags(std::move(other.tags)),''',
+                    '''        : Counted(), key(std::move(other.key)), kind(other.kind),''')
+definitions.noticed('moves: a definition that is moved on loses its defects', BINDING, (MODULE_TEST, PLANNER_TEST),
+                    '''          defects(std::move(other.defects)), subcontext(std::move(other.subcontext)) {}''',
+                    '''          subcontext(std::move(other.subcontext)) {}''')
+definitions.noticed('copies: what a provider says is copied without its defects', PROVIDER,
+                    (FUNCTOID_COMBINATORS_TEST, FUNCTOID_EXTRACTION_TEST, MODULE_TEST),
+                    '''          state(other.state), defects(other.defects) {}''', '''          state(other.state) {}''')
+definitions.noticed('copies: the definition of a subcontext is copied without its local dependencies', MODULE,
+                    (SUBCONTEXT_TEST, SHAPE_TEST),
+                    '''        : Counted(), module(other.module), locals(other.locals), result(other.result), extract(other.extract),''',
+                    '''        : Counted(), module(other.module), result(other.result), extract(other.extract),''')
+
 # ---- what a result and a parameter may be ----
 definitions.noticed('factory: a component parameter of the constructor is not held to the rules of a provider',
                     'include/dicxx/factory.hpp',
