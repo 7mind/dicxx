@@ -434,3 +434,40 @@ TEST(which_definition_stands_where_is_part_of_the_shape) {
         CHECK_EQ(alike::limit_of(*joined), 100);
     }
 }
+
+namespace elsewhere {
+
+struct Port {
+    int value;
+};
+struct Listener {
+    explicit Listener(const Port& port) : port(port.value) {}
+    int port;
+};
+
+// two functions, written at two places, that build modules of one shape
+constexpr Module first() { return module(make<Port>().from_value(Port{80}), make<Listener>()); }
+constexpr Module second() {
+    const auto listener = make<Listener>();
+    const auto port = make<Port>().from_value(Port{8080});
+    return module(port, listener);
+}
+
+constexpr StaticPlan first_plan = plan_static(first, {}, roots<Listener>());
+static_assert(first_plan.ok(), first_plan.message());
+
+}  // namespace elsewhere
+
+// Where a definition stands in its file is no part of the shape: planning does not read it. The
+// plan is the plan of any module with these bindings, and what the providers do is the module's.
+TEST(a_module_of_the_same_shape_from_other_source_code_is_joined) {
+    const Module other = elsewhere::second();
+    const auto thawed = elsewhere::first_plan.thaw(other);
+    REQUIRE(thawed.has_value());
+    const auto planned = plan(other, {}, roots<elsewhere::Listener>());
+    REQUIRE(planned.has_value());
+    CHECK_EQ(thawed->to_string(), planned->to_string());
+    auto locator = Injector().produce(*thawed);
+    REQUIRE(locator.has_value());
+    CHECK_EQ(locator->get<elsewhere::Listener>().port, 8080);
+}

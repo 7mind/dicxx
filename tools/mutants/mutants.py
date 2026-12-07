@@ -1655,9 +1655,16 @@ static_plan.noticed('shape: which definition a binding is among those of the mod
                     '''    shape.number(static_cast<std::uint64_t>(ordinal));
 ''', '''    static_cast<void>(ordinal);
 ''')
-static_plan.noticed('shape: the key of a binding is not part of it', BINDING, (SHAPE_TEST,) + STATIC,
-                    '''        std::uint64_t hash = key().hash();
-        hash = (hash ^ origin().line()) * mix;''', '''        std::uint64_t hash = origin().line() * mix;''')
+static_plan.noticed('shape: the key of a binding is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
+                    '''    shape.key(binding.key());
+''', '')
+static_plan.equivalent('table of bindings: the key is not part of the hash of a binding', BINDING,
+                       (SHAPE_TEST,) + STATIC + (PLANNER_TEST, MODULE_TEST),
+                       '''        std::uint64_t hash = key().hash();
+        hash = (hash ^ origin().line()) * mix;''', '''        std::uint64_t hash = origin().line() * mix;''',
+                       'the hash only places a binding in a table; two bindings are equal when they are one '
+                       'definition, whatever their hashes, so a weaker hash costs comparisons and changes no result. '
+                       'It was part of the shape of a static plan while that shape was a hash.')
 static_plan.noticed('shape: the conditions of the bindings are not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
                     '''    shape.number(binding.tags().size());
     for (const Choice& tag : binding.tags()) {
