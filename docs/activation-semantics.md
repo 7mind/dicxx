@@ -1,0 +1,231 @@
+# Activation semantics
+
+This is the specification of how a plan is chosen from a module. It is implemented in
+`include/dicxx/solver/` and nowhere else; the same code runs when the program plans and when the
+compiler evaluates a `static_assert`.
+
+The rules are those of Gore, the Go port of distage, whose document of the same name this one
+follows; Gore took them from the Scala implementation and checked them against it. "Conformance"
+says how far the agreement of this port has been checked, and "Differences from Scala distage"
+lists the places where both ports decide otherwise than upstream on purpose.
+
+## Terms
+
+An **axis** is an enumeration; its **choices** are its enumerators. An **activation** gives a
+choice to some axes; it is **complete** when it gives one to every axis and **partial** otherwise.
+A binding carries **tags**: a conjunction of choices, at most one per axis.
+
+```cpp
+enum class Repo { prod, dummy };
+enum class Mode { test, prod };
+
+make<Repository>().tagged(Repo::prod, Mode::prod).from<Postgres>()   // a binding with two tags
+Activation{Repo::prod}                                               // a partial activation
+```
+
+Under an activation the tags of a binding are in one of three states:
+
+| State | Meaning |
+| --- | --- |
+| contradicted | the axis of some tag has another choice |
+| satisfied | the axis of every tag has that tag's choice |
+| undetermined | nothing contradicts, and the axis of some tag has no choice |
+
+An untagged binding is always satisfied. Under a complete activation nothing is undetermined.
+
+## Selecting the definition of a key
+
+Take the definitions of the key and drop the contradicted ones.
+
+1. None is left: the key is **unbound** (see "Unbound keys").
+2. One is left: it is selected, even when it is undetermined.
+3. Several are left: a binding is selected if its tags strictly include the tags of every other
+   remaining binding **and** it is satisfied. Otherwise the bindings **conflict** and planning fails.
+
+Consequences:
+
+| Bindings of the key | Activation | Outcome | Rule |
+| --- | --- | --- | --- |
+| untagged; `repo:prod` | `repo:prod` | the tagged one | 3 |
+| untagged; `repo:prod` | `repo:dummy` | the untagged one | 2 |
+| untagged; `repo:prod` | none | conflict: the tagged one is not satisfied | 3 |
+| `repo:prod, mode:prod` only | none, or one of the two | that binding | 2 |
+| `mode:test`; `mode:prod`; `mode:prod, style:caps` | `mode:prod, style:caps` | the third | 3 |
+| the same | `style:normal` | conflict: no binding includes the others | 3 |
+| `a:1`; `a:2`; `b:1`; `b:2` | `a:2, b:2` | conflict: two satisfied bindings, neither includes the other | 3 |
+| two untagged bindings | any | conflict | 3 |
+
+Counting tags is not this rule: `{a:1, b:1}` does not beat `{c:1}`. Filtering by the activation and
+expecting one survivor is not this rule either: it loses the default beside a more specific binding.
+
+## Sets and modifications
+
+A set key is always bound. Each of its element bindings is examined on its own:
+
+| State of the element | Outcome |
+| --- | --- |
+| satisfied | a member |
+| contradicted | not a member |
+| undetermined | planning fails |
+
+A modification is applied to the selected definition of its key under the same table: applied,
+dropped, or planning fails. Modifications are applied in the order in which they were defined,
+elements are listed in that order too. A modification whose key has no selected definition is an
+error.
+
+## Reachability
+
+Resolution starts at the roots. The dependencies of a key are those of its selected definition, of
+its applied modifications and of its member elements; only keys reached this way are resolved. A
+conflict, an undetermined element or a missing binding on a key that is not reached is not an error
+and is not looked at.
+
+Planning does not stop at the first failure: a failed key is recorded, its dependencies are not
+followed, and everything reached through other bindings is still resolved.
+
+If the selected bindings depend on each other in a circle, planning fails and reports the circle.
+
+## Unbound keys
+
+A reached key without a selectable definition is resolved in this order:
+
+1. if it has a **fallback** key, that key stands in for it. A subcontext is planned as a nested
+   scope whose keys fall back to the keys of the enclosing scope;
+2. else, if it is **provided** from outside (a parent locator has it, or the caller declared it),
+   it is an import;
+3. else planning fails with a missing binding, and the error carries the path from a root.
+
+## Subcontexts
+
+The binding of a subcontext carries a module of its own. That module is planned with the module
+around it, under the same activation, as a **scope**: a second set of keys with the same rules.
+
+- The binding of the subcontext depends on what a run needs in the end: the dependencies of its
+  extractor, or the key of its result.
+- A key of the scope is resolved among the bindings of the module of the subcontext.
+- A key of the scope without a binding there **falls back** to the same key of the enclosing scope.
+  Whatever is reached that way is a dependency of the subcontext in the enclosing module: it is
+  constructed once, before the subcontext, and shared by all runs.
+- Two kinds of key do not fall back. A **local dependency** is supplied by the caller of every run
+  and is never looked for outside. The **key of the subcontext itself** is available inside, so a
+  component of a run can start further runs; otherwise the subcontext would depend on itself.
+
+Scopes nest. Verification needs nothing more: a fallback is an edge like any other, so failures
+inside a subcontext, unused bindings there and cycles through it are found by the same pass. A
+module that serves several subcontexts is a scope in each of them; a binding of it is unused only
+if none of them selects it.
+
+## Partial activations
+
+Planning under a partial activation is legitimate, and two facts about it hold:
+
+- Completing an activation under which planning succeeded never gives a key another binding and
+  never reaches a new key. The only possible change: a definition that was selected by rule 2 while
+  undetermined becomes contradicted, and its key becomes unbound.
+- So when no selected definition is undetermined, the plan is the plan of every completion.
+
+"Planning succeeds under every complete activation" and "planning succeeds under this partial
+activation" are different properties and neither implies the other. The verifier checks the first.
+
+## Verification
+
+Verification answers one question without constructing anything: does planning the roots succeed
+under **every permitted complete activation**? The activations are all combinations of the
+enumerators of the axes that the bindings and the exclusions mention. An **exclusion** is a
+conjunction of choices; a complete activation that has all the choices of some exclusion is not
+permitted.
+
+The verdict is exact: it is the verdict of planning under each permitted complete activation in
+turn.
+
+### Method
+
+The activations are not enumerated. For every key the verifier keeps the **partial** activations
+under which planning reaches the key, starting with the empty one for the roots. To examine a key
+under a partial activation it applies the selection rule; when the tags of some binding of the key
+are undetermined, it examines the key under each choice of that axis instead. Otherwise the outcome
+is the same for every completion, and the dependencies of what was selected are reached under the
+same partial activation. A partial activation that a more general one of the same key covers is
+dropped, and keys are taken in dependency order so that the general ones arrive first. A partial
+activation is thus refined only on the axes that the bindings on the way actually test.
+
+Exclusions need care in one place. A partial activation is skipped when one exclusion forbids all
+its completions. Several exclusions can forbid all of them only together; that is found by looking
+for a permitted completion before anything is concluded, and without one nothing is concluded:
+neither a failure nor that the dependencies are reached.
+
+A cycle in the union of all possible dependencies is a failure only if one activation selects all
+its edges. After the pass above, the keys that can depend on each other at all are searched depth
+first under the partial activations that reach them, refining as before; a key met again on the
+current path closes a cycle under the activation at hand.
+
+The work is counted in pairs of a key and a partial activation. A module can be built on which
+their number explodes, so there is a budget; when it is exhausted the verdict is **incomplete**,
+which is not a success.
+
+### What is reported
+
+- Every distinct **failure** once: a missing binding, a conflict, a modification of a key that
+  nothing makes, or a cycle. It comes with the partial activation under which it was first found,
+  the number of partial activations under which it was found, and a **counterexample**: one
+  permitted complete activation under which planning fails that way.
+- The bindings that are **never selected although they could be**: the key is reached under some
+  permitted activation, some permitted activation satisfies the tags of the binding, and no
+  permitted activation selects it. Typical cases are a default beside bindings for every choice of
+  an axis, and a binding whose tags never hold where its key is needed. A binding whose tags the
+  exclusions forbid is not reported, and neither are the bindings of keys that the roots never
+  reach. By default an unused binding fails verification.
+
+### During constant evaluation
+
+`verify_static` is `verify` evaluated by the compiler, and its report is the message of the
+`static_assert` it is used in:
+
+```text
+examples/shop/module.hpp:137:22: error: static assertion failed: verification failed: 1 failure, 0 unused bindings
+
+missing binding: std::string
+    path: shop::Server -> dicxx::Subcontext<shop::OrderHandler> -> shop::OrderHandler -> shop::OrderService -> shop::OrderRepository -> shop::DataDir -> std::string
+    needed by:
+        make shop::DataDir {scene:provided} := shop::existing_data_dir(std::string) -> shop::DataDir (shop/module.hpp:64)
+    under: repo:prod, scene:provided
+    counterexample: repo:prod, scene:provided, world:real
+```
+
+That is the shop example with one annotation removed. The activation is still chosen when the
+program runs; what the compiler has established is that every choice gives a plan.
+
+A parent locator does not exist during constant evaluation: keys that the surroundings will supply
+are declared with `Verification::provided`.
+
+### The upstream verifier
+
+Upstream's `PlanVerifier` checks axes one at a time and takes the choices of an axis from the tags
+it sees. Gore recorded its answers and those of the upstream planner for four small modules
+(distage-core 1.2.25, no exclusions):
+
+| Module | Upstream verifier | Upstream planner |
+| --- | --- | --- |
+| `k` under `{x0:v1, x2:v1}` and under `{x0:v0}` | passes | under `x0:v1, x2:v0` the key is left unbound |
+| `k` under `{x0:v1, x1:v0}` and under `{x0:v0, x1:v1}` | passes | unbound under `x0:v0, x1:v0` and `x0:v1, x1:v1` |
+| `k` untagged and under `{repo:prod}`; `dummy` occurs nowhere | fails: the default is shadowed | under `repo:dummy` the default is selected |
+| the same, with `repo:dummy` on a binding of an unrelated key | passes | the same |
+
+This port, like Gore, reports the first two modules as failures with a counterexample and passes
+the other two.
+
+## Differences from Scala distage
+
+They are Gore's, and this port keeps them:
+
+| | Upstream | Here | Reason |
+| --- | --- | --- | --- |
+| 1 | A set element or a modification on an unset axis fails planning wherever it is in the module | Only when its key is reached | A module should not fail on a branch the roots do not use |
+| 2 | An unbound key becomes an import; the failure comes at provisioning | A planning error, unless the key is provided or has a fallback | The planner knows the parent locator |
+| 3 | Two set elements with one implementation are one element; if both are active, planning fails | Every element binding is an element | Closures cannot be compared, so bindings are identified by their definition |
+| 4 | Modifications are applied in an unspecified order | In the order of definition | Determinism |
+| 5 | A modification without a definition is planned into a degenerate chain | A planning error | The upstream result refers to itself |
+| 6 | Cycles are resolved with proxies | A planning error | C++ has no runtime proxies |
+| 7 | The choices of an axis are those that tags mention | The enumerators of the enumeration | A choice nobody mentions is still a configuration |
+| 8 | The verifier checks each axis on its own | Exact: the verdict of planning under every permitted complete activation | The first two modules of the table above |
+| 9 | A shadowed binding is a verification failure; so is a binding on an axis that is not saturated | One notion: a binding that is never selected although it could be | Both upstream checks approximate it |

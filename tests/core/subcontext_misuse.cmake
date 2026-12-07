@@ -14,10 +14,8 @@ dicxx_subcontext_misuse(extractor_that_is_no_function EXTRACTOR_THAT_IS_NO_FUNCT
     "a functoid is made from a function, a closure or a function object; int is none of them")
 dicxx_subcontext_misuse(run_returns_what_cannot_be_moved RUN_RETURNS_WHAT_CANNOT_BE_MOVED
     "a function that is run with components returns nothing or a value that can be moved")
-# OPEN: the same words are meant for a function that returns a reference, and the compiler does not
-# print them; see the case in fail/subcontext_misuse.cpp.
-# dicxx_subcontext_misuse(run_returns_a_reference RUN_RETURNS_A_REFERENCE
-#     "a function that is run with components returns nothing or a value that can be moved")
+dicxx_subcontext_misuse(run_returns_a_reference RUN_RETURNS_A_REFERENCE
+    "a function that is run with components returns nothing or a value that can be moved")
 # a module whose subcontext lacks a binding fails its static assertion with the report
 dicxx_subcontext_misuse(unverified_issue UNVERIFIED "missing binding: fixtures::Arg")
 dicxx_subcontext_misuse(unverified_path UNVERIFIED

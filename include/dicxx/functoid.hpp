@@ -194,6 +194,9 @@ template <std::size_t N> consteval std::span<const char* const> no_names() {
     return std::define_static_array(std::vector<const char*>(N, std::define_static_string(std::string_view())));
 }
 
+// null_function is the defect of a functoid that was made from a null pointer to a function.
+inline constexpr std::string_view null_function = "the function is null";
+
 // function_of turns the template argument of functoid<F>() into the reflection of a function.
 template <auto Function> consteval std::meta::info function_of() {
     using Argument = decltype(Function);
@@ -384,11 +387,19 @@ constexpr auto functoid(Callable callable, std::source_location origin = std::so
         static_assert(detail::check_parameters(Params{}));
         static_assert(detail::check_result<typename Traits::Result>());
         using X = detail::produced_t<typename Traits::Result>;
-        return Functoid<X>(
-            Provider(detail::describe_parameters(Params{}, detail::no_names<Params::size>()), type_id<X>(),
-                     detail::text(detail::type_name<Callable>()), origin,
-                     &detail::ObjectCall<Callable, Params, detail::indices_t<Params>>::call,
-                     detail::Rc<detail::StateOf<Callable>>::make(callable)));
+        Provider provider(detail::describe_parameters(Params{}, detail::no_names<Params::size>()), type_id<X>(),
+                          detail::text(detail::type_name<Callable>()), origin,
+                          &detail::ObjectCall<Callable, Params, detail::indices_t<Params>>::call,
+                          detail::Rc<detail::StateOf<Callable>>::make(callable));
+        // The pointer is looked at only when the program runs: during constant evaluation the
+        // compiler does not let the address of a function be compared, not even with nullptr, under
+        // every set of flags (see TypeId).
+        if !consteval {
+            if (callable == nullptr) {
+                return Functoid<X>(provider.with_defect(detail::text(detail::null_function)));
+            }
+        }
+        return Functoid<X>(std::move(provider));
     } else {
         static_assert(std::is_class_v<Callable>,
                       detail::diagnostic("a functoid is made from a function, a closure or a function object; ",

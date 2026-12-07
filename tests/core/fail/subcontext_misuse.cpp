@@ -45,10 +45,7 @@ bool pinned(const Subcontext<int>& sub) {
     return sub.run([](int&) { return Pinned(); }).has_value();
 }
 #elif defined(MISUSE_RUN_RETURNS_A_REFERENCE)
-// OPEN: the library has words for this case: "a reference would refer to a component that is gone
-// when the run ends". The compiler never prints them: the result type of the run, a std::expected
-// of a reference, is refused by the standard library first, in its own words. The test of this
-// case is in subcontext_misuse.cmake, switched off.
+// a reference would refer to a component that is gone when the run ends
 int& escaped(const Subcontext<int>& sub) {
     return *sub.run([](int& value) -> int& { return value; });
 }

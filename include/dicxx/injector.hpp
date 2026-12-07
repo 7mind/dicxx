@@ -21,6 +21,9 @@ namespace dicxx {
 // what was thrown while the components were destroyed.
 struct RunError {
     std::variant<PlanningError, ProvisioningError, Failure, std::vector<ReleaseError>> cause;
+    // cleanup lists what was thrown while the components were destroyed after the function had
+    // failed. When the function succeeded, such errors are the cause.
+    std::vector<ReleaseError> cleanup = {};
 
     std::string to_string() const {
         struct Describe {
@@ -35,19 +38,44 @@ struct RunError {
                 return out;
             }
         };
-        return std::visit(Describe{}, cause);
+        std::string out = std::visit(Describe{}, cause);
+        if (!cleanup.empty()) {
+            out += "; releasing the components failed:";
+            for (const ReleaseError& e : cleanup) {
+                out += " " + e.to_string() + ";";
+            }
+        }
+        return out;
     }
 };
 
 namespace detail {
 
+// returnable reports whether a run can give back what its function returns.
+template <class X>
+inline constexpr bool returnable = std::is_void_v<X> || (std::is_object_v<X> && std::move_constructible<X>);
+
+// RunResult is the result type of a run whose function produces X. It refuses an X that cannot
+// leave the run in the words of the library, before std::expected refuses it in its own.
+template <class X> struct RunResult {
+    static_assert(returnable<X>,
+                  "dicxx: a function that is run with components returns nothing or a value that can be moved: a "
+                  "reference would refer to a component that is gone when the run ends");
+    using type = std::expected<std::conditional_t<returnable<X>, X, void>, RunError>;
+};
+
+// faulty_function returns the refusal of a run whose function is no usable functoid, if it is none.
+inline std::optional<RunError> faulty_function(const Provider& function, std::string_view what) {
+    if (function.defects().empty()) {
+        return std::nullopt;
+    }
+    return RunError{Failure{std::string(what) + ": " + join(function.defects(), "; "), {}, {}}, {}};
+}
+
 // call_with_components calls a functoid with the components of a locator, ends the locator, and
 // returns the value of the functoid.
 template <class X>
-std::expected<X, RunError> call_with_components(const Functoid<X>& function, Locator locator, const LocatorState& state) {
-    static_assert(std::is_void_v<X> || (std::is_object_v<X> && std::move_constructible<X>),
-                  "dicxx: a function that is run with components returns nothing or a value that can be moved: a "
-                  "reference would refer to a component that is gone when the run ends");
+typename RunResult<X>::type call_with_components(const Functoid<X>& function, Locator locator, const LocatorState& state) {
     const std::vector<Param>& params = function.provider().params();
     std::vector<void*> arguments;
     arguments.reserve(params.size());
@@ -63,10 +91,10 @@ std::expected<X, RunError> call_with_components(const Functoid<X>& function, Loc
     }
     std::vector<ReleaseError> release_errors = locator.close();
     if (!ok) {
-        return std::unexpected(RunError{std::move(failure)});
+        return std::unexpected(RunError{std::move(failure), std::move(release_errors)});
     }
     if (!release_errors.empty()) {
-        return std::unexpected(RunError{std::move(release_errors)});
+        return std::unexpected(RunError{std::move(release_errors), {}});
     }
     if constexpr (std::is_void_v<X>) {
         return {};
@@ -120,14 +148,17 @@ class Injector {
     auto run(const Module& module, const Activation& activation, Function&& function) const {
         auto call = functoid(std::forward<Function>(function));
         using X = typename decltype(call)::produced_type;
-        using Result = std::expected<X, RunError>;
+        using Result = typename detail::RunResult<X>::type;
+        if (auto refusal = detail::faulty_function(call.provider(), "the function of the run")) {
+            return Result(std::unexpected(std::move(*refusal)));
+        }
         auto planned = plan(module, activation, call.provider().dependencies());
         if (!planned.has_value()) {
-            return Result(std::unexpected(RunError{std::move(planned.error())}));
+            return Result(std::unexpected(RunError{std::move(planned.error()), {}}));
         }
         auto produced = produce(*planned);
         if (!produced.has_value()) {
-            return Result(std::unexpected(RunError{std::move(produced.error())}));
+            return Result(std::unexpected(RunError{std::move(produced.error()), {}}));
         }
         const detail::LocatorState& state = *detail::Executor::state_of(*produced);
         return detail::call_with_components(call, std::move(*produced), state);

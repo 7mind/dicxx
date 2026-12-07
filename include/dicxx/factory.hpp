@@ -231,8 +231,15 @@ constexpr auto factory_from_callable(Callable constructor, std::source_location 
     using Given = typename FactorySignature<Signature>::Given;
     if constexpr (FunctionPointerTraits<Callable>::is_function_pointer) {
         using Params = typename FunctionPointerTraits<Callable>::Params;
-        return make_factory<Signature, CallTarget<Callable>, Params, MatchOf<Params, Given, Positions>::value>(
+        auto made = make_factory<Signature, CallTarget<Callable>, Params, MatchOf<Params, Given, Positions>::value>(
             no_names<Params::size>(), text(type_name<Callable>()), origin, Rc<StateOf<Callable>>::make(constructor));
+        // as in functoid(pointer): the pointer is looked at only when the program runs
+        if !consteval {
+            if (constructor == nullptr) {
+                return Functoid<std::function<Signature>>(made.provider().with_defect(text(null_function)));
+            }
+        }
+        return made;
     } else {
         static constexpr CallOperator op = call_operator_of(^^Callable);
         static_assert(op.functions == 1 && (std::meta::is_const(op.function) || std::meta::is_static_member(op.function)),

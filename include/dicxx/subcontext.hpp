@@ -56,7 +56,10 @@ template <component_type T> class Subcontext {
     template <class Use, std::same_as<LocalValue>... Locals> auto run(Use&& use, Locals... locals) const {
         auto call = functoid(std::forward<Use>(use));
         using X = typename decltype(call)::produced_type;
-        using Result = std::expected<X, RunError>;
+        using Result = typename detail::RunResult<X>::type;
+        if (!call.provider().defects().empty()) {
+            return Result(std::unexpected(refused(detail::join(call.provider().defects(), "; "))));
+        }
         const std::vector<Param>& params = call.provider().params();
         if (params.size() != 1 || params[0].key != key_of<T>()) {
             return Result(std::unexpected(refused("the function of a run takes the " + key_of<T>().to_string() +
@@ -94,7 +97,7 @@ template <component_type T> class Subcontext {
         }
         auto produced = detail::Executor::execute(*core_->plan, core_->parent, presets);
         if (!produced.has_value()) {
-            return Result(std::unexpected(RunError{std::move(produced.error())}));
+            return Result(std::unexpected(RunError{std::move(produced.error()), {}}));
         }
         detail::LocatorState& state = *const_cast<detail::LocatorState*>(detail::Executor::state_of(*produced));
         void* result = nullptr;
@@ -103,7 +106,7 @@ template <component_type T> class Subcontext {
             auto extracted = detail::Executor::extract(state, *definition.extract);
             if (!extracted.has_value()) {
                 extracted.error().cleanup = produced->close();
-                return Result(std::unexpected(RunError{std::move(extracted.error())}));
+                return Result(std::unexpected(RunError{std::move(extracted.error()), {}}));
             }
             result = *extracted;
         } else {
@@ -116,7 +119,7 @@ template <component_type T> class Subcontext {
 
   private:
     RunError refused(std::string why) const {
-        return RunError{Failure{core_->key->to_string() + ": " + std::move(why), {}, {}}};
+        return RunError{Failure{core_->key->to_string() + ": " + std::move(why), {}, {}}, {}};
     }
 
     const detail::SubcontextCore* core_;

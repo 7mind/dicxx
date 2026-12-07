@@ -690,9 +690,7 @@ TEST(a_failing_release_of_a_run_comes_back) {
     CHECK_EQ(journal.text(), "open first,open leaky,open last,use last,close last,close leaky,close first");
 }
 
-// OPEN: Gore returns the error of the function joined with the errors of the release. Here a
-// RunError has one cause, and when the function fails the errors of the release are dropped.
-#if 0
+// As in Gore, the error of the function comes back together with the errors of the release.
 TEST(a_failing_release_of_a_run_comes_back_with_the_error_of_the_function) {
     const auto leaky = make<std::string>().from_resource([] { return std::string("leaky"); },
                                                          [](std::string&) { throw std::runtime_error("leak"); });
@@ -703,19 +701,19 @@ TEST(a_failing_release_of_a_run_comes_back_with_the_error_of_the_function) {
     REQUIRE(!ran.has_value());
     CHECK(ran.error().to_string().contains("boom"));
     CHECK(ran.error().to_string().contains("release of " + key_of<std::string>().to_string() + ": leak"));
+    // the cause is the failure of the function; what the release threw is beside it
+    CHECK(std::holds_alternative<Failure>(ran.error().cause));
+    REQUIRE_EQ(ran.error().cleanup.size(), 1U);
+    CHECK(ran.error().cleanup[0].exception != nullptr);
 }
-#endif
 
-// OPEN: TestSubcontextRunFailures expects that a function that is nil is refused ("the function is
-// nil"). Here a null pointer to a function is taken for a function and called.
-#if 0
+// TestSubcontextRunFailures: a function that is nil is refused.
 TEST(a_null_function_is_refused) {
     const Module app = module(make_subcontext<int>(module(make<int>().from_value(1))));
     const Locator context = must_produce(app, Activation(), roots<Subcontext<int>>());
     void (*const no_function)(int) = nullptr;
     CHECK(failure_text(context.get<Subcontext<int>>().run(no_function)).contains("the function is null"));
 }
-#endif
 
 // TestSubcontextsNest.
 TEST(subcontexts_nest) {
