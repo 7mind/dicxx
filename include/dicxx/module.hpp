@@ -597,15 +597,20 @@ template <component_type K> class MakeDsl {
                       "dicxx: the release function of from_resource is copied for every locator and must be copyable");
         if constexpr (std::move_constructible<V> && std::copy_constructible<Release>) {
             return bound(acquired.map([release = std::move(release)](V&& value) {
-                // every locator gets a copy of the release function
-                std::move_only_function<void(V&)> on_close;
-                try {
-                    on_close = std::move_only_function<void(V&)>(release);
-                } catch (...) {
-                    // what was acquired is released, also when it cannot be kept
-                    release(value);
-                    throw;
-                }
+                // Every locator gets a copy of the release function, made before the value is
+                // moved to its place: when the copy cannot be made, what was acquired is released
+                // as it is. The copy is constructed and never assigned: assigning one
+                // std::move_only_function to another makes GCC warn at -O3 about memory inside the
+                // standard library.
+                auto copy_of_release = [&]() -> std::move_only_function<void(V&)> {
+                    try {
+                        return std::move_only_function<void(V&)>(release);
+                    } catch (...) {
+                        release(value);
+                        throw;
+                    }
+                };
+                std::move_only_function<void(V&)> on_close = copy_of_release();
                 return Resource<V>{std::move(value), std::move(on_close)};
             }));
         } else {

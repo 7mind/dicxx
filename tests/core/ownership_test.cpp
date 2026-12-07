@@ -982,6 +982,8 @@ struct CopyLimit {
         }
     }
     void operator()(int& descriptor) const { events->push_back("close " + std::to_string(descriptor)); }
+    // a value that shows when it was moved from: the text is gone then
+    void operator()(std::string& name) const { events->push_back("close " + name); }
     std::vector<std::string>* events;
     const bool* refuse;
 };
@@ -1027,4 +1029,16 @@ TEST(what_was_acquired_is_released_when_its_release_function_cannot_be_kept) {
     REQUIRE_EQ(events.size(), std::size_t{2});
     CHECK_EQ(events[0], "open 3");
     CHECK_EQ(events[1], "close 3");
+
+    // what is released is the value itself, not what is left of it after it was moved away
+    events.clear();
+    refuse = false;
+    const std::string long_name = "a connection with a name too long for the small buffer of a string";
+    const Module named = module(make<std::string>().from_resource([&long_name] { return long_name; }, CopyLimit(events, refuse)));
+    const auto planned_named = plan(named, Activation{}, roots<std::string>());
+    REQUIRE(planned_named.has_value());
+    refuse = true;
+    REQUIRE(!Injector().produce(*planned_named).has_value());
+    REQUIRE_EQ(events.size(), std::size_t{1});
+    CHECK_EQ(events[0], "close " + long_name);
 }
