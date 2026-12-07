@@ -15,6 +15,7 @@
 #include "dicxx/provider.hpp"
 #include "dicxx/resource.hpp"
 #include "dicxx/set.hpp"
+#include "dicxx/static_plan.hpp"
 #include "dicxx/subcontext.hpp"
 #include "dicxx/type_id.hpp"
 #include "dicxx/verify.hpp"

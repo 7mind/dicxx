@@ -60,6 +60,8 @@ template <class E> inline constexpr AxisDescriptor axis_descriptor = describe_ax
 // null and never has to be compared (see TypeId for why it must not be).
 inline constexpr AxisDescriptor no_axis_descriptor{"", {}};
 
+struct ChoiceAccess;
+
 template <class E> consteval std::span<const E> enumerator_values() {
     std::vector<E> values;
     for (std::meta::info enumerator : std::meta::enumerators_of(^^E)) {
@@ -149,10 +151,29 @@ class Choice {
     }
 
   private:
+    friend struct detail::ChoiceAccess;
+
     TypeId axis_;
     const detail::AxisDescriptor* descriptor_ = &detail::no_axis_descriptor;
     std::int32_t index_ = not_a_choice;
 };
+
+namespace detail {
+
+// ChoiceAccess converts between a Choice and its parts, for tables that are computed during
+// constant evaluation and read at run time.
+struct ChoiceAccess {
+    static constexpr const AxisDescriptor* descriptor(const Choice& choice) noexcept { return choice.descriptor_; }
+    static constexpr Choice restore(TypeId axis, const AxisDescriptor* descriptor, std::int32_t index) noexcept {
+        Choice out;
+        out.axis_ = axis;
+        out.descriptor_ = descriptor;
+        out.index_ = index;
+        return out;
+    }
+};
+
+}  // namespace detail
 
 namespace detail {
 

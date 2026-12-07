@@ -97,6 +97,8 @@ template <class T> inline constexpr TypeDescriptor type_descriptor = describe_ty
 
 inline constexpr TypeDescriptor no_type_descriptor{"<no type>", 9, "", 0, 0};
 
+struct TypeAccess;
+
 }  // namespace detail
 
 // TypeId identifies a type. Two are equal exactly when they were made for the same type: an alias
@@ -131,6 +133,7 @@ class TypeId {
 
   private:
     template <class T> friend constexpr TypeId type_id() noexcept;
+    friend struct detail::TypeAccess;
     constexpr explicit TypeId(const detail::TypeDescriptor* descriptor) noexcept : descriptor_(descriptor) {}
     constexpr std::string_view identity() const noexcept {
         return std::string_view(descriptor_->identity, descriptor_->identity_size);
@@ -141,5 +144,16 @@ class TypeId {
 
 // type_id returns the identity of T exactly as written, with references and qualifiers.
 template <class T> constexpr TypeId type_id() noexcept { return TypeId(&detail::type_descriptor<T>); }
+
+namespace detail {
+
+// TypeAccess converts between a TypeId and the static object behind it, for tables that are
+// computed during constant evaluation and read at run time.
+struct TypeAccess {
+    static constexpr const TypeDescriptor* descriptor(TypeId type) noexcept { return type.descriptor_; }
+    static constexpr TypeId restore(const TypeDescriptor* descriptor) noexcept { return TypeId(descriptor); }
+};
+
+}  // namespace detail
 
 }  // namespace dicxx
