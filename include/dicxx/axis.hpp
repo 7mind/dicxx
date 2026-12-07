@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <meta>
+#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,6 +40,8 @@ struct AxisDescriptor {
     const char* name;
     // the names of the choices in the order of the enumerators
     std::span<const char* const> choices;
+    // where the enumeration is declared
+    std::source_location declared;
 };
 
 consteval const char* declared_name(std::meta::info entity) {
@@ -51,14 +54,14 @@ template <class E> consteval AxisDescriptor describe_axis() {
     for (std::meta::info enumerator : std::meta::enumerators_of(^^E)) {
         choices.push_back(declared_name(enumerator));
     }
-    return AxisDescriptor{declared_name(^^E), std::define_static_array(choices)};
+    return AxisDescriptor{declared_name(^^E), std::define_static_array(choices), std::meta::source_location_of(^^E)};
 }
 
 template <class E> inline constexpr AxisDescriptor axis_descriptor = describe_axis<E>();
 
 // no_axis_descriptor stands in where there is no axis, so that a pointer to a descriptor is never
 // null and never has to be compared (see TypeId for why it must not be).
-inline constexpr AxisDescriptor no_axis_descriptor{"", {}};
+inline constexpr AxisDescriptor no_axis_descriptor{"", {}, {}};
 
 template <class E> consteval std::span<const E> enumerator_values() {
     std::vector<E> values;
@@ -141,6 +144,9 @@ class Choice {
     constexpr bool valid() const noexcept { return static_cast<bool>(axis_) && index_ != not_a_choice; }
 
     constexpr std::string_view axis_name() const noexcept { return std::string_view(descriptor_->name); }
+    // axis_origin is where the enumeration of the axis is declared: what a report about the axis
+    // itself points at.
+    constexpr const std::source_location& axis_origin() const noexcept { return descriptor_->declared; }
     // choice_names lists the names of all choices of the axis, in the order of the enumerators.
     constexpr std::span<const char* const> choice_names() const noexcept { return descriptor_->choices; }
     constexpr std::string_view name() const noexcept {
