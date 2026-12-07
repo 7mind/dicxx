@@ -762,6 +762,23 @@ TEST(run_makes_the_parameters_of_a_function_and_ends_them) {
     }
 }
 
+// OPEN: Gore's Run returns the error of its function joined with the errors of releasing the
+// components. Here a RunError has one cause: when the function fails and a release throws as well,
+// what the release threw is dropped. Whether a RunError is to carry both is not settled.
+#if 0
+TEST(run_reports_a_failed_release_next_to_the_error_of_its_function) {
+    const Module leaky = module(make<std::string>().from_resource(
+        [] { return std::string("x"); }, [](std::string&) { throw std::runtime_error("the release failed"); }));
+    auto ran = Injector().run(leaky, Activation{}, [](const std::string&) -> std::expected<void, std::string> {
+        return std::unexpected("the function failed");
+    });
+    REQUIRE(!ran.has_value());
+    const std::string reported = ran.error().to_string();
+    CHECK(reported.find("the function failed") != std::string::npos);
+    CHECK(reported.find("the release failed") != std::string::npos);
+}
+#endif
+
 // ---- concurrency ----
 
 // TestConcurrentUse, without its end: a locator may be read from several threads at once, and is
