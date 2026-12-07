@@ -33,6 +33,7 @@ dicxx_core_module_misuse(ELEMENT_OF_ANOTHER_TYPE
     "dicxx: a provider that produces fixtures::Service cannot make the component fixtures::Plugin")
 dicxx_core_module_misuse(ELEMENT_REFERENCE_OF_ANOTHER_TYPE
     "dicxx: a provider that produces fixtures::Logger& cannot make the component fixtures::Plugin")
+dicxx_core_module_misuse(MODIFICATION_WITHOUT_A_FUNCTION "dicxx: a modification needs its function: call by(...)")
 dicxx_core_module_misuse(MODIFICATION_RESULT_OF_ANOTHER_TYPE
     "dicxx: a provider that produces fixtures::Dsn cannot make the component fixtures::Logger")
 dicxx_core_module_misuse(MODIFICATION_NOT_A_FUNCTION

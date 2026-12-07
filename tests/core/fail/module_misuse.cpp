@@ -56,6 +56,9 @@ const Module m = module(many<Plugin>().add<&new_service>());
 #elif defined(MISUSE_ELEMENT_REFERENCE_OF_ANOTHER_TYPE)
 // TestSets, "reference of another type"
 const Module m = module(many<Plugin>().use<Logger>());
+#elif defined(MISUSE_MODIFICATION_WITHOUT_A_FUNCTION)
+// TestModify, "no function"
+const Module m = module(modify<Logger>());
 #elif defined(MISUSE_MODIFICATION_RESULT_OF_ANOTHER_TYPE)
 // TestModify, "result of another type"
 const Module m = module(modify<Logger>().by([](Logger& log) { return Dsn{log.prefix}; }));
