@@ -108,12 +108,15 @@ std::string shown(const conformance::Model& model) { return conformance::protoco
 // axis_of returns the axis that a model names. An axis of the corpus for which no enumeration is
 // declared here ends the test.
 dicxx::Choice axis_of(const conformance::Model& model, std::string_view axis) {
+    std::vector<std::string> declared;
     for (const dicxx::Choice& known : corpus_axes) {
         if (known.axis_name() == axis) {
             return known;
         }
+        declared.emplace_back(known.axis_name());
     }
-    fatal(std::format("model {} has the axis {}: the enumerations of this test are x0 to x3", model.id, axis));
+    fatal(std::format("model {} has the axis {}: this test declares enumerations for {} only", model.id, axis,
+                      join(declared, ", ")));
 }
 
 // choice_of returns the choice that a point of a model names. A choice of the corpus that is not
@@ -126,8 +129,8 @@ dicxx::Choice choice_of(const conformance::Model& model, const conformance::Poin
             return axis.with_index(static_cast<std::int32_t>(i));
         }
     }
-    fatal(std::format("model {} has the choice {}: the enumerators of an axis of this test are v0 to v2", model.id,
-                      conformance::to_string(point)));
+    fatal(std::format("model {} has the choice {}: the enumeration of the axis in this test has {} only", model.id,
+                      conformance::to_string(point), join(std::vector<std::string>(names.begin(), names.end()), ", ")));
 }
 
 // activation_of converts a named activation of a model.
@@ -178,7 +181,8 @@ struct Built {
 
 // build turns a model into a module of named string components: buildModel of Gore. The sets are
 // declared first and every element comes with a declaration of its own. Every provider adds one to
-// *calls when it runs; a definition and an element produce the identifier of their bind.
+// *calls when it runs. A definition and an element produce the identifier of their bind; a
+// modification leaves the component as it is.
 Built build(const conformance::Model& model, int* calls) {
     Built built;
     for (const std::string& set : model.sets) {
@@ -529,7 +533,7 @@ std::string defect_name(const conformance::Model& model, const PlainIssue& issue
 // order: what the function `issue` of planner.go of Gore makes of an issue of the solver. A key
 // without a binding that the surroundings provide is imported and not missing.
 std::vector<PlainIssue> expected_issues(const conformance::Model& model, const conformance::Translation& tr,
-                                  const solver::Solution& sol, const std::vector<std::string>& provided) {
+                                        const solver::Solution& sol, const std::vector<std::string>& provided) {
     auto key = [&](solver::Index k) { return key_named(model, tr.keys.at(position(k))); };
     std::vector<PlainIssue> issues;
     for (const solver::Issue& found : sol.issues) {
@@ -544,7 +548,8 @@ std::vector<PlainIssue> expected_issues(const conformance::Model& model, const c
                 continue;
             }
             issue.kind = dicxx::IssueKind::missing_binding;
-            // the bindings that need the key: those selected for the key through which it was reached
+            // the bindings that need the key: of those selected for the key through which it was
+            // reached, the ones that depend on it
             const solver::Index parent = sol.parent.at(position(found.key));
             if (parent == solver::none) {
                 break;
