@@ -41,13 +41,21 @@ struct RunError {
 
 namespace detail {
 
+// check_run_result refuses a function whose result could not outlive the components it was
+// computed from. A run asks it before it forms the type of its own result: the standard library
+// refuses a std::expected of a reference too, in words that do not say what is wrong.
+template <class X> consteval bool check_run_result() {
+    static_assert(std::is_void_v<X> || (std::is_object_v<X> && std::move_constructible<X>),
+                  "dicxx: a function that is run with components returns nothing or a value that can be moved: a "
+                  "reference would refer to a component that is gone when the run ends");
+    return true;
+}
+
 // call_with_components calls a functoid with the components of a locator, ends the locator, and
 // returns the value of the functoid.
 template <class X>
 std::expected<X, RunError> call_with_components(const Functoid<X>& function, Locator locator, const LocatorState& state) {
-    static_assert(std::is_void_v<X> || (std::is_object_v<X> && std::move_constructible<X>),
-                  "dicxx: a function that is run with components returns nothing or a value that can be moved: a "
-                  "reference would refer to a component that is gone when the run ends");
+    static_assert(check_run_result<X>());
     const std::vector<Param>& params = function.provider().params();
     std::vector<void*> arguments;
     arguments.reserve(params.size());
@@ -120,6 +128,7 @@ class Injector {
     auto run(const Module& module, const Activation& activation, Function&& function) const {
         auto call = functoid(std::forward<Function>(function));
         using X = typename decltype(call)::produced_type;
+        static_assert(detail::check_run_result<X>());
         using Result = std::expected<X, RunError>;
         auto planned = plan(module, activation, call.provider().dependencies());
         if (!planned.has_value()) {
