@@ -581,6 +581,7 @@ LIFETIME_TEST = 'test_core_subcontext_lifetime_test'
 SHAPE_TEST = 'test_core_static_plan_shape_test'
 CORPUS_API_TEST = 'test_core_corpus_api_test'
 TRANSLATION_UNITS_TEST = 'test_core_translation_units'
+SPELLING_TEST = 'test_core_spelling'
 TYPE_ID_TEST = 'test_type_id'
 
 planner = Group('planner', DEFAULT)
@@ -1193,9 +1194,19 @@ ownership.noticed('kept: the pointee of a unique_ptr ends in the destructor of t
 ''', '')
 ownership.noticed('resource: what was acquired is not released when its release function cannot be kept', MODULE,
                   (OWNERSHIP_TEST,),
-                  '''                    // what was acquired is released, also when it cannot be kept
-                    release(value);
-''', '')
+                  '''                    } catch (...) {
+                        release(value);
+                        throw;
+                    }
+                };''', '''                    } catch (...) {
+                        throw;
+                    }
+                };''')
+ownership.noticed('resource: the value is moved to its place before the release function is copied', MODULE,
+                  (OWNERSHIP_TEST,),
+                  '''                std::move_only_function<void(V&)> on_close = copy_of_release();
+                return Resource<V>{std::move(value), std::move(on_close)};''',
+                  '''                return Resource<V>{std::move(value), copy_of_release()};''')
 
 # ---- what only the sanitizers see: built and run with the preset `sanitize` ----
 sanitized = Group('ownership', SANITIZE)
@@ -1633,55 +1644,60 @@ STATIC = (STATIC_PLAN_TEST,)
 static_plan.noticed('thaw: the number of bindings is not compared', STATIC_PLAN, STATIC,
                     '''        if (bindings.size() != bindings_) {''', '''        if (false) {''')
 static_plan.noticed('thaw: the shape of the module is not compared', STATIC_PLAN, STATIC,
-                    '''        if (detail::shape_of(module, 0) != shape_) {''', '''        if (false) {''')
+                    '''        if (!detail::same(shape_, shape)) {''', '''        if (false) {''')
 static_plan.noticed('thaw: a plan that could not be made is joined with a module', STATIC_PLAN, STATIC,
                     '''        if (!ok_) {
             return std::unexpected(detail::text(message()));
         }
 ''', '')
-static_plan.noticed('shape: the order of the bindings is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
-                    '''        hash = mix_shape(hash, shape_of(b));''', '''        hash += shape_of(b);''')
+static_plan.noticed('shape: which definition a binding is among those of the module is not part of it', STATIC_PLAN,
+                    (SHAPE_TEST,) + STATIC,
+                    '''    shape.number(static_cast<std::uint64_t>(ordinal));
+''', '''    static_cast<void>(ordinal);
+''')
 static_plan.noticed('shape: the key of a binding is not part of it', BINDING, (SHAPE_TEST,) + STATIC,
                     '''        std::uint64_t hash = key().hash();
         hash = (hash ^ origin().line()) * mix;''', '''        std::uint64_t hash = origin().line() * mix;''')
 static_plan.noticed('shape: the conditions of the bindings are not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
-                    '''    hash = mix_shape(hash, binding.tags().size());
+                    '''    shape.number(binding.tags().size());
     for (const Choice& tag : binding.tags()) {
-        hash = mix_shape(hash, tag.axis().hash());
-        hash = mix_shape(hash, static_cast<std::uint64_t>(tag.index()));
+        shape.type(tag.axis());
+        shape.number(static_cast<std::uint64_t>(tag.index()));
     }
 ''', '')
 static_plan.noticed('shape: which choice of an axis a condition names is not part of it', STATIC_PLAN,
                     (SHAPE_TEST,) + STATIC,
-                    '''        hash = mix_shape(hash, static_cast<std::uint64_t>(tag.index()));
+                    '''        shape.number(static_cast<std::uint64_t>(tag.index()));
 ''', '')
-static_plan.noticed('shape: the signature of a provider is not part of it', STATIC_PLAN, STATIC,
+static_plan.noticed('shape: the signature of a provider is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
                     '''    if (binding.has_provider()) {
-        hash = shape_of(binding.provider(), hash);
+        describe(binding.provider(), shape);
     }
 ''', '')
 static_plan.noticed('shape: which components a provider takes is not part of it, only how many', STATIC_PLAN,
                     (SHAPE_TEST,) + STATIC,
                     '''    for (const Param& p : provider.params()) {
-        hash = mix_shape(hash, p.key.hash());
+        shape.key(p.key);
+        shape.number(static_cast<std::uint64_t>(p.kind));
     }
 ''', '')
 static_plan.noticed('shape: the type that a provider produces is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
-                    '''    hash = mix_shape(hash, provider.result().hash());
+                    '''    shape.type(provider.result());
 ''', '')
 static_plan.noticed('shape: that a binding has defects is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
-                    '''    hash = mix_shape(hash, binding.defects().size());
+                    '''    shape.number(binding.defects().size());
 ''', '')
 static_plan.noticed('shape: the local dependencies of a subcontext are not part of it', STATIC_PLAN,
                     (SHAPE_TEST,) + STATIC,
-                    '''        hash = mix_shape(hash, sub->locals.size());
+                    '''        shape.number(sub->locals.size());
         for (const Key& local : sub->locals) {
-            hash = mix_shape(hash, local.hash());
+            shape.key(local);
         }
 ''', '')
 static_plan.noticed('shape: the extractor of a subcontext is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
-                    '''        if (sub->extract.has_value()) {
-            hash = shape_of(sub->extract->provider(), hash);
+                    '''        shape.number(sub->extract.has_value() ? 1 : 0);
+        if (sub->extract.has_value()) {
+            describe(sub->extract->provider(), shape);
         }
 ''', '')
 static_plan.noticed('shape: the bindings of the module of a subcontext are not part of it', STATIC_PLAN,
@@ -1711,31 +1727,17 @@ static_plan.noticed('thaw: the last choice of the activation is lost', STATIC_PL
                     '''        for (std::size_t i = 0; i + 1 < choices_size_; ++i) {''')
 
 static_plan.noticed('shape: in which module a binding stands is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
-                    '''    hash = mix_shape(hash, module.bindings().size());
-    for (const Binding& b : module.bindings()) {
-        hash = mix_shape(hash, shape_of(b));
-        if (const SubcontextData* sub = subcontext_of(b); sub != nullptr) {
-            hash = mix_shape(hash, scope_begins);
-            hash = shape_of(sub->module, hash);
-            hash = mix_shape(hash, scope_ends);
-        }
-    }''', '''    static_cast<void>(scope_begins);
-    static_cast<void>(scope_ends);
-    for (const Binding& b : module.bindings()) {
-        hash = mix_shape(hash, shape_of(b));
-        if (const SubcontextData* sub = subcontext_of(b); sub != nullptr) {
-            hash = shape_of(sub->module, hash);
-        }
-    }''')
-static_plan.equivalent('shape: the module of a subcontext is hashed without the marks around it', STATIC_PLAN,
-                       (SHAPE_TEST,) + STATIC,
-                       '''            hash = mix_shape(hash, scope_begins);
-            hash = shape_of(sub->module, hash);
-            hash = mix_shape(hash, scope_ends);''', '''            static_cast<void>(scope_begins);
-            hash = shape_of(sub->module, hash);
-            static_cast<void>(scope_ends);''',
-                       'the number of bindings of every module is hashed before its bindings, so the sequence of what '
-                       'is hashed already tells where the module of a subcontext ends: the marks say it a second time.')
+                    '''    shape.number(module.bindings().size());
+    for (const Binding& b : module.bindings()) {''', '''    for (const Binding& b : module.bindings()) {''')
+static_plan.noticed('shape: the types of a module are compared by what they print', STATIC_PLAN,
+                    (SHAPE_TEST,) + STATIC,
+                    '''        if (TypeAccess::restore(kept.types[i]) != read.types[i]) {''',
+                    '''        if (TypeAccess::restore(kept.types[i]).name() != read.types[i].name()) {''')
+static_plan.noticed('shape: the names of the keys are not compared', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
+                    '''        if (std::string_view(kept.names[i].text, kept.names[i].size) != read.names[i].view()) {''',
+                    '''        if (false) {''')
+static_plan.noticed('shape: the numbers that were read are not compared', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
+                    '''        if (kept.numbers[i] != read.numbers[i]) {''', '''        if (false) {''')
 static_plan.noticed('thaw: the name of a key ends at its first zero character', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
                     '''Name(std::string_view(key.name, key.name_size))''', '''Name(std::string_view(key.name))''')
 
@@ -1845,16 +1847,15 @@ identity.noticed('identity: at run time two types that print alike are one type'
                  (TRANSLATION_UNITS_TEST, TYPE_ID_TEST),
                  '''            return a.descriptor_ == b.descriptor_;''',
                  '''            return a.descriptor_->hash == b.descriptor_->hash;''')
-identity.noticed('identity: at run time the hash of a type is its address, which no constant evaluation knows',
-                 TYPE_ID, (STATIC_PLAN_TEST, SHAPE_TEST, TYPE_ID_TEST),
-                 '''    constexpr std::uint64_t hash() const noexcept { return descriptor_->hash; }''',
-                 '''    constexpr std::uint64_t hash() const noexcept {
-        if consteval {
-            return descriptor_->hash;
-        } else {
-            return reinterpret_cast<std::uintptr_t>(descriptor_);
-        }
-    }''')
+# Two translation units may have two printed names of one type folded into their code; what a
+# running program looks up by must not be made of the name.
+identity.noticed('identity: at run time the hash of a type is made of its printed name', TYPE_ID,
+                 (SPELLING_TEST, TRANSLATION_UNITS_TEST),
+                 '''            const std::uint64_t mixed = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(descriptor_)) *
+                                        0x9E3779B97F4A7C15ULL;
+            // the low bits of an address say little: fold the high ones in
+            return mixed ^ (mixed >> 32);''',
+                 '''            return descriptor_->hash;''')
 
 # During constant evaluation the address of the descriptor is no identity that the compiler accepts
 # under every set of flags: with the sanitizers it refuses the comparison.
