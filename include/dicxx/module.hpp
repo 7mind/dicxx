@@ -278,6 +278,15 @@ struct SubcontextData final : Counted {
     constexpr SubcontextData(const SubcontextData& other)
         : Counted(), module(other.module), locals(other.locals), result(other.result), extract(other.extract),
           create(other.create) {}
+    // The definition is assigned; the count of references belongs to the object and stays.
+    constexpr SubcontextData& operator=(const SubcontextData& other) {
+        module = other.module;
+        locals = other.locals;
+        result = other.result;
+        extract = other.extract;
+        create = other.create;
+        return *this;
+    }
 
     // roots are the keys that a run needs in the end.
     constexpr std::vector<Key> roots() const {
