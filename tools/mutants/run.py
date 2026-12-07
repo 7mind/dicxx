@@ -57,6 +57,8 @@ TIME_LIMIT = 60
 UNCHANGED_TIME_LIMIT = 1800
 # KILL_GRACE is how long ctest gets to stop a test and to report before it is stopped itself.
 KILL_GRACE = 30
+# TERMINATION_GRACE is how long a command that is asked to end gets before it is killed.
+TERMINATION_GRACE = 5
 # BUILD_TIME_LIMIT bounds one build step: a constant evaluation that does not end is not waited for.
 BUILD_TIME_LIMIT = 3600
 # SHOWN_LINES and SHOWN_COLUMNS are how much of the output of a build or of a test a report quotes.
@@ -109,9 +111,13 @@ class Processes:
                 output, _ = process.communicate(timeout=limit)
                 return process.returncode, output
             except subprocess.TimeoutExpired:
-                self._kill(process)
+                self._stop([process])
                 output, _ = process.communicate()
                 return None, output
+        except BaseException:
+            # the tool itself is being stopped: nothing it started is left behind
+            self._stop([process])
+            raise
         finally:
             with self._lock:
                 self._running.discard(process)
@@ -119,15 +125,30 @@ class Processes:
     def stop_all(self):
         with self._lock:
             self._stopping = True
-            for process in self._running:
-                self._kill(process)
+            running = list(self._running)
+        self._stop(running)
 
     @staticmethod
-    def _kill(process):
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+    def _stop(processes):
+        """_stop ends commands and what they started. They are asked first: ninja gives every
+        compiler a process group of its own, which no signal to the group of ninja reaches, and
+        ends them itself when it is asked to end."""
+
+        def send(process, signal_number):
+            try:
+                os.killpg(process.pid, signal_number)
+            except ProcessLookupError:
+                pass
+
+        for process in processes:
+            send(process, signal.SIGTERM)
+        deadline = time.monotonic() + TERMINATION_GRACE
+        for process in processes:
+            try:
+                process.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                send(process, signal.SIGKILL)
+                process.wait()
 
 
 PROCESSES = Processes()
@@ -579,6 +600,11 @@ def main():
     if arguments.all_tests and arguments.named_tests:
         parser.error('--all-tests and --named-tests exclude each other')
 
+    def stop(signal_number, frame):
+        raise KeyboardInterrupt
+
+    # a tool that is started in the background ignores the interrupt of a terminal
+    signal.signal(signal.SIGTERM, stop)
     started = time.monotonic()
     scratch = None
     try:
