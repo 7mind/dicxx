@@ -45,6 +45,8 @@
 //
 // App::check verifies, without starting anything, that every role can be assembled under every
 // activation, and check_static does so inside a static_assert.
+//
+// Of the headers below, main.hpp needs POSIX for the signals; the others are standard C++.
 #pragma once
 
 #include "dicxx/roles/activation.hpp"

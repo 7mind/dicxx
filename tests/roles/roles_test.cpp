@@ -173,8 +173,11 @@ TEST(role_name_clash) {
     want_events(journal, {"task dummy()"});
 }
 
-// One component under two names would be started twice by a launch that names both; Gore cannot
-// say this, because there the role is the binding. A second component of the type has a name.
+// One component under two names is a mistake of the declaration: a role that forgets the name of
+// its component is written so, and would run the component of another role. Gore, where a binding
+// declares its role, accepts two conditional bindings of one key with two descriptors, and starts
+// under either name the binding that the activation selects; a role beside the module cannot say
+// under which condition a name holds. A second component of the type has a name.
 TEST(one_component_is_one_role) {
     Journal journal;
     const roles::App twice =

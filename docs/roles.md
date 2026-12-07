@@ -3,9 +3,9 @@
 `dicxx::roles` runs an application that has several entrypoints and lets every launch choose which
 of them to run. `dicxx::cli` parses the command line that makes the choice. Together they are the
 counterpart of the role launcher of distage-framework (`RoleAppMain`), ported from the packages
-`roles` and `cli` of Gore, the Go port of distage (github.com/7mind/gore, MIT licence, revision
-`742f5dd`). This document follows Gore's document of the same name; the differences from Gore are
-listed at the end.
+`roles` and `cli` of Gore, the Go port of distage. This document is written after `docs/roles.md`
+of Gore (github.com/7mind/gore, MIT licence, Copyright (c) 2026 Septimal Mind) at revision
+`742f5dd`; the differences from Gore are listed at the end.
 
 Neither is part of `dicxx/dicxx.hpp`: an application that launches roles includes
 `dicxx/roles/roles.hpp`, which brings `dicxx/cli/cli.hpp` with it. Both are built on the public
@@ -16,7 +16,8 @@ texts, positions and errors.
 The code in this document is the content of the files in `tests/roles/doc/`, word for word. The
 build checks that (the test `docs.roles.quotes`), compiles the pieces into
 `tests/roles/docs_test.cpp` and into the program `tests/roles/doc/program.cpp`, and runs both (the
-tests `test_roles_docs` and `roles.doc.program`).
+tests `test_roles_docs` and `roles.doc.program`). The application that the code builds is that of
+`roles/example_test.go` of Gore.
 
 ## Roles
 
@@ -483,7 +484,7 @@ not support.
 | Declaring a role | `roles.MakeTask[T](d)` returns the binding of the component, with an annotation that marks it | `roles::task<T>(d)` is a value beside the module; the component is bound in the ordinary way | bindings carry no annotations here, and a value of its own can be read by the compiler |
 | A binding that replaces the binding of a role | the component is no longer a role unless the new binding is declared as one | the role stays a role, whatever binds its component | the declaration is not on the binding |
 | A role without a component | cannot be written | planning reports the missing binding, for the role and for `:all-tasks` or `:all-roles`; the check finds it | the same reason |
-| One component under two names | cannot be written: the role is the binding | a mistake of the declaration, reported by every launch and by the check | a launch that names both would start the component twice |
+| One component under two names | accepted where two conditional bindings of one key have different descriptors: either name launches the binding that the activation selects, and `:all-tasks` runs it once | a mistake of the declaration, reported by every launch and by the check | a role here names a component, not one of its bindings, so it cannot say under which condition a name holds; and a role that forgets the name of its component would run the component of another role without a word |
 | What a role is | the interfaces `Task` and `Service` | the concepts `task_type` and `service_type` | a role derives from nothing |
 | The request to stop, for a role | the `context.Context` that `Start` receives | the component `std::stop_token` | `start` takes the arguments of the role and nothing else; a role that wants the token asks for it like for any component |
 | What a service returns | a `distage.Release`, a function of a context that may be nil | a `roles::Stop`, made from a function that returns nothing or a `std::expected<void, E>`; empty when there is nothing to stop | stopping takes no context: nothing here has one |
@@ -492,6 +493,7 @@ not support.
 | A stop that was requested before the launch | provisioning ends with the error of the context | `interrupted before anything was constructed`, before provisioning | provisioning has no cancellation here |
 | `ShutdownInitiator` | an interface, `Initiate(cause error)` | a handle with `initiate()` and `initiate(text)`; one made by default is connected to no launcher and remembers that it was asked | a role can be tested with one of its own |
 | The logger | `*slog.Logger` | `roles::Logger`, with lines of the same form | the brief of the port: no logging framework |
+| The time of a log line | the local time with its offset; milliseconds in the text form, nanoseconds in the JSON form | UTC with milliseconds, in both forms | the standard library gives the time in UTC without a database of time zones |
 | Options of a launch | `WithOutput`, `ExitImmediately` | the fields of `RunOptions`, which a caller always gives | no implicit standard streams outside `roles::main` |
 | `Main` | ends the process | `roles::main` returns the exit status | `main` returns |
 | The check | `App.Check` in a test | `App::check` in a test, and `check_static` in a `static_assert` | everything that the check reads is `constexpr` |
@@ -509,7 +511,8 @@ ignores them.
 
 ## Limits
 
-- `roles::main` needs POSIX signals and pipes.
+- `roles::main` needs POSIX signals and pipes. The signals of a process are one resource, so a
+  process runs one `roles::main` at a time; `App::run` has no such limit.
 - There are no configuration files: an application declares options of its command line and binds
   components that read them from `cli::RoleAppArgs`.
 - An option cannot be declared as required or as repeatable: a role reads the first value with
@@ -520,7 +523,7 @@ ignores them.
 - The launcher could not be compared with the Scala implementation by recording, as the parser
   was; its tests are those of Gore, ported.
 - GCC 16.2.0 refuses, during constant evaluation, a `const` local variable of an aggregate type
-  that is initialized with braces and has a short text in it:
+  that is initialized with braces and has a short text in it, an empty one too:
   `const roles::Descriptor d{.id = "api"};` inside a function that a `static_assert` evaluates
   stops with "modifying a const object". Without `const`, or returned from a function as above, the
   same value is accepted. This is not particular to the types of this library.

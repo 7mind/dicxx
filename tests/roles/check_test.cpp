@@ -102,6 +102,24 @@ static_assert(!roles::check_static(app, roles::CheckConfig{.exclude_activations 
 
 }  // namespace wired
 
+#if 0
+// OPEN: not a defect of the library, but of what compiles it. GCC 16.2.0 refuses, during constant
+// evaluation, a const local variable of an aggregate type that holds a std::string short enough
+// for its local buffer: "modifying a const object". The descriptor of a role is such an aggregate,
+// which is why docs/roles.md has functions return descriptors and never names one as a const
+// local. The reproduction needs <string> only; without the const, or with the value returned from
+// a function, it compiles.
+struct Named {
+    std::string id;
+    bool flag = false;
+};
+constexpr std::size_t size_of_the_name() {
+    const Named named{.id = "x", .flag = true};
+    return named.id.size();
+}
+static_assert(size_of_the_name() == 1);
+#endif
+
 }  // namespace
 
 // The counterpart of upstream PlanCheck: every role under every activation, without running

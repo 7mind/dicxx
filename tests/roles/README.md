@@ -1,7 +1,7 @@
 # The tests of the role launcher, and where the tests of Gore went
 
 The tests of this directory port the tests of the package `roles` of
-[Gore](https://github.com/7mind/gore) (MIT licence) at revision
+[Gore](https://github.com/7mind/gore) (MIT licence, Copyright (c) 2026 Septimal Mind) at revision
 `742f5ddd085f180423e81632705de8c88a2724f4`; `tests/cli/cli_test.cpp` ports those of its package
 `cli`, and the tests of `examples/shop/launcher*` those of its example. This file says for every
 Go test where it is, what changed on the way, and what could not be ported.
@@ -45,8 +45,9 @@ launch an application.
 | `TestOverridingARole` | first half ported. Not portable: "replaced by a plain binding, the component is no longer a role". That follows from the annotation on Gore's binding; here the role stays, and the test asserts that the replaced component runs |
 | `TestAnAppIsAValue` | ported |
 
-Without a counterpart in Gore: `one_component_is_one_role`, `a_role_without_a_component` (both
-cannot be written there), `the_stop_token_is_a_component`, `stop`, `a_shutdown_initiator_of_its_own`,
+Without a counterpart in Gore: `a_role_without_a_component` (cannot be written there),
+`one_component_is_one_role` (refuses what Gore accepts: see "Differences from Gore" in
+`docs/roles.md`), `the_stop_token_is_a_component`, `stop`, `a_shutdown_initiator_of_its_own`,
 `log_levels_and_formats`.
 
 ## `roles/check_test.go` and the examples
@@ -62,8 +63,9 @@ cannot be written there), `the_stop_token_is_a_component`, `stop`, `a_shutdown_i
 | `ExampleShutdownInitiator` | `docs_test.cpp`, `example_shutdown_initiator` | ported |
 
 Without a counterpart in Gore: `the_static_check_is_the_check` and the static assertions above it,
-`the_selected_roles_are_verified_together`, the tests of `main_test.cpp` (Gore tests its `Main`
-only through the program of its example), and the programs of `fail/`, which must not compile.
+`the_selected_roles_are_verified_together`, `the_example_refuses_what_its_roles_refuse`, the tests
+of `main_test.cpp` (Gore tests its `Main` only through the program of its example), and the
+programs of `fail/`, which must not compile.
 
 ## `examples/shop/launcher_test.go` and `examples/shop/cmd/shop/main_test.go`
 

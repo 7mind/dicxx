@@ -180,7 +180,8 @@ inline bool shows_colors() {
 //
 // SIGINT and SIGTERM ask the application to stop, see App::run; a second signal has the effect it
 // has without the launcher, which ends the process at once. The status is 0, or 1 after the error
-// was printed to the log.
+// was printed to the log. The signals of a process are one resource: a process runs one main at a
+// time, where App::run may be called from several threads at once.
 //
 // The form with streams prints what the roles print to `out` and logs to `log`; the other form
 // uses the standard output and the standard error.
