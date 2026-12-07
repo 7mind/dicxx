@@ -200,8 +200,8 @@ target_link_libraries(app PRIVATE dicxx::dicxx)
 
 ## Licence
 
-No licence has been chosen for dicxx yet. [NOTICE.md](NOTICE.md) has the notices of the projects
-it is adapted from: Gore (MIT) and izumi (BSD 2-Clause).
+MIT, see [LICENSE](LICENSE). [NOTICE.md](NOTICE.md) has the notices of the projects that dicxx is
+adapted from: Gore (MIT) and izumi (BSD 2-Clause).
 
 ## Development
 

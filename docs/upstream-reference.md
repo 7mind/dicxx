@@ -15,7 +15,8 @@ is built with, and the revisions of the language proposals it relies on.
 Gore is unreleased at that revision. Where Gore deliberately differs from Scala distage, this port
 follows Gore; Gore's `docs/activation-semantics.md` lists those differences.
 
-izumi is distributed under the BSD 2-Clause licence and Gore under the MIT licence.
+izumi is distributed under the BSD 2-Clause licence and Gore under the MIT licence; dicxx is under
+the MIT licence too. `NOTICE.md` has the texts and says what was adapted.
 
 ## Toolchain
 

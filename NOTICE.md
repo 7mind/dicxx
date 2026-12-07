@@ -1,7 +1,7 @@
 # Notices
 
-dicxx is a port. Parts of it are adapted from the two projects below, and their notices are kept
-here as their licences ask.
+dicxx is distributed under the MIT licence ([LICENSE](LICENSE)). It is a port: parts of it are
+adapted from the two projects below, and their notices are kept here as their licences ask.
 
 ## Gore
 
