@@ -129,6 +129,14 @@ const Module m = module(make<int>().tagged(Comma::first).from_value(1));
 #elif defined(MISUSE_CHOICE_NAME_WITH_A_TAB)
 enum class Tab { first [[=dicxx::named("a\tb")]], second };
 const Module m = module(make<int>().tagged(Tab::second).from_value(1));
+#elif defined(MISUSE_AXIS_NAME_WITH_A_LINE_BREAK)
+// Whitespace is more than the space and the tab: where an activation is read from text the end of
+// a line ends an item as well, so a name with one in it could not be read back.
+enum class [[=dicxx::named("two\nlines")]] LineBreak { only };
+const Module m = module(make<int>().tagged(LineBreak::only).from_value(1));
+#elif defined(MISUSE_CHOICE_NAME_WITH_A_CARRIAGE_RETURN)
+enum class Return { first, second [[=dicxx::named("b\rc")]] };
+const Module m = module(make<int>().tagged(Return::first).from_value(1));
 #elif defined(MISUSE_NONE)
 // Names that dicxx::named gives to an axis and to a choice, with punctuation that separates
 // nothing in what is printed.

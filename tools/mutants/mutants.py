@@ -48,8 +48,12 @@ class Group:
         MUTANTS.append(Mutant(self.name, self.preset, name, file, tuple(tests), old, new, expect, reason))
 
 
+# The presets of CMakePresets.json that entries are built with. Almost all take `default`; the
+# others are for what only a sanitizer sees: AddressSanitizer with UndefinedBehaviorSanitizer, and
+# ThreadSanitizer.
 DEFAULT = 'default'
 SANITIZE = 'sanitize'
+TSAN = 'tsan'
 
 # ---------------------------------------------------------------------------------------------
 # The activation rules: include/dicxx/solver. docs/activation-semantics.md states them.
@@ -65,6 +69,8 @@ REPLAY = 'test_gore_replay'
 SOLVER_SOLVE = 'test_solver_solve'
 SOLVER_VERIFY = 'test_solver_verify'
 SOLVER = (REPLAY, SOLVER_SOLVE, SOLVER_VERIFY, 'test_solver_corpus', 'test_solver_constexpr')
+# what the budgets of a verification and exclusions that leave nothing do, through the library
+BOUNDS_TEST = 'test_core_verify_bounds_test'
 
 solver = Group('solver', DEFAULT)
 
@@ -380,7 +386,7 @@ solver.equivalent('cycles: a finished walk is recorded after the budget is exhau
                   'are off the path, and entering one of them again ends at `spend()` whether or not `done` lists it.')
 solver.noticed('budget: one pair more than the budget is examined', VERIFY, SOLVER,
                '''        if (v_.examined >= budget_) {''', '''        if (v_.examined > budget_) {''')
-solver.noticed('unused: bindings are listed although the verdict is incomplete', VERIFY, SOLVER,
+solver.noticed('unused: bindings are listed although the verdict is incomplete', VERIFY, (BOUNDS_TEST,) + SOLVER,
                '''        if (!stopped_) {
             for (std::size_t i = 0; i < p.bindings.size(); ++i) {''', '''        if (true) {
             for (std::size_t i = 0; i < p.bindings.size(); ++i) {''')
@@ -505,6 +511,50 @@ solver.noticed('activation: a choice that its axis does not have is accepted', P
                '''        if (choice != unset && (choice < 0 || choice >= p.axes[a])) {''',
                '''        if (choice != unset && choice < 0) {''')
 
+# ---- a verification of nothing, and the budget of the searches for a permitted activation ----
+solver.noticed('vacuous: a verdict of nothing verified is fine', VERIFY, (BOUNDS_TEST,) + SOLVER,
+               '''    constexpr bool ok() const { return !incomplete && !vacuous && findings.empty(); }''',
+               '''    constexpr bool ok() const { return !incomplete && findings.empty(); }''')
+solver.noticed('vacuous: a verdict does not say that the exclusions forbid every activation', VERIFY,
+               (BOUNDS_TEST,) + SOLVER,
+               '''        v_.vacuous = !permitted(empty).has_value() && !search_exhausted_;''',
+               '''        v_.vacuous = false;''')
+solver.noticed('vacuous: a search that was cut short counts as one that found nothing', VERIFY,
+               (BOUNDS_TEST,) + SOLVER,
+               '''        v_.vacuous = !permitted(empty).has_value() && !search_exhausted_;''',
+               '''        v_.vacuous = !permitted(empty).has_value();''')
+solver.noticed('search: the budget of the searches is not enforced', VERIFY, (BOUNDS_TEST,) + SOLVER,
+               '''                    if (searched_ >= search_budget_) {''', '''                    if (false) {''')
+solver.noticed('search: one step more than the budget of the searches is taken', VERIFY,
+               (BOUNDS_TEST,) + SOLVER,
+               '''                    if (searched_ >= search_budget_) {''',
+               '''                    if (searched_ > search_budget_) {''')
+solver.noticed('search: a search that was cut short leaves the verdict complete', VERIFY,
+               (BOUNDS_TEST,) + SOLVER,
+               '''                        stopped_ = true;
+                        v_.incomplete = true;
+                        v_.search_exhausted = true;''', '''                        stopped_ = true;
+                        v_.search_exhausted = true;''')
+solver.noticed('search: a verdict does not say that it was the budget of the searches that ran out', VERIFY,
+               (BOUNDS_TEST,) + SOLVER,
+               '''                        v_.search_exhausted = true;
+''', '')
+solver.noticed('search: the budget of pairs ends the searches too', VERIFY, SOLVER,
+               '''        if (search_exhausted_) {
+            return std::nullopt;
+        }''', '''        if (stopped_) {
+            return std::nullopt;
+        }''')
+solver.noticed('unused: bindings are listed although a search was cut short while they were listed', VERIFY,
+               (BOUNDS_TEST,) + SOLVER,
+               '''            // the search for a permitted activation can exhaust its budget here as well
+            if (stopped_) {
+                v_.unused.clear();
+            }
+''', '')
+solver.noticed('verify: a negative budget of the searches is accepted', VERIFY, (BOUNDS_TEST,) + SOLVER,
+               '''    if (options.search_budget < 0) {''', '''    if (false) {''')
+
 # ---------------------------------------------------------------------------------------------
 # The translation of a module into a problem of the solver and of its answer into a plan:
 # include/dicxx/planner.hpp.
@@ -524,6 +574,14 @@ STATIC_VERIFY_TEST = 'test_core_static_verify_test'
 RUN_REFUSALS_TEST = 'test_core_run_refusals_test'
 SANITIZER_TEST = 'test_core_sanitizer_test'
 SMOKE_TEST = 'test_core_smoke_test'
+
+AXIS_FORMS_TEST = 'test_core_axis_forms_test'
+FACTORY_TEST = 'test_core_factory_test'
+LIFETIME_TEST = 'test_core_subcontext_lifetime_test'
+SHAPE_TEST = 'test_core_static_plan_shape_test'
+CORPUS_API_TEST = 'test_core_corpus_api_test'
+TRANSLATION_UNITS_TEST = 'test_core_translation_units'
+TYPE_ID_TEST = 'test_type_id'
 
 planner = Group('planner', DEFAULT)
 
@@ -579,13 +637,11 @@ planner.noticed('sets: a declared set without elements is not a set', PLANNER, (
                 mark_set(k);
 ''', '''            case BindingKind::set:
 ''')
-planner.gap('sets: the step of a set carries its last declaration, not its first', PLANNER,
-            (PLANNER_TEST, MODULE_TEST),
-            '''                if (!declarations_[static_cast<std::size_t>(k)].has_value()) {
+planner.noticed('sets: the step of a set carries its last declaration, not its first', PLANNER,
+                (PLANNER_TEST, MODULE_TEST),
+                '''                if (!declarations_[static_cast<std::size_t>(k)].has_value()) {
                     declarations_[static_cast<std::size_t>(k)] = b;
-                }''', '''                declarations_[static_cast<std::size_t>(k)] = b;''',
-            'two declarations of one set in one module, `many<P>()` and `many<P>().add<A>()`: `Step::binding` of the '
-            'step of `Set<P>` is the first of them.')
+                }''', '''                declarations_[static_cast<std::size_t>(k)] = b;''')
 planner.noticed('sets: the step of a set does not carry its declaration', PLANNER, (PLANNER_TEST, PRODUCE_TEST),
                 '''                if (ki < declarations_.size()) {
                     step.binding = declarations_[ki];
@@ -628,21 +684,17 @@ planner.noticed('order: a step is ready while one of its dependencies is still m
                 (PLANNER_TEST, PRODUCE_TEST),
                 '''                if (--waiting[static_cast<std::size_t>(d)] == 0) {''',
                 '''                if (--waiting[static_cast<std::size_t>(d)] <= 1) {''')
-planner.gap('order: a key takes the place of its first binding, not of the binding that was selected', PLANNER,
-            (PLANNER_TEST, PRODUCE_TEST),
-            '''                if (solution.def[ki] != solver::none) {
+planner.noticed('order: a key takes the place of its first binding, not of the binding that was selected', PLANNER,
+                (CORPUS_API_TEST, PLANNER_TEST, PRODUCE_TEST),
+                '''                if (solution.def[ki] != solver::none) {
                     priority[ki] = position_[static_cast<std::size_t>(solution.def[ki])];
                 }
-''', '',
-            '`make<Late>().tagged(Mode::test)`, `make<Early>()`, `make<Late>().tagged(Mode::prod)`, planned under '
-            '`Mode::prod` for both roots: the step of `Early` comes before the step of `Late`.')
-planner.gap('order: a key without a selected definition takes the place of its last binding', PLANNER,
-            (PLANNER_TEST, PRODUCE_TEST),
-            '''            if (first_[static_cast<std::size_t>(k)] == unbound_position) {
+''', '')
+planner.noticed('order: a key without a selected definition takes the place of its last binding', PLANNER,
+                (CORPUS_API_TEST, PLANNER_TEST, PRODUCE_TEST),
+                '''            if (first_[static_cast<std::size_t>(k)] == unbound_position) {
                 first_[static_cast<std::size_t>(k)] = static_cast<int>(position);
-            }''', '''            first_[static_cast<std::size_t>(k)] = static_cast<int>(position);''',
-            '`many<P>().add<A>()`, `make<Early>()`, `many<P>().add<B>()`, planned for both roots: the step of '
-            '`Set<P>` comes before the step of `Early`.')
+            }''', '''            first_[static_cast<std::size_t>(k)] = static_cast<int>(position);''')
 planner.noticed('order: of two keys from outside the one that the translation met last comes first', PLANNER,
                 (PLANNER_TEST, SUBCONTEXT_TEST),
                 '''            return pa != pb ? pa > pb : a > b;''', '''            return pa != pb ? pa > pb : a < b;''')
@@ -655,12 +707,10 @@ planner.noticed('subcontext: what the runs take from the module is not a depende
                         }
 ''', '''                        static_cast<void>(k);
 ''')
-planner.gap('plan: a dependency that two bindings of a step need is listed twice', PLANNER,
-            (PLANNER_TEST, SUBCONTEXT_TEST),
-            '''                if (keys_[d].scope == scope && std::ranges::find(out, d) == out.end()) {''',
-            '''                if (keys_[d].scope == scope) {''',
-            'a component and a modification of it that both take `Config`: `Step::dependencies` of its step names '
-            '`Config` once.')
+planner.noticed('plan: a dependency that two bindings of a step need is listed twice', PLANNER,
+                (CORPUS_API_TEST, PLANNER_TEST, SUBCONTEXT_TEST),
+                '''                if (keys_[d].scope == scope && std::ranges::find(out, d) == out.end()) {''',
+                '''                if (keys_[d].scope == scope) {''')
 planner.noticed('subcontext: a local dependency is planned as an import', PLANNER, (SUBCONTEXT_TEST,),
                 '''            if (status == solver::Status::imported && this_scope.is_local(step.key)) {''',
                 '''            if (false && this_scope.is_local(step.key)) {''')
@@ -802,8 +852,8 @@ ownership.noticed('parent: the keys of a locator list what it imports', LOCATOR,
                   '''        case StepKind::local:
             return true;''', '''        case StepKind::local:
             break;''')
-ownership.noticed('parent: a closed parent locator is accepted', LOCATOR, (PRODUCE_TEST, SUBCONTEXT_TEST),
-                  '''        if (parent != nullptr && parent->closed()) {''', '''        if (false) {''')
+ownership.noticed('parent: a closed parent locator is accepted', INJECTOR, (PRODUCE_TEST,),
+                  '''        if (parent_ != nullptr && parent_->closed()) {''', '''        if (false) {''')
 ownership.noticed('parent: a missing import is found only when a step needs it', LOCATOR, (PRODUCE_TEST,),
                   '''            if (step.kind == StepKind::import && state->find(step.key) == nullptr) {''',
                   '''            if (false) {''')
@@ -834,14 +884,12 @@ ownership.noticed('failure: an element that cannot be made is left out of its se
                 if (made == nullptr) {
                     continue;
                 }''')
-ownership.gap('failure: a provider that fails with an empty text has no description', LOCATOR,
-              (PRODUCE_TEST, OWNERSHIP_TEST),
-              '''        if (made == nullptr && failure.message.empty()) {
+ownership.noticed('failure: a provider that fails with an empty text has no description', LOCATOR,
+                  (PRODUCE_TEST, OWNERSHIP_TEST),
+                  '''        if (made == nullptr && failure.message.empty()) {
             failure.message = "the provider reported a failure without a description";
         }
-''', '',
-              'a provider that returns `std::unexpected(std::string())`: the message of the cause of the '
-              '`ProvisioningError` is "the provider reported a failure without a description".')
+''', '')
 ownership.noticed('failure: the error value of a std::expected result is not kept', PROVIDER,
                   (PRODUCE_TEST, OWNERSHIP_TEST),
                   '''    if constexpr (std::copy_constructible<E>) {
@@ -865,12 +913,10 @@ ownership.noticed('modification: what a modification returns is dropped', LOCATO
                 }''', '''                if (call(state, modification, component, failure) == nullptr) {
                     return false;
                 }''')
-ownership.gap('modification: only its first parameter receives the component as it is so far', LOCATOR,
-              (PRODUCE_TEST,),
-              '''            if (self != nullptr && params[i].key == binding.key()) {''',
-              '''            if (self != nullptr && i == 0) {''',
-              '`modify<Logger>().by([](Logger& log, const Logger& again) { log.prefix += again.prefix; })`: the '
-              'locator is produced, and both parameters were the component as it is so far.')
+ownership.noticed('modification: only its first parameter receives the component as it is so far', LOCATOR,
+                  (PRODUCE_TEST,),
+                  '''            if (self != nullptr && params[i].key == binding.key()) {''',
+                  '''            if (self != nullptr && i == 0) {''')
 
 # ---- the address under which a component is handed out ----
 ownership.noticed('address: an object made in place is handed out under the key of a base without adjustment',
@@ -1044,14 +1090,12 @@ ownership.noticed('run: a release that throws after the function succeeded is no
         return std::unexpected(RunError{std::move(release_errors), {}});
     }
 ''', '')
-ownership.gap('run: the value of the function is not destroyed after it was moved out', INJECTOR,
-              (PRODUCE_TEST, SUBCONTEXT_TEST),
-              '''    if (ok) {
+ownership.noticed('run: the value of the function is not destroyed after it was moved out', INJECTOR,
+                  (PRODUCE_TEST, SUBCONTEXT_TEST),
+                  '''    if (ok) {
         value.mark_constructed();
     }
-''', '',
-              '`Injector::run` with a function that returns an object of a class that counts its constructions and '
-              'destructions: when the result of the run is gone, no object of the class is alive.')
+''', '')
 ownership.noticed('run: a function that returns a reference is not refused in the words of the library', INJECTOR,
                   ('run.misuse.control', 'run.misuse.returns_a_reference'),
                   '''    static_assert(returnable<X>,
@@ -1070,61 +1114,88 @@ ownership.noticed('subcontext: the function of a run may take other components t
                   SUBCONTEXT, (SUBCONTEXT_TEST,),
                   '''        if (params.size() != 1 || params[0].key != key_of<T>()) {''',
                   '''        if (params.empty()) {''')
-ownership.noticed('subcontext: runs are children of the parent of the locator that holds the subcontext', SUBCONTEXT,
-                  (SUBCONTEXT_TEST,),
-                  '''detail::Executor::execute(*core_->plan, core_->parent, presets);''',
-                  '''detail::Executor::execute(*core_->plan, core_->parent->parent(), presets);''')
-ownership.gap('subcontext: what the release after a failed extractor throws is dropped', SUBCONTEXT,
-              (SUBCONTEXT_TEST,),
-              '''                extracted.error().cleanup = produced->close();
-''', '',
-              'a run whose extractor returns an error while the release function of a `Resource` of the run throws: '
-              'the `ProvisioningError` in the `RunError` lists the `ReleaseError` in `cleanup`.')
-ownership.gap('subcontext: what an extractor throws leaves the run as an exception', LOCATOR, (SUBCONTEXT_TEST,),
-              '''        try {
+ownership.equivalent('subcontext: runs are children of the parent of the locator that holds the subcontext', SUBCONTEXT,
+                     (SUBCONTEXT_TEST, LIFETIME_TEST),
+                     '''detail::Executor::execute(*core_->plan, core_->parent, presets);''',
+                     '''detail::Executor::execute(*core_->plan, core_->parent->parent(), presets);''',
+                     'what a run takes from around it was looked up when the subcontext was made and is put into the '
+                     'table of the run before its first step, like what the caller gives: every key that a run looks up '
+                     'is in its own table, so no lookup goes on to the parent, and nothing else asks whose child a run is.')
+ownership.noticed('subcontext: what the release after a failed extractor throws is dropped', SUBCONTEXT,
+                  (LIFETIME_TEST, SUBCONTEXT_TEST),
+                  '''                extracted.error().cleanup = produced->close();
+''', '')
+ownership.noticed('subcontext: what an extractor throws leaves the run as an exception', LOCATOR,
+                  (LIFETIME_TEST, SUBCONTEXT_TEST),
+                  '''        try {
             made = call(state, extractor, nullptr, failure);
         } catch (...) {
             failure.exception = std::current_exception();
             failure.message = describe_exception(failure.exception);
         }
         if (made == nullptr) {''', '''        made = call(state, extractor, nullptr, failure);
-        if (made == nullptr) {''',
-              'a run whose extractor throws: the run returns a `RunError` with a `ProvisioningError` whose message is '
-              'what was thrown, and nothing leaves the run as an exception.')
-ownership.gap('subcontext: the exception of an extractor is not kept', LOCATOR, (SUBCONTEXT_TEST,),
-              '''        } catch (...) {
+        if (made == nullptr) {''')
+ownership.noticed('subcontext: the exception of an extractor is not kept', LOCATOR, (LIFETIME_TEST, SUBCONTEXT_TEST),
+                  '''        } catch (...) {
             failure.exception = std::current_exception();
             failure.message = describe_exception(failure.exception);
         }
         if (made == nullptr) {''', '''        } catch (...) {
             failure.message = describe_exception(std::current_exception());
         }
-        if (made == nullptr) {''',
-              'a run whose extractor throws: `Failure::exception` of the cause of the `ProvisioningError` holds what '
-              'was thrown.')
+        if (made == nullptr) {''')
 ownership.noticed('subcontext: a run produces the component of the key although an extractor is given', SUBCONTEXT,
                   (SUBCONTEXT_TEST,),
                   '''        if (definition.extract.has_value()) {
             // the extractor makes''', '''        if (definition.extract.has_value() && false) {
             // the extractor makes''')
-ownership.gap('subcontext: the function receives the component that a step made, not what the extractor made',
-              LOCATOR, (SUBCONTEXT_TEST,),
-              '''        if (is_new) {
+ownership.noticed('run: what the caller gives for a key stays in the place of the component that the run makes for it',
+                  LOCATOR, (SUBCONTEXT_TEST,),
+                  '''        if (is_new) {
             instances_.push_back(component);
         } else {
             instances_[static_cast<std::size_t>(index)] = component;
         }''', '''        if (is_new) {
             instances_.push_back(component);
         }
-        static_cast<void>(index);''',
-              'a subcontext of `int` whose module binds `int` to 1 and whose extractor returns that `int` plus 41: '
-              'the function of a run receives 42.')
-ownership.gap('subcontext: what the extractor acquires is released under the key of the last step', LOCATOR,
-              (SUBCONTEXT_TEST,),
-              '''        state.making(extractor.key());
-''', '',
-              'an extractor that returns a `Resource<Handle>` whose release function throws: the `ReleaseError` of '
-              'the run names the key of `Handle`, not the key of the component that the run made last.')
+        static_cast<void>(index);''')
+ownership.noticed('subcontext: what the extractor acquires is released under the key of the last step', LOCATOR,
+                  (LIFETIME_TEST, SUBCONTEXT_TEST),
+                  '''        state.making(extractor.key());
+''', '')
+
+# ---- the life of a subcontext ----
+ownership.noticed('subcontext: a run is accepted after the life of the subcontext has ended', SUBCONTEXT,
+                  (LIFETIME_TEST, SANITIZER_TEST),
+                  '''        if (!core_->alive) {''', '''        if (false && !core_->alive) {''')
+ownership.noticed('subcontext: its life does not end when its turn comes among the components of its locator',
+                  LOCATOR, (LIFETIME_TEST, SANITIZER_TEST),
+                  '''                state.own(core, [](void* ended) { static_cast<SubcontextCore*>(ended)->alive = false; });
+''', '')
+ownership.noticed('subcontext: a subcontext that is used inside its own module is looked up before it is there',
+                  LOCATOR, (SUBCONTEXT_TEST, LIFETIME_TEST),
+                  '''            void* component = step.key == self_key ? self : state.find(step.key);''',
+                  '''            void* component = step.key == self_key && false ? self : state.find(step.key);''')
+ownership.noticed('subcontext: the function of a run receives the component of the key, not what the extractor made',
+                  SUBCONTEXT, (LIFETIME_TEST, SUBCONTEXT_TEST),
+                  '''        return detail::call_with_components(call, std::move(*produced), state, &made);''',
+                  '''        return detail::call_with_components(call, std::move(*produced), state, nullptr);''')
+ownership.noticed('failure: a failure before anything was made names a component that has no type', LOCATOR,
+                  (PRODUCE_TEST, LIFETIME_TEST),
+                  '''        if (key.type) {
+            out = "cannot make " + key.to_string();''', '''        if (key.type || true) {
+            out = "cannot make " + key.to_string();''')
+ownership.noticed('kept: the pointee of a unique_ptr ends in the destructor of the pointer, which must not throw',
+                  BINDING, (OWNERSHIP_TEST,),
+                  '''    if (auto pointee = handle->release()) {
+        handle->get_deleter()(pointee);
+    }
+''', '')
+ownership.noticed('resource: what was acquired is not released when its release function cannot be kept', MODULE,
+                  (OWNERSHIP_TEST,),
+                  '''                    // what was acquired is released, also when it cannot be kept
+                    release(value);
+''', '')
 
 # ---- what only the sanitizers see: built and run with the preset `sanitize` ----
 sanitized = Group('ownership', SANITIZE)
@@ -1141,15 +1212,37 @@ sanitized.noticed('sanitizer: the bytes of a destroyed component stay usable', B
                   (SANITIZER_TEST, 'sanitizer.use_after_close'),
                   '''        ~Mark() { mark_unusable(memory, sizeof(T)); }''',
                   '''        ~Mark() { static_cast<void>(memory); }''')
-sanitized.gap('sanitizer: a component may start inside a unit of eight bytes', LOCATOR,
-              (SANITIZER_TEST, OWNERSHIP_TEST),
-              '''        alignment = std::max(alignment, sanitizer_alignment);
-''', '',
-              'two components of one byte made one after the other, with the sanitizer: the byte before the second '
-              'one is marked (`__asan_address_is_poisoned`).')
+sanitized.noticed('sanitizer: a component may start inside a unit of eight bytes', LOCATOR,
+                  (SANITIZER_TEST, OWNERSHIP_TEST),
+                  '''        alignment = std::max(alignment, sanitizer_alignment);
+''', '')
 sanitized.noticed('kept: the set itself is not destroyed with the locator', BINDING,
                   (PRODUCE_TEST, OWNERSHIP_TEST),
                   '''    storage.own(set, [](void* object) { destroy(static_cast<Set<T>*>(object)); });
+''', '')
+sanitized.noticed('sanitizer: a component without a destructor stays readable after its locator ended', BINDING,
+                  (SANITIZER_TEST,),
+                  '''    } else if constexpr (sanitizer_gap != 0) {
+        // Nothing is run for it. Under AddressSanitizer its life ends in its turn all the same:
+        // its bytes are marked, so that a read after the locator was closed is reported.
+        storage.own(object, [](void* kept) { mark_unusable(kept, sizeof(T)); });
+    }''', '''    }''')
+
+# ---- what only ThreadSanitizer sees: built and run with the preset `tsan` ----
+# A run that looks up what it imports in the locator around it finds the same components. But it
+# reads a table that the thread which produces the application may still be writing, and only the
+# sanitizer says so.
+raced = Group('ownership', TSAN)
+
+raced.noticed('subcontext: a run looks up what it imports in the locator around it, every time', SUBCONTEXT,
+              (LIFETIME_TEST,),
+              '''        // what the plan imports was looked up when the subcontext was made
+        std::size_t import = 0;
+        for (const Step& step : core_->plan->steps()) {
+            if (step.kind == StepKind::import) {
+                presets.push_back(detail::Executor::Preset{step.key, core_->imports[import++]});
+            }
+        }
 ''', '')
 
 # ---------------------------------------------------------------------------------------------
@@ -1195,11 +1288,10 @@ definitions.noticed('axis: a space in a name is accepted', AXIS,
 definitions.noticed('axis: a tab in a name is accepted', AXIS,
                     (MODULE_MISUSE_CONTROL, 'core.module.misuse.choice_name_with_a_tab'),
                     r'''c == ' ' || c == '\t' || c == '\n' ''', r'''c == ' ' || c == '\n' ''')
-definitions.gap('axis: a line break in a name is accepted', AXIS,
-                (MODULE_MISUSE_CONTROL, MODULE_TEST),
-                r'''c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';''', r'''c == '\t';''',
-                'an enumeration with `[[=dicxx::named("a\\nb")]]` as an axis does not compile, and the compiler prints '
-                'the words of the library, as it does for a space and for a tab.')
+definitions.noticed('axis: a line break in a name is accepted', AXIS,
+                    (AXIS_FORMS_TEST, MODULE_MISUSE_CONTROL, 'core.module.misuse.axis_name_with_a_line_break',
+                     'core.module.misuse.choice_name_with_a_carriage_return'),
+                    r'''c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';''', r'''c == '\t';''')
 definitions.noticed('axis: the names of the choices may contain what separates', AXIS,
                     (MODULE_MISUSE_CONTROL, 'core.module.misuse.choice_name_with_a_comma'),
                     '''    return plain(descriptor.name) && std::ranges::all_of(descriptor.choices, plain);''',
@@ -1224,7 +1316,9 @@ definitions.noticed('choices: two choices of one axis in one condition are accep
                     '''            if (false && choices[j].index() != c.index()) {''')
 definitions.noticed('choices: a value that is not an enumerator is accepted', AXIS, (MODULE_TEST, PLANNER_TEST),
                     r'''        if (!c.valid()) {
-            defects.push_back("a value that is not an enumerator was given as a choice of the axis \"" + text(c.axis_name()) + "\"");
+            defects.push_back((c.index() == Choice::excluded_choice ? std::string("an enumerator that is marked dicxx::no_choice")
+                                                                    : std::string("a value that is not an enumerator")) +
+                              " was given as a choice of the axis \"" + text(c.axis_name()) + "\"");
             continue;
         }
 ''', '')
@@ -1282,12 +1376,13 @@ definitions.noticed('seal: the defects of a provider are not defects of its bind
     }
 ''', '')
 definitions.noticed('seal: the condition of a binding is not checked', MODULE, (MODULE_TEST, PLANNER_TEST),
-                    '''    for (std::string& defect : check_choices(draft.tags)) {
+                    '''    for (std::string& defect : of_choices) {
         data.defects.push_back(std::move(defect));
     }
 ''', '')
 definitions.noticed('seal: a choice that is given twice is two tags', MODULE, (MODULE_TEST, PLANNER_TEST),
-                    '''    data.tags = unique_choices(draft.tags);''', '''    data.tags = draft.tags;''')
+                    '''    data.tags = unique_choices(data.tags);
+''', '')
 definitions.noticed('validate: the defects of a binding are not reported', MODULE, (MODULE_TEST, PLANNER_TEST),
                     '''        for (const std::string& defect : b.defects()) {
             errors.push_back(DefinitionError{b.key(), b.origin(), defect});
@@ -1308,13 +1403,13 @@ definitions.noticed('subcontext: the defects of the extractor are not defects of
 ''', '')
 definitions.noticed('annotate_arg: the position after the last parameter is accepted', PROVIDER,
                     (FUNCTOID_EXTRACTION_TEST, FUNCTOID_COMBINATORS_TEST, MODULE_TEST, PLANNER_TEST),
-                    '''        if (index >= params_.size()) {''', '''        if (index > params_.size()) {''')
+                    '''        if (index >= params.size()) {''', '''        if (index > params.size()) {''')
 definitions.noticed('annotate_arg: an empty name is accepted', PROVIDER,
                     (FUNCTOID_EXTRACTION_TEST, FUNCTOID_COMBINATORS_TEST, MODULE_TEST),
                     '''        } else if (argument_name.empty()) {''', '''        } else if (false) {''')
 definitions.noticed('annotate_arg: an added dependency is given a name', PROVIDER,
                     (FUNCTOID_EXTRACTION_TEST, FUNCTOID_COMBINATORS_TEST, MODULE_TEST),
-                    '''        } else if (params_[index].kind == ParamKind::unused) {''', '''        } else if (false) {''')
+                    '''        } else if (params[index].kind == ParamKind::unused) {''', '''        } else if (false) {''')
 definitions.noticed('annotate_type: several parameters of the type are accepted', PROVIDER,
                     (FUNCTOID_EXTRACTION_TEST, FUNCTOID_COMBINATORS_TEST, MODULE_TEST),
                     '''        if (hits != 1) {''', '''        if (hits == 0) {''')
@@ -1409,6 +1504,121 @@ definitions.noticed('from_resource: a release function for another type is not r
                     '''        static_assert(std::is_object_v<V> && std::invocable<const Release&, V&>,''',
                     '''        static_assert(std::is_object_v<V> || std::invocable<const Release&, V&>,''')
 
+# ---- enumerators that are no choices, and activations read from text ----
+definitions.noticed('axis: dicxx::no_choice is ignored', AXIS, (AXIS_FORMS_TEST,),
+                    '''    return std::meta::annotations_of_with_type(enumerator, ^^::dicxx::no_choice_t).empty();''',
+                    '''    return std::meta::annotations_of_with_type(enumerator, ^^::dicxx::no_choice_t).empty() || true;''')
+definitions.noticed('choice: an enumerator that is no choice counts as a choice where it is used', AXIS,
+                    (AXIS_FORMS_TEST,),
+                    '''return static_cast<bool>(axis_) && index_ >= 0; }''',
+                    '''return static_cast<bool>(axis_) && index_ != not_a_choice; }''')
+definitions.noticed('choice: an enumerator that is no choice is taken for a value that is not an enumerator', AXIS,
+                    (AXIS_FORMS_TEST,),
+                    '''        if (index_ == not_a_choice && std::ranges::contains(detail::excluded_values<E>, value)) {
+            index_ = excluded_choice;
+        }
+''', '')
+definitions.noticed('parse_activation: of two axes with one name the first is read', AXIS, (AXIS_FORMS_TEST,),
+                    '''            if (axes[i].name == axes[j].name && axes[i].type != axes[j].type) {''',
+                    '''            if (false && axes[i].name == axes[j].name) {''')
+definitions.noticed('parse_activation: what the empty activation prints as is not read back', AXIS, (AXIS_FORMS_TEST,),
+                    '''    if (trimmed(input) == empty_activation_text) {''', '''    if (false && trimmed(input).empty()) {''')
+definitions.noticed('parse_activation: an item without the name of a choice is looked up', AXIS, (AXIS_FORMS_TEST,),
+                    '''        if (axis_name.empty() || choice_name.empty() || std::ranges::contains(choice_name, ':')) {''',
+                    '''        if (axis_name.empty() || std::ranges::contains(choice_name, ':')) {''')
+definitions.noticed('parse_activation: an item with two colons is looked up', AXIS, (AXIS_FORMS_TEST,),
+                    '''        if (axis_name.empty() || choice_name.empty() || std::ranges::contains(choice_name, ':')) {''',
+                    '''        if (axis_name.empty() || choice_name.empty()) {''')
+definitions.noticed('parse_activation: two choices of one axis are read', AXIS, (AXIS_FORMS_TEST,),
+                    '''    std::vector<std::string> defects = check_choices(choices);
+    if (!defects.empty()) {
+        return std::unexpected(std::move(defects.front()));
+    }
+''', '')
+definitions.noticed('parse_activation: a choice that is given twice is two choices', AXIS, (AXIS_FORMS_TEST,),
+                    '''    return Activation(unique_choices(choices));''', '''    return Activation(std::move(choices));''')
+
+# ---- another key for a component means the same object ----
+definitions.noticed('use: a key that is merely constructible from the other component is bound to a copy of it', MODULE,
+                    (MODULE_MISUSE_CONTROL, 'core.module.misuse.use_that_would_be_a_copy',
+                     'core.module.misuse.element_use_that_would_be_a_copy'),
+                    '''    static_assert(!bindable<K, Other&> || std::is_convertible_v<Other*, K*>,''',
+                    '''    static_assert(!bindable<K, Other&> || std::is_convertible_v<Other*, K*> || true,''')
+definitions.noticed('alias: an alias that is merely constructible from the component is a copy of it', MODULE,
+                    (MODULE_MISUSE_CONTROL, 'core.module.misuse.alias_that_would_be_a_copy'),
+                    '''        static_assert(!detail::bindable<A, K&> || std::is_convertible_v<K*, A*>,''',
+                    '''        static_assert(!detail::bindable<A, K&> || std::is_convertible_v<K*, A*> || true,''')
+definitions.noticed('seal: the choices of a condition are checked after its repetitions were removed', MODULE,
+                    (MODULE_TEST, PLANNER_TEST),
+                    '''    std::vector<std::string> of_choices = check_choices(data.tags);
+    data.tags = unique_choices(data.tags);''', '''    data.tags = unique_choices(data.tags);
+    std::vector<std::string> of_choices = check_choices(data.tags);''')
+
+# ---- a definition on its way into a module: copied and moved from one step of the DSL to the next ----
+definitions.noticed('moves: a definition that is moved on loses its condition', BINDING, (PLANNER_TEST, MODULE_TEST),
+                    '''        : Counted(), key(std::move(other.key)), kind(other.kind), tags(std::move(other.tags)),''',
+                    '''        : Counted(), key(std::move(other.key)), kind(other.kind),''')
+definitions.noticed('moves: a definition that is moved on loses its defects', BINDING, (MODULE_TEST, PLANNER_TEST),
+                    '''          defects(std::move(other.defects)), subcontext(std::move(other.subcontext)) {}''',
+                    '''          subcontext(std::move(other.subcontext)) {}''')
+definitions.noticed('copies: what a provider says is copied without its defects', PROVIDER,
+                    (FUNCTOID_COMBINATORS_TEST, FUNCTOID_EXTRACTION_TEST, MODULE_TEST),
+                    '''          state(other.state), defects(other.defects) {}''', '''          state(other.state) {}''')
+definitions.noticed('copies: the definition of a subcontext is copied without its local dependencies', MODULE,
+                    (SUBCONTEXT_TEST, SHAPE_TEST),
+                    '''        : Counted(), module(other.module), locals(other.locals), result(other.result), extract(other.extract),''',
+                    '''        : Counted(), module(other.module), result(other.result), extract(other.extract),''')
+
+# ---- what a result and a parameter may be ----
+definitions.noticed('factory: a component parameter of the constructor is not held to the rules of a provider',
+                    'include/dicxx/factory.hpp',
+                    ('factory.misuse.control', 'factory.misuse.component_by_rvalue',
+                     'factory.misuse.component_that_is_none'),
+                    '''    static_assert(check_components<Match>(Params{}, indices_t<Params>{}));
+''', '')
+definitions.noticed('factory: a component that the constructor takes by value is copied twice', 'include/dicxx/factory.hpp',
+                    (FACTORY_TEST,),
+                    '''    } else if constexpr (ParameterTraits<P>::by_value) {
+        // The component itself, not a copy of it: the argument is forwarded once more before it
+        // reaches the constructor, and the parameter makes the one copy there.
+        using Component = typename ParameterTraits<P>::Component;
+        return static_cast<const Component&>(*static_cast<const Component*>(components[Match.sources[I].index]));
+    } else {''', '''    } else {''')
+definitions.noticed('result: a value that cannot be moved out of a std::expected is not refused in the words of the '
+                    'library', PROVIDER,
+                    ('ownership.misuse.control', 'ownership.misuse.fallible_value_that_cannot_be_moved'),
+                    '''    static_assert(!Expected::is_expected || !std::is_object_v<X> || std::move_constructible<X>,''',
+                    '''    static_assert(!Expected::is_expected || !std::is_object_v<X> || std::move_constructible<X> || true,''')
+definitions.noticed('from_resource: a value that cannot be moved is bound without its release function', MODULE,
+                    ('ownership.misuse.control', 'ownership.misuse.resource_value_that_cannot_be_moved'),
+                    '''        static_assert(std::move_constructible<V>,''',
+                    '''        static_assert(std::move_constructible<V> || true,''')
+definitions.noticed('from_resource: a release function that cannot be copied is dropped', MODULE,
+                    ('ownership.misuse.control', 'ownership.misuse.release_that_cannot_be_copied'),
+                    '''        static_assert(std::copy_constructible<Release>,''',
+                    '''        static_assert(std::copy_constructible<Release> || true,''')
+
+# ---- a constructor and a signature that the definition names itself ----
+SIGNATURE_TEST = 'test_functoid_explicit_signature'
+FUNCTOID_MISUSE_CONTROL = 'functoid.misuse.control'
+
+definitions.noticed('constructor_with: the names that the constructor gives its parameters are not read', FUNCTOID,
+                    (SIGNATURE_TEST,),
+                    '''    if constexpr (declared != std::meta::info{}) {''',
+                    '''    if constexpr (declared != std::meta::info{} && false) {''')
+definitions.noticed('constructor_with: a parameter that is declared const is not found by its type',
+                    'include/dicxx/detail/reflect.hpp', (SIGNATURE_TEST,),
+                    '''    return std::meta::is_reference_type(type) ? type : std::meta::decay(type);''',
+                    '''    return type;''')
+definitions.noticed('constructor_with: a class without such a constructor is not refused in the words of the library',
+                    FUNCTOID, (FUNCTOID_MISUSE_CONTROL, 'functoid.misuse.no_such_constructor'),
+                    '''    static_assert(detail::constructible_with<T, Ps...>,''',
+                    '''    static_assert(detail::constructible_with<T, Ps...> || true,''')
+definitions.noticed('signature: a callable that cannot be called as declared is not refused in the words of the library',
+                    FUNCTOID, (FUNCTOID_MISUSE_CONTROL, 'functoid.misuse.signature_not_callable'),
+                    '''    static_assert(Traits::template callable_with<Callable>,''',
+                    '''    static_assert(Traits::template callable_with<Callable> || true,''')
+
 # ---------------------------------------------------------------------------------------------
 # A plan that the compiler made, joined with a module at run time: the check that the module has
 # the shape of the one the plan was made from. include/dicxx/static_plan.hpp.
@@ -1423,75 +1633,57 @@ STATIC = (STATIC_PLAN_TEST,)
 static_plan.noticed('thaw: the number of bindings is not compared', STATIC_PLAN, STATIC,
                     '''        if (bindings.size() != bindings_) {''', '''        if (false) {''')
 static_plan.noticed('thaw: the shape of the module is not compared', STATIC_PLAN, STATIC,
-                    '''        if (detail::shape_of(bindings) != shape_) {''', '''        if (false) {''')
+                    '''        if (detail::shape_of(module, 0) != shape_) {''', '''        if (false) {''')
 static_plan.noticed('thaw: a plan that could not be made is joined with a module', STATIC_PLAN, STATIC,
                     '''        if (!ok_) {
             return std::unexpected(detail::text(message()));
         }
 ''', '')
-static_plan.gap('shape: the order of the bindings is not part of it', STATIC_PLAN, STATIC,
-                '''        hash = mix_shape(hash, shape_of(bindings[static_cast<std::int32_t>(i)]));''',
-                '''        hash += shape_of(bindings[static_cast<std::int32_t>(i)]);''',
-                'a plan made from `module(config, logger)` is not thawed with `module(logger, config)`, built from '
-                'the same two definitions.')
-static_plan.gap('shape: the key of a binding is not part of it', BINDING, STATIC,
-                '''        std::uint64_t hash = key().hash();
-        hash = (hash ^ origin().line()) * mix;''', '''        std::uint64_t hash = origin().line() * mix;''',
-                'a plan made from the instance for `Base` of a function template with `make<K>().from<Impl>()` is not '
-                'thawed with the module of its instance for another base of `Impl`.')
-static_plan.gap('shape: the conditions of the bindings are not part of it', STATIC_PLAN, STATIC,
-                '''    hash = mix_shape(hash, binding.tags().size());
+static_plan.noticed('shape: the order of the bindings is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
+                    '''        hash = mix_shape(hash, shape_of(b));''', '''        hash += shape_of(b);''')
+static_plan.noticed('shape: the key of a binding is not part of it', BINDING, (SHAPE_TEST,) + STATIC,
+                    '''        std::uint64_t hash = key().hash();
+        hash = (hash ^ origin().line()) * mix;''', '''        std::uint64_t hash = origin().line() * mix;''')
+static_plan.noticed('shape: the conditions of the bindings are not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
+                    '''    hash = mix_shape(hash, binding.tags().size());
     for (const Choice& tag : binding.tags()) {
         hash = mix_shape(hash, tag.axis().hash());
         hash = mix_shape(hash, static_cast<std::uint64_t>(tag.index()));
     }
-''', '',
-                'a plan made from a function template with `make<Config>().tagged(Tag)` for `Mode::test` is not '
-                'thawed with the module of its instance for a choice of another axis.')
-static_plan.gap('shape: which choice of an axis a condition names is not part of it', STATIC_PLAN, STATIC,
-                '''        hash = mix_shape(hash, static_cast<std::uint64_t>(tag.index()));
-''', '',
-                'a plan made from a function template with `make<Config>().tagged(Tag)` for `Mode::test` is not '
-                'thawed with the module of its instance for `Mode::prod`.')
+''', '')
+static_plan.noticed('shape: which choice of an axis a condition names is not part of it', STATIC_PLAN,
+                    (SHAPE_TEST,) + STATIC,
+                    '''        hash = mix_shape(hash, static_cast<std::uint64_t>(tag.index()));
+''', '')
 static_plan.noticed('shape: the signature of a provider is not part of it', STATIC_PLAN, STATIC,
                     '''    if (binding.has_provider()) {
         hash = shape_of(binding.provider(), hash);
     }
 ''', '')
-static_plan.gap('shape: which components a provider takes is not part of it, only how many', STATIC_PLAN, STATIC,
-                '''    for (const Param& p : provider.params()) {
+static_plan.noticed('shape: which components a provider takes is not part of it, only how many', STATIC_PLAN,
+                    (SHAPE_TEST,) + STATIC,
+                    '''    for (const Param& p : provider.params()) {
         hash = mix_shape(hash, p.key.hash());
     }
-''', '',
-                'a plan made from a function template with `make<Logger>().from(closure)` for a closure that takes '
-                '`const Left&` is not thawed with the module of its instance for a closure that takes `const Right&`.')
-static_plan.gap('shape: the type that a provider produces is not part of it', STATIC_PLAN, STATIC,
-                '''    hash = mix_shape(hash, provider.result().hash());
-''', '',
-                'a plan made from a function template with `make<Logger>().from(closure)` for a closure that returns '
-                '`Logger` is not thawed with the module of its instance for a closure that returns a class derived '
-                'from `Logger`.')
-static_plan.gap('shape: that a binding has defects is not part of it', STATIC_PLAN, STATIC,
-                '''    hash = mix_shape(hash, binding.defects().size());
-''', '',
-                'a plan made during constant evaluation from a function with `make<Logger>().from(pointer)`, for a '
-                'pointer to a function, is not thawed with the module that the function builds from a null pointer, '
-                'whose binding has the defect "the function is null" only at run time.')
-static_plan.gap('shape: the local dependencies of a subcontext are not part of it', STATIC_PLAN, STATIC,
-                '''        hash = mix_shape(hash, sub->locals.size());
+''', '')
+static_plan.noticed('shape: the type that a provider produces is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
+                    '''    hash = mix_shape(hash, provider.result().hash());
+''', '')
+static_plan.noticed('shape: that a binding has defects is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
+                    '''    hash = mix_shape(hash, binding.defects().size());
+''', '')
+static_plan.noticed('shape: the local dependencies of a subcontext are not part of it', STATIC_PLAN,
+                    (SHAPE_TEST,) + STATIC,
+                    '''        hash = mix_shape(hash, sub->locals.size());
         for (const Key& local : sub->locals) {
             hash = mix_shape(hash, local.hash());
         }
-''', '',
-                'a plan made from `make_subcontext<Handler>(m).local<Request>()` is not thawed with the module in '
-                'which the same subcontext declares no local dependency.')
-static_plan.gap('shape: the extractor of a subcontext is not part of it', STATIC_PLAN, STATIC,
-                '''        if (sub->extract.has_value()) {
+''', '')
+static_plan.noticed('shape: the extractor of a subcontext is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
+                    '''        if (sub->extract.has_value()) {
             hash = shape_of(sub->extract->provider(), hash);
         }
-''', '',
-                'a plan made from `make_subcontext<int>(m)` is not thawed with the module in which the same '
-                'subcontext has an extractor.')
+''', '')
 static_plan.noticed('shape: the bindings of the module of a subcontext are not part of it', STATIC_PLAN,
                     STATIC + (SUBCONTEXT_TEST,),
                     '''        if (const SubcontextData* sub = subcontext_of(b); sub != nullptr) {
@@ -1517,6 +1709,35 @@ static_plan.noticed('thaw: the dependencies of a step are lost', STATIC_PLAN, ST
 static_plan.noticed('thaw: the last choice of the activation is lost', STATIC_PLAN, STATIC,
                     '''        for (std::size_t i = 0; i < choices_size_; ++i) {''',
                     '''        for (std::size_t i = 0; i + 1 < choices_size_; ++i) {''')
+
+static_plan.noticed('shape: in which module a binding stands is not part of it', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
+                    '''    hash = mix_shape(hash, module.bindings().size());
+    for (const Binding& b : module.bindings()) {
+        hash = mix_shape(hash, shape_of(b));
+        if (const SubcontextData* sub = subcontext_of(b); sub != nullptr) {
+            hash = mix_shape(hash, scope_begins);
+            hash = shape_of(sub->module, hash);
+            hash = mix_shape(hash, scope_ends);
+        }
+    }''', '''    static_cast<void>(scope_begins);
+    static_cast<void>(scope_ends);
+    for (const Binding& b : module.bindings()) {
+        hash = mix_shape(hash, shape_of(b));
+        if (const SubcontextData* sub = subcontext_of(b); sub != nullptr) {
+            hash = shape_of(sub->module, hash);
+        }
+    }''')
+static_plan.equivalent('shape: the module of a subcontext is hashed without the marks around it', STATIC_PLAN,
+                       (SHAPE_TEST,) + STATIC,
+                       '''            hash = mix_shape(hash, scope_begins);
+            hash = shape_of(sub->module, hash);
+            hash = mix_shape(hash, scope_ends);''', '''            static_cast<void>(scope_begins);
+            hash = shape_of(sub->module, hash);
+            static_cast<void>(scope_ends);''',
+                       'the number of bindings of every module is hashed before its bindings, so the sequence of what '
+                       'is hashed already tells where the module of a subcontext ends: the marks say it a second time.')
+static_plan.noticed('thaw: the name of a key ends at its first zero character', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
+                    '''Name(std::string_view(key.name, key.name_size))''', '''Name(std::string_view(key.name))''')
 
 # ---------------------------------------------------------------------------------------------
 # The report of a verification: include/dicxx/verify.hpp, which passes a module to the verifier of
@@ -1551,14 +1772,14 @@ report.noticed('report: a verification without roots passes', REPORT, VERIFICATI
 report.noticed('report: a budget that is not positive is passed on', REPORT, VERIFICATION,
                '''    if (verification.budget_given() && verification.budget_pairs() <= 0) {''', '''    if (false) {''')
 report.noticed('report: an unused binding does not fail the report', REPORT, VERIFICATION,
-               '''        return ran() && !incomplete && failures.empty() && (unused_allowed || unused.empty());''',
-               '''        return ran() && !incomplete && failures.empty();''')
+               '''        return ran() && !incomplete && !vacuous && failures.empty() && (unused_allowed || unused.empty());''',
+               '''        return ran() && !incomplete && !vacuous && failures.empty();''')
 report.noticed('report: an incomplete report is a success', REPORT, VERIFICATION,
-               '''        return ran() && !incomplete && failures.empty() && (unused_allowed || unused.empty());''',
-               '''        return ran() && failures.empty() && (unused_allowed || unused.empty());''')
+               '''        return ran() && !incomplete && !vacuous && failures.empty() && (unused_allowed || unused.empty());''',
+               '''        return ran() && !vacuous && failures.empty() && (unused_allowed || unused.empty());''')
 report.noticed('report: a verification that did not run is a success', REPORT, VERIFICATION,
-               '''        return ran() && !incomplete && failures.empty() && (unused_allowed || unused.empty());''',
-               '''        return !incomplete && failures.empty() && (unused_allowed || unused.empty());''')
+               '''        return ran() && !incomplete && !vacuous && failures.empty() && (unused_allowed || unused.empty());''',
+               '''        return !incomplete && !vacuous && failures.empty() && (unused_allowed || unused.empty());''')
 report.noticed('report: allow_unused has no effect', REPORT, VERIFICATION,
                '''    report.unused_allowed = verification.unused_allowed();
 ''', '')
@@ -1582,3 +1803,63 @@ report.noticed('report: the activation under which a failure shows is given as t
 report.noticed('report: every failure is said to show under one partial activation', REPORT, VERIFICATION,
                '''compiled.activation_of(finding.example), finding.regions});''',
                '''compiled.activation_of(finding.example), 1});''')
+report.noticed('report: a verification of nothing is a success', REPORT, (BOUNDS_TEST,) + VERIFICATION,
+               '''        return ran() && !incomplete && !vacuous && failures.empty() && (unused_allowed || unused.empty());''',
+               '''        return ran() && !incomplete && failures.empty() && (unused_allowed || unused.empty());''')
+report.noticed('report: that nothing was verified is not passed on', REPORT, (BOUNDS_TEST,) + VERIFICATION,
+               '''    report.vacuous = verdict.vacuous;
+''', '')
+report.noticed('report: a report of nothing verified reads as a failure of the module', REPORT,
+               (BOUNDS_TEST,) + VERIFICATION,
+               '''        } else if (vacuous) {''', '''        } else if (false) {''')
+report.noticed('report: which budget ran out is not passed on', REPORT, (BOUNDS_TEST,) + VERIFICATION,
+               '''    report.search_exhausted = verdict.search_exhausted;
+''', '')
+report.noticed('report: the budget of the searches is not passed on', REPORT, (BOUNDS_TEST,) + VERIFICATION,
+               '''    options.search_budget = verification.search_budget_steps();
+''', '')
+report.noticed('report: a budget of the searches that is not positive is passed on', REPORT,
+               (BOUNDS_TEST,) + VERIFICATION,
+               '''    if (verification.search_budget_given() && verification.search_budget_steps() <= 0) {''',
+               '''    if (false) {''')
+
+# ---------------------------------------------------------------------------------------------
+# The identity of a type and of a key: include/dicxx/type_id.hpp and include/dicxx/key.hpp. At run
+# time the identity of a type is the address of one static object; during constant evaluation,
+# where such addresses are not compared under every set of flags, the language tells the types
+# apart. The name of a key is compared by what it says.
+# ---------------------------------------------------------------------------------------------
+
+TYPE_ID = 'include/dicxx/type_id.hpp'
+
+identity = Group('identity', DEFAULT)
+
+identity.noticed('name: two names are equal only when they share one text', 'include/dicxx/key.hpp',
+                 (PLANNER_TEST, PRODUCE_TEST, TYPE_ID_TEST),
+                 '''{ return a.view() == b.view(); }''', '''{ return a.text_ == b.text_; }''')
+identity.noticed('identity: during constant evaluation two types that print alike are one type', TYPE_ID,
+                 (TYPE_ID_TEST,),
+                 '''return a.descriptor_->hash == b.descriptor_->hash && a.descriptor_->recognise(b.descriptor_->announce);''',
+                 '''return a.descriptor_->hash == b.descriptor_->hash;''')
+identity.noticed('identity: at run time two types that print alike are one type', TYPE_ID,
+                 (TRANSLATION_UNITS_TEST, TYPE_ID_TEST),
+                 '''            return a.descriptor_ == b.descriptor_;''',
+                 '''            return a.descriptor_->hash == b.descriptor_->hash;''')
+identity.noticed('identity: at run time the hash of a type is its address, which no constant evaluation knows',
+                 TYPE_ID, (STATIC_PLAN_TEST, SHAPE_TEST, TYPE_ID_TEST),
+                 '''    constexpr std::uint64_t hash() const noexcept { return descriptor_->hash; }''',
+                 '''    constexpr std::uint64_t hash() const noexcept {
+        if consteval {
+            return descriptor_->hash;
+        } else {
+            return reinterpret_cast<std::uintptr_t>(descriptor_);
+        }
+    }''')
+
+# During constant evaluation the address of the descriptor is no identity that the compiler accepts
+# under every set of flags: with the sanitizers it refuses the comparison.
+compared = Group('identity', SANITIZE)
+
+compared.noticed('identity: during constant evaluation it is the address of the descriptor', TYPE_ID, (TYPE_ID_TEST,),
+                 '''return a.descriptor_->hash == b.descriptor_->hash && a.descriptor_->recognise(b.descriptor_->announce);''',
+                 '''return a.descriptor_ == b.descriptor_;''')

@@ -55,6 +55,8 @@ dicxx_core_module_misuse(AXIS_NAME_WITH_A_COLON "${dicxx_core_module_separator_i
 dicxx_core_module_misuse(AXIS_NAME_WITH_A_SPACE "${dicxx_core_module_separator_in_a_name}")
 dicxx_core_module_misuse(CHOICE_NAME_WITH_A_COMMA "${dicxx_core_module_separator_in_a_name}")
 dicxx_core_module_misuse(CHOICE_NAME_WITH_A_TAB "${dicxx_core_module_separator_in_a_name}")
+dicxx_core_module_misuse(AXIS_NAME_WITH_A_LINE_BREAK "${dicxx_core_module_separator_in_a_name}")
+dicxx_core_module_misuse(CHOICE_NAME_WITH_A_CARRIAGE_RETURN "${dicxx_core_module_separator_in_a_name}")
 # the constructor of dicxx::named refuses an empty name with an exception during constant evaluation
 dicxx_core_module_misuse(AXIS_WITHOUT_A_NAME "dicxx::named needs a name that is not empty")
 dicxx_core_module_misuse(CHOICE_WITHOUT_A_NAME "dicxx::named needs a name that is not empty")

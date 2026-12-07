@@ -399,6 +399,30 @@ TEST(a_local_dependency_is_the_object_of_the_caller) {
     CHECK(value_of(same));
 }
 
+// No Go test. The components of a run are those of its plan. A key that the module of the
+// subcontext binds is made by every run, also when the key is declared as a local dependency and
+// the caller gives an object for it: the declaration says what may be given, and the plan says
+// what is used.
+TEST(a_run_makes_what_its_module_binds_whatever_the_caller_gives) {
+    const Module per_run = module(make<Arg>().from_value(Arg{1}), served_requests());
+    const Module app = module(globals(), make_subcontext<int>(per_run).extract_with(&local_sum).local<Arg>());
+    // a run makes the argument: its plan has no step that takes one from the caller
+    const Plan planned = must_plan(app, Activation(), roots<Subcontext<int>>());
+    const Step* subcontext = planned.step(key_of<Subcontext<int>>());
+    REQUIRE(subcontext != nullptr);
+    REQUIRE(subcontext->subplan.has_value());
+    const Step* argument = subcontext->subplan->step(key_of<Arg>());
+    REQUIRE(argument != nullptr);
+    CHECK(argument->kind == StepKind::make);
+
+    const Locator context = must_produce(app, Activation(), roots<Subcontext<int>>());
+    const Subcontext<int>& sub = context.get<Subcontext<int>>();
+    CHECK_EQ(run_sub<int>(sub), local_sum_of(1));
+    Arg given{5};
+    CHECK_EQ(run_sub<int>(sub, local(given)), local_sum_of(1));
+    check_passes(verify(app, Verification().roots<Subcontext<int>>()));
+}
+
 // ---- what a run owns and what it shares ----
 
 // TestSubcontextRunsOwnTheirComponents, except its last step, a run after the locator was closed.

@@ -256,6 +256,22 @@ TEST(sets_and_modifications_are_produced) {
     CHECK_EQ(locator.get<std::string>("k"), "k123");
 }
 
+// No Go test. The component that a modification changes is not a dependency of its step, at
+// whichever parameter the function takes it: every parameter that has the key of the component
+// receives the component as it is so far, not only the first.
+TEST(a_modification_receives_its_component_at_every_parameter_that_names_it) {
+    const Module m = module(make<std::string>().from_value("k"),
+                            modify<std::string>().by([](std::string& s, const std::string& again) {
+                                s += &s == &again ? "+itself" : "+another";
+                            }),
+                            // the same for a component that the modification replaces
+                            modify<std::string>().by([](const std::string& s, const std::string& again) {
+                                return s + (&s == &again ? "+itself" : "+another");
+                            }));
+    Locator locator = must_produce(Injector(), m, Activation{}, roots<std::string>());
+    CHECK_EQ(locator.get<std::string>(), "k+itself+itself");
+}
+
 // ---- releasing ----
 
 // TestResourcesAreReleasedInReverseOrder, with from_resource and with functions that return a
@@ -570,6 +586,26 @@ TEST(a_failed_constructor_releases_what_was_acquired) {
     }
 }
 
+// No Go test: an error of Go has a text. Here the description of an error can come out empty, as
+// for a std::expected whose error is an empty text. The failure then says that it has no
+// description, so that what is printed never ends in nothing.
+TEST(a_failure_without_a_description_says_so) {
+    using Fallible = std::expected<std::string, std::string>;
+    const Module m =
+        module(make<std::string>().named("fail").from([]() -> Fallible { return std::unexpected(std::string()); }));
+    const Injector injector;
+    auto produced = injector.produce(must_plan(injector, m, Activation{}, {str("fail")}));
+    REQUIRE(!produced.has_value());
+    const ProvisioningError& error = produced.error();
+    CHECK(error.key == str("fail"));
+    CHECK_EQ(error.cause.message, "the provider reported a failure without a description");
+    CHECK(error.to_string().ends_with("): the provider reported a failure without a description"));
+    // the error itself is kept as the provider gave it
+    const std::string* value = std::any_cast<std::string>(&error.cause.error);
+    REQUIRE(value != nullptr);
+    CHECK(value->empty());
+}
+
 // ---- parent locators ----
 
 // TestInherit
@@ -772,6 +808,37 @@ TEST(run_reports_a_failed_release_next_to_the_error_of_its_function) {
     const std::string reported = ran.error().to_string();
     CHECK(reported.find("the function failed") != std::string::npos);
     CHECK(reported.find("the release failed") != std::string::npos);
+}
+
+// No Go test: the function of Go's Run returns only an error. Here it may return a value, which is
+// an object like any other: it is moved to the caller, or it ends with the run when a release
+// fails and the run has no value to give. Nothing of it stays behind either way.
+TEST(the_value_of_the_function_of_a_run_is_moved_out_and_destroyed) {
+    // Receipt counts the objects of its class that are alive.
+    struct Receipt {
+        explicit Receipt(int& count) : alive(&count) { ++*alive; }
+        Receipt(Receipt&& other) noexcept : alive(other.alive) { ++*alive; }
+        ~Receipt() { --*alive; }
+        int* alive;
+    };
+    int alive = 0;
+    const Injector injector;
+    {
+        auto ran = injector.run(Module(), Activation{}, [&alive] { return Receipt(alive); });
+        REQUIRE(ran.has_value());
+        // the one that the caller has
+        CHECK_EQ(alive, 1);
+    }
+    CHECK_EQ(alive, 0);
+    {
+        const Module leaky = module(make<std::string>().from_resource(
+            [] { return std::string("x"); }, [](std::string&) { throw std::runtime_error("boom"); }));
+        auto ran = injector.run(leaky, Activation{}, [&alive](const std::string&) { return Receipt(alive); });
+        REQUIRE(!ran.has_value());
+        CHECK(std::holds_alternative<std::vector<ReleaseError>>(ran.error().cause));
+        // the function made its value, and nobody received it
+        CHECK_EQ(alive, 0);
+    }
 }
 
 // ---- concurrency ----

@@ -69,6 +69,8 @@ TEST(a_search_that_is_cut_short_is_an_incomplete_verification) {
     CHECK(cut.incomplete);
     CHECK(cut.search_exhausted);
     CHECK(!cut.ok());
+    // a search that did not finish has not found that nothing is left
+    CHECK(!cut.vacuous);
     CHECK_EQ(cut.to_string(), "verification is incomplete: the search for an activation that the exclusions permit "
                               "exhausted its budget; nothing is proved");
 
@@ -156,6 +158,54 @@ TEST(an_incomplete_report_lists_no_unused_bindings) {
     CHECK(incomplete > 0);
 }
 
+namespace blame {
+
+enum class Gate { open, shut };
+enum class Lane { left, right };
+struct Toll {
+    int fee;
+};
+
+// the toll depends on the gate; the lane matters to the exclusion only
+constexpr Module tolls() {
+    return module(make<Toll>().tagged(Gate::open).from_value(Toll{0}),
+                  make<Toll>().tagged(Gate::shut).from_value(Toll{1}));
+}
+
+}  // namespace blame
+
+// A report names the budget that ran out, because that is the one to raise. When the budget of
+// pairs ends a verification, nothing is searched for afterwards: the budget of the search, which
+// was enough until then, cannot run out over a list of unused bindings that the report would not
+// carry anyway.
+TEST(a_verification_that_the_budget_of_pairs_ends_does_not_blame_the_search) {
+    using namespace blame;
+    // The exclusion names the second choice of both axes, so the first choice that a search tries
+    // settles it. Whether any activation is left takes one step, whether one with the shut gate is
+    // left takes another, and with the open gate nothing is to be searched.
+    const Verification all = Verification().roots<Toll>().exclude(Gate::shut, Lane::right);
+    const Report whole = verify(tolls(), all);
+    CHECK_EQ(whole.ok() ? std::string() : whole.to_string(), "");
+    // three pairs: the toll under no choice, with the open gate, and with the shut gate
+    CHECK_EQ(whole.examined, 3);
+
+    // The whole verification takes two steps of the search, one for the first pair and one for
+    // the third: a budget of two steps allows them, and a budget of one step allows one.
+    const Report enough_steps = verify(tolls(), all.search_budget(2));
+    CHECK_EQ(enough_steps.ok() ? std::string() : enough_steps.to_string(), "");
+    const Report short_of_steps = verify(tolls(), all.search_budget(1));
+    CHECK(short_of_steps.incomplete);
+    CHECK(short_of_steps.search_exhausted);
+
+    // two pairs, and the same single step: the pairs run out first, and the report says so
+    const Report short_of_pairs = verify(tolls(), all.budget(2).search_budget(1));
+    CHECK(short_of_pairs.incomplete);
+    CHECK(!short_of_pairs.search_exhausted);
+    CHECK_EQ(short_of_pairs.examined, 2);
+    CHECK(short_of_pairs.unused.empty());
+    CHECK(short_of_pairs.to_string().starts_with("verification is incomplete: the budget was exhausted after 2 pairs"));
+}
+
 // Found by review: the verdict of the solver called itself fine when nothing was verified.
 TEST(a_vacuous_verdict_of_the_solver_is_not_ok) {
     using namespace dicxx::solver;
@@ -172,4 +222,26 @@ TEST(a_vacuous_verdict_of_the_solver_is_not_ok) {
     const Verdict verdict = dicxx::solver::verify(compiled, options).value();
     CHECK(verdict.vacuous);
     CHECK(!verdict.ok());
+}
+
+// The solver is used without the library around it as well, and refuses a bound that is none
+// itself: a negative budget of the search would end every search at its first step, and the
+// verdict would only say that it is incomplete.
+TEST(the_solver_refuses_a_negative_budget_of_the_search) {
+    using namespace dicxx::solver;
+    Problem p;
+    p.axes = {2, 2};
+    p.keys = 1;
+    p.is_set = {false};
+    p.provided = {true};
+    p.fallback = {none};
+    p.roots = {0};
+    const Compiled compiled = compile(p).value();
+    VerifyOptions options;
+    options.excluded = {{Point{0, 1}, Point{1, 1}}};
+    CHECK(dicxx::solver::verify(compiled, options).value().ok());
+    options.search_budget = -1;
+    const auto refused = dicxx::solver::verify(compiled, options);
+    REQUIRE(!refused.has_value());
+    CHECK_EQ(refused.error(), "the search budget is negative");
 }
