@@ -918,6 +918,15 @@ TEST(a_plan_shows_a_subcontext_and_the_plan_of_its_runs) {
     CHECK_EQ(keys_text(step->subplan->imports(), " "), "fixtures::GlobalService");
     // a local dependency that is declared and that no run needs is not part of the plan of a run
     CHECK(step->subplan->step(key_of<bool>()) == nullptr);
+    // the runs follow their plan: the argument is the one of the caller, also when the locator has
+    // the one of the module
+    const Locator context = must_produce(app, Activation(), roots<Subcontext<int>, Arg>());
+    CHECK_EQ(keys_text(context.keys(), " "),
+             "fixtures::GlobalServiceDependency fixtures::GlobalService fixtures::Arg dicxx::Subcontext<int>");
+    Arg given{5};
+    CHECK_EQ(run_sub<int>(context.get<Subcontext<int>>(), local(given)), local_sum_of(given.value));
+    CHECK_EQ(failure_text(context.get<Subcontext<int>>().run([](int) {})),
+             "dicxx::Subcontext<int>: the local dependency fixtures::Arg is not given");
 
     const std::string text = planned.to_string();
     for (const std::string_view fragment : {
