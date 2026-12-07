@@ -313,14 +313,14 @@ std::string upstream_view(const conformance::Model& model, const Built& built, c
         std::vector<std::string> ids;
         switch (step.kind) {
         case dicxx::StepKind::import:
-            imports.push_back(step.key.name);
+            imports.push_back(step.key.name.str());
             break;
         case dicxx::StepKind::set:
             for (const dicxx::Binding& element : step.elements) {
                 ids.push_back(bind_of(model, built, element).id);
             }
             std::ranges::sort(ids);
-            sets.push_back(step.key.name + "=[" + join(ids, "+") + "]");
+            sets.push_back(step.key.name.str() + "=[" + join(ids, "+") + "]");
             break;
         case dicxx::StepKind::make:
             if (!step.binding.has_value()) {
@@ -331,7 +331,7 @@ std::string upstream_view(const conformance::Model& model, const Built& built, c
                 ids.push_back(bind_of(model, built, modification).id);
             }
             std::ranges::sort(ids);
-            calls.push_back(step.key.name + "=" + join(ids, "+"));
+            calls.push_back(step.key.name.str() + "=" + join(ids, "+"));
             break;
         case dicxx::StepKind::local:
             fatal(std::format("model {}: a module without subcontexts has the local step {}", model.id,
@@ -766,7 +766,7 @@ TEST(a_step_takes_the_place_of_the_selected_definition) {
         }
         std::vector<std::string> names;
         for (const dicxx::Step& step : planned->steps()) {
-            names.push_back(step.key.name);
+            names.push_back(step.key.name.str());
         }
         return join(names, " ");
     };

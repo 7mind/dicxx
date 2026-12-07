@@ -35,6 +35,8 @@ class Name {
 
     constexpr std::string_view view() const noexcept { return text_ ? std::string_view(text_->value) : std::string_view(); }
     constexpr operator std::string_view() const noexcept { return view(); }
+    // str returns a copy of the text.
+    constexpr std::string str() const { return detail::text(view()); }
     constexpr bool empty() const noexcept { return !text_; }
     constexpr std::size_t size() const noexcept { return view().size(); }
 
