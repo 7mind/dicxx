@@ -48,7 +48,7 @@ the tests; the probe, not the table, is the evidence that the facility works her
 | User-generated `static_assert` messages | [P2741R3](https://wg21.link/P2741R3) | 14 | `__cpp_static_assert` 202306 | the report of a failed compile-time verification | `static_assert_message.cpp` |
 | `constexpr` exceptions | [P3068R5](https://wg21.link/P3068R5) | 16 | `__cpp_constexpr_exceptions` 202411 | errors of reflection metafunctions | `constant_evaluation.cpp` |
 | `constexpr` cast from `void*` | [P2738R1](https://wg21.link/P2738R1) | 14 | `__cpp_constexpr` 202406 | erased values during constant evaluation | `constant_evaluation.cpp` |
-| `if consteval` | [P1938R3](https://wg21.link/P1938R3) | 12 | `__cpp_if_consteval` 202106 | one reference count for run time and for constant evaluation | `constant_evaluation.cpp` |
+| `if consteval` | [P1938R3](https://wg21.link/P1938R3) | 12 | `__cpp_if_consteval` 202106 | one reference count and one type identity for run time and for constant evaluation | `constant_evaluation.cpp`, `static_addresses.cpp` |
 
 The standard library facilities that must work during constant evaluation (`std::vector`,
 `std::string`, `std::unique_ptr`, `std::expected`, `std::optional`, the algorithms,
@@ -73,3 +73,14 @@ during the work on this port.
 - A function that builds a description with heap-allocated, polymorphic parts can be evaluated
   during constant evaluation, as long as nothing allocated survives the evaluation, and called
   again at run time. The library is built on that.
+- With `-fsanitize=undefined`, which implies `-fno-delete-null-pointer-checks`, a comparison of
+  the addresses of two static objects that the linker merges is not a constant expression, and
+  neither is the comparison of such an address with `nullptr`. That concerns inline variables,
+  instances of variable templates, the results of `std::define_static_string` and
+  `std::define_static_array`, and the objects behind `typeid`: `typeid(A) != typeid(B)` is refused
+  in a `static_assert`. `-fsanitize=address` alone changes nothing. The constructors of
+  `std::string` from a pointer and `std::string_view::find` make such comparisons and fail on a
+  text from `std::define_static_string`; construction from a range of iterators works. The
+  library therefore compares what static objects contain, never their addresses, in everything
+  that runs during constant evaluation (`probes/static_addresses.cpp` prints which mode the
+  compiler is in, and the build checks it).
