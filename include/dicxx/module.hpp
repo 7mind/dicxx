@@ -117,18 +117,19 @@ class AxisSpace {
 };
 
 // seal builds the binding that a draft describes.
-constexpr Binding seal(const BindingData& draft) {
-    BindingData data(draft);
-    data.tags = unique_choices(draft.tags);
+constexpr Binding seal(BindingData data) {
+    // the defects of the condition are those of the choices as they were given
+    std::vector<std::string> of_choices = check_choices(data.tags);
+    data.tags = unique_choices(data.tags);
     if (data.provider.has_value()) {
         for (const std::string& defect : data.provider->defects()) {
             data.defects.push_back(defect);
         }
     }
-    for (std::string& defect : check_choices(draft.tags)) {
+    for (std::string& defect : of_choices) {
         data.defects.push_back(std::move(defect));
     }
-    return Binding(Rc<BindingData>::make(data));
+    return Binding(Rc<BindingData>::make(std::move(data)));
 }
 
 constexpr BindingData draft_of(Key key, BindingKind kind, std::source_location origin) {
@@ -290,6 +291,17 @@ struct SubcontextData final : Counted {
         create = other.create;
         return *this;
     }
+    constexpr SubcontextData(SubcontextData&& other) noexcept
+        : Counted(), module(std::move(other.module)), locals(std::move(other.locals)), result(std::move(other.result)),
+          extract(std::move(other.extract)), create(other.create) {}
+    constexpr SubcontextData& operator=(SubcontextData&& other) noexcept {
+        module = std::move(other.module);
+        locals = std::move(other.locals);
+        result = std::move(other.result);
+        extract = std::move(other.extract);
+        create = other.create;
+        return *this;
+    }
 
     // roots are the keys that a run needs in the end.
     constexpr std::vector<Key> roots() const {
@@ -438,7 +450,7 @@ template <component_type K> class BoundDsl {
             if (alias.key == draft_.key) {
                 reference.defects.push_back("an alias must differ from the key it is an alias of");
             }
-            built_.push_back(detail::seal(reference));
+            built_.push_back(detail::seal(std::move(reference)));
         }
     }
 
@@ -469,7 +481,7 @@ template <component_type K> class MakeDsl {
     // Without an implementation the binding makes a K with K's own constructor.
     constexpr std::vector<Binding> definitions() const {
         if constexpr (detail::constructible_from_components<K>()) {
-            return {*self_};
+            return {own()};
         } else {
             // does not compile, and says why K cannot be constructed from components
             static_cast<void>(constructor<K>());
@@ -559,10 +571,30 @@ template <component_type K> class MakeDsl {
     }
 
   private:
-    constexpr explicit MakeDsl(detail::BindingData draft) : draft_(std::move(draft)) {
+    // Own is where the binding by K's own constructor is kept once it is built. The copies of a
+    // definition share it, so that they stay one definition.
+    struct Own final : detail::Counted {
+        mutable std::optional<Binding> binding;
+    };
+
+    constexpr explicit MakeDsl(detail::BindingData draft) : draft_(std::move(draft)), own_(detail::Rc<Own>::make()) {
         if constexpr (detail::constructible_from_components<K>()) {
-            self_ = bound(constructor<K>(draft_.origin)).definitions()[0];
+            // In a running program the binding is built at once: nothing is written afterwards, and
+            // the definition may be shared between threads. During constant evaluation it is built
+            // when it is asked for: most definitions go on to from(...), and there every step counts
+            // against the limits of the compiler.
+            if !consteval {
+                static_cast<void>(own());
+            }
         }
+    }
+
+    // own returns the binding by K's own constructor.
+    constexpr const Binding& own() const {
+        if (!own_->binding.has_value()) {
+            own_->binding = bound(constructor<K>(draft_.origin)).definitions()[0];
+        }
+        return *own_->binding;
     }
 
     template <class X> constexpr BoundDsl<K> bound(const Functoid<X>& functoid) const {
@@ -572,8 +604,7 @@ template <component_type K> class MakeDsl {
     }
 
     detail::BindingData draft_;
-    // self_ is the binding by K's own constructor, when K has one that components can be passed to
-    std::optional<Binding> self_;
+    detail::Rc<Own> own_;
 };
 
 // make starts the binding of the component of type K:
@@ -766,7 +797,7 @@ template <component_type K> class ModifierDsl {
             renamed[0].key = data.key;
             data.provider = data.provider->with_params(std::move(renamed));
         }
-        return detail::seal(data);
+        return detail::seal(std::move(data));
     }
 
     detail::BindingData draft_;

@@ -337,6 +337,24 @@ struct BindingData final : Counted {
         subcontext = other.subcontext;
         return *this;
     }
+    // A definition that is built step by step is moved from one step to the next: during constant
+    // evaluation every copy of its texts and lists counts against the limits of the compiler.
+    constexpr BindingData(BindingData&& other) noexcept
+        : Counted(), key(std::move(other.key)), kind(other.kind), tags(std::move(other.tags)),
+          provider(std::move(other.provider)), install(other.install), set(other.set), origin(other.origin),
+          defects(std::move(other.defects)), subcontext(std::move(other.subcontext)) {}
+    constexpr BindingData& operator=(BindingData&& other) noexcept {
+        key = std::move(other.key);
+        kind = other.kind;
+        tags = std::move(other.tags);
+        provider = std::move(other.provider);
+        install = other.install;
+        set = other.set;
+        origin = other.origin;
+        defects = std::move(other.defects);
+        subcontext = std::move(other.subcontext);
+        return *this;
+    }
 };
 
 }  // namespace detail

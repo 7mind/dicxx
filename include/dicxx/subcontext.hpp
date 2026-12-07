@@ -182,7 +182,7 @@ template <component_type T> class SubcontextDsl {
         detail::BindingData extract = detail::draft_of(key_of<T>(), BindingKind::make, origin);
         detail::bind<T, X>(extract, extractor);
         detail::SubcontextData definition(definition_);
-        definition.extract = detail::seal(extract);
+        definition.extract = detail::seal(std::move(extract));
         return SubcontextDsl(draft_, std::move(definition));
     }
 
@@ -207,7 +207,7 @@ template <component_type T> class SubcontextDsl {
                 data.defects.push_back("extract_with: " + defect);
             }
         }
-        return detail::seal(data);
+        return detail::seal(std::move(data));
     }
 
     constexpr SubcontextDsl with_local(Key key) const {
