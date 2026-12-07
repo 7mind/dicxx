@@ -117,11 +117,6 @@ class Journal {
         return out;
     }
 
-    std::size_t size() const {
-        const std::lock_guard lock(mutex_);
-        return events_.size();
-    }
-
     void reset() {
         const std::lock_guard lock(mutex_);
         events_.clear();
