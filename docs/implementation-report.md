@@ -89,9 +89,15 @@ tests are in the history:
   by `constructor_with`, unused bindings listed in a report that proves nothing.
 
 Each reviewer then checked the corrections of the own findings, and the second check found one
-more of the same kind (the printed name), which was corrected and checked a last time. Deliberate
-defects are kept as a tool: `tools/mutants/` applies a fixed list of single changes and says which
-the tests notice.
+more of the same kind (the printed name), which was corrected and checked a last time.
+
+Deliberate defects are kept as a tool: `tools/mutants/` applies a fixed list of 342 single changes
+of the library and says which the tests notice. The first list had 23 changes that no test noticed
+although one could; tests were written for them. The last run, on the code as it is: 338 noticed,
+4 that no test can notice, for reasons that the list gives, and none left over
+(`tools/mutants/README.md`). One change that survived was not a missing test but a wrong rule: a
+static plan read where a definition stands in its file, which planning does not, and refused
+modules for nothing.
 
 The command line and the role launcher were written after the reviews and were read by nobody but
 their author; their tests are ports of Gore's.
