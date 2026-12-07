@@ -506,6 +506,55 @@ struct HoleAroundTheSubcontextExcluded {
     static constexpr std::string expected(const Module&) { return passed(6); }
 };
 
+// The handlers of a subcontext whose request is local under a name.
+constexpr Module handlers_of_the_current_request() {
+    return module(make<app::Handler>().from<app::Handler>().annotate_arg(0, "current"));
+}
+
+// notes_of_requests has a subcontext whose runs make a note: extract_with computes it from the
+// handler of the run. The handler that the module around binds is never needed.
+constexpr Module notes_of_requests(bool local_under_its_name) {
+    const auto notes = make_subcontext<app::Note>(handlers_of_the_current_request())
+                           .named("notes")
+                           .extract_with([](app::Handler& handler) { return app::Note{handler.line}; });
+    return module(
+        make<app::Logger>().tagged(World::real).from<&app::real_logger>(),
+        make<app::Logger>().tagged(World::mock).from<&app::mock_logger>(),
+        make<app::Handler>().from([] {
+            app::Logger nobody;
+            return app::Handler(app::Request{}, nobody);
+        }),
+        local_under_its_name ? notes.local<app::Request>("current") : notes.local<app::Request>());
+}
+
+struct Extracted {
+    static constexpr Module build() { return notes_of_requests(true); }
+    static constexpr Verification verification() { return Verification().root(key_of<Subcontext<app::Note>>("notes")); }
+    static constexpr bool ok = true;
+    static constexpr std::string expected(const Module&) { return passed(7); }
+};
+
+// The request is declared as local without its name: the named request that the handler needs is
+// another key, and nothing binds it.
+struct ExtractedWithoutItsLocal {
+    static constexpr Module build() { return notes_of_requests(false); }
+    static constexpr Verification verification() { return Extracted::verification(); }
+    static constexpr bool ok = false;
+    static constexpr std::string expected(const Module&) {
+        const Module inner = handlers_of_the_current_request();
+        return "verification failed: 1 failure, 0 unused bindings\n"
+               "\n"
+               "missing binding: app::Request@current\n"
+               "    path: dicxx::Subcontext<app::Note>@notes -> app::Handler -> app::Request@current\n"
+               "    needed by:\n"
+               "        make app::Handler := app::Handler(app::Request@current, app::Logger) -> app::Handler (" +
+               at(inner.bindings()[0]) +
+               ")\n"
+               "    under: (empty)\n"
+               "    counterexample: world:real";
+    }
+};
+
 // One module serves two subcontexts; its default is selected in neither, and is listed once.
 struct SharedBySubcontexts {
     static constexpr Module shared() {
@@ -845,8 +894,9 @@ TEST(the_static_reports_equal_the_reports_at_run_time) {
               CycleExcluded, Unused, UnusedAllowed, OnlyModified, ModifiedWhereNothingMakes,
               ModifiedWhereNothingMakesExcluded, ModifiedUnderOneChoice, SetOfNotes, SetOfNotesExcluded,
               ElementNeedsDatabase, Served, LocalNotDeclared, HoleAroundTheSubcontext, HoleAroundTheSubcontextProvided,
-              HoleAroundTheSubcontextExcluded, SharedBySubcontexts, UnevenSubcontexts, UnevenSubcontextsWithoutTheFirst,
-              OutOfBudget, WithoutRoots, FaultyDefinition, FaultyDefinitionAndOptions>();
+              HoleAroundTheSubcontextExcluded, Extracted, ExtractedWithoutItsLocal, SharedBySubcontexts,
+              UnevenSubcontexts, UnevenSubcontextsWithoutTheFirst, OutOfBudget, WithoutRoots, FaultyDefinition,
+              FaultyDefinitionAndOptions>();
     CHECK_EQ(app::constructed, 0);
 }
 
