@@ -30,7 +30,9 @@ namespace detail {
 
 struct FrozenKey {
     const TypeDescriptor* type;
+    // a name may contain any character, so its size is kept
     const char* name;
+    std::size_t name_size;
 };
 
 struct FrozenKeys {
@@ -125,16 +127,26 @@ constexpr std::uint64_t shape_of(const Binding& binding) {
     return hash;
 }
 
-constexpr std::uint64_t shape_of(const IndexMap<Binding, BindingIdentityHash>& bindings) {
-    std::uint64_t hash = bindings.size();
-    for (std::size_t i = 0; i < bindings.size(); ++i) {
-        hash = mix_shape(hash, shape_of(bindings[static_cast<std::int32_t>(i)]));
+// shape_of a module is a hash of the shapes of its bindings in their order, and of where each
+// stands: the module of a subcontext is hashed inside marks, at the binding that carries it. A
+// binding that two modules contain counts in both.
+constexpr std::uint64_t shape_of(const Module& module, std::uint64_t hash) {
+    constexpr std::uint64_t scope_begins = 0x5C0FEB16;
+    constexpr std::uint64_t scope_ends = 0x5C0FEE4D;
+    hash = mix_shape(hash, module.bindings().size());
+    for (const Binding& b : module.bindings()) {
+        hash = mix_shape(hash, shape_of(b));
+        if (const SubcontextData* sub = subcontext_of(b); sub != nullptr) {
+            hash = mix_shape(hash, scope_begins);
+            hash = shape_of(sub->module, hash);
+            hash = mix_shape(hash, scope_ends);
+        }
     }
     return hash;
 }
 
 consteval FrozenKey freeze(const Key& key) {
-    return FrozenKey{TypeAccess::descriptor(key.type), std::define_static_string(key.name.view())};
+    return FrozenKey{TypeAccess::descriptor(key.type), std::define_static_string(key.name.view()), key.name.size()};
 }
 
 consteval FrozenKeys freeze(const std::vector<Key>& keys) {
@@ -172,7 +184,9 @@ consteval std::int32_t freeze(const Plan& plan, const IndexMap<Binding, BindingI
     return static_cast<std::int32_t>(plans.size() - 1);
 }
 
-constexpr Key thaw(const FrozenKey& key) { return Key{TypeAccess::restore(key.type), Name(std::string_view(key.name))}; }
+constexpr Key thaw(const FrozenKey& key) {
+    return Key{TypeAccess::restore(key.type), Name(std::string_view(key.name, key.name_size))};
+}
 
 constexpr std::vector<Key> thaw(const FrozenKeys& keys) {
     std::vector<Key> out;
@@ -198,9 +212,10 @@ class StaticPlan {
     // under the same activation for the same roots gives, without planning.
     //
     // The module must have the shape of the one the plan was made from: the same bindings in the
-    // same order, with the same keys, conditions and dependencies. The module that the same
-    // function builds has it; so has one that differs only in what its providers do. Any other
-    // module is refused.
+    // same order and in the same modules of subcontexts, with the same keys, conditions,
+    // dependencies, types of what the providers produce, and numbers of defects. The module that
+    // the same function builds has it; so has one that differs only in what its providers do. Any
+    // other module is refused.
     constexpr std::expected<Plan, std::string> thaw(const Module& module) const {
         if (!ok_) {
             return std::unexpected(detail::text(message()));
@@ -211,9 +226,9 @@ class StaticPlan {
             return std::unexpected("the plan was made from a module of " + detail::decimal(bindings_) +
                                    " bindings, this module has " + detail::decimal(bindings.size()));
         }
-        if (detail::shape_of(bindings) != shape_) {
-            return std::unexpected(
-                "the plan was not made from this module: the bindings differ in their keys, conditions or dependencies");
+        if (detail::shape_of(module, 0) != shape_) {
+            return std::unexpected("the plan was not made from this module: the bindings differ in their keys, conditions, "
+                                   "dependencies or results, or in the modules they stand in");
         }
         std::vector<Choice> choices;
         for (std::size_t i = 0; i < choices_size_; ++i) {
@@ -265,7 +280,7 @@ class StaticPlan {
     std::int32_t top_ = 0;
     const detail::FrozenChoice* choices_ = nullptr;
     std::size_t choices_size_ = 0;
-    // the number of different bindings of the module the plan was made from, and their shapes
+    // the number of different bindings of the module the plan was made from, and its shape
     std::size_t bindings_ = 0;
     std::uint64_t shape_ = 0;
 };
@@ -300,7 +315,7 @@ consteval StaticPlan plan_static(const Module& module, const Activation& activat
     out.choices_ = std::define_static_array(choices).data();
     out.choices_size_ = choices.size();
     out.bindings_ = ordinals.size();
-    out.shape_ = detail::shape_of(ordinals);
+    out.shape_ = detail::shape_of(module, 0);
     out.ok_ = true;
     return out;
 }

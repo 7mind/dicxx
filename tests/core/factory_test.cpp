@@ -159,3 +159,37 @@ TEST(a_factory_is_planned_and_verified_like_any_component) {
     CHECK(report.failures[0].issue.kind == IssueKind::missing_binding);
     CHECK(report.failures[0].issue.key == key_of<Repository>());
 }
+
+namespace {
+
+// Copied counts its copies.
+struct Copied {
+    Copied() = default;
+    Copied(const Copied& other) : copies(other.copies + 1) { ++made; }
+    int copies = 0;
+    static inline int made = 0;
+};
+struct TakesACopy {
+    TakesACopy(Copied copied, int id) : copies(copied.copies), id(id) {}
+    int copies;
+    int id;
+};
+
+}  // namespace
+
+// Found by review: a component that the constructor takes by value was copied twice per call.
+TEST(a_component_taken_by_value_is_copied_once_per_call) {
+    using namespace dicxx;
+    const Module m = module(make<Copied>().from([] { return Copied(); }),
+                            make<std::function<TakesACopy(int)>>().from(factory_of<TakesACopy(int), TakesACopy>()));
+    auto locator = Injector().produce(plan(m, Activation{}, roots<std::function<TakesACopy(int)>>()).value());
+    REQUIRE(locator.has_value());
+    const auto& make_one = locator->get<std::function<TakesACopy(int)>>();
+    Copied::made = 0;
+    const TakesACopy first = make_one(1);
+    CHECK_EQ(first.copies, 1);
+    CHECK_EQ(Copied::made, 1);
+    const TakesACopy second = make_one(2);
+    CHECK_EQ(second.copies, 1);
+    CHECK_EQ(Copied::made, 2);
+}

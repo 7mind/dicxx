@@ -111,3 +111,65 @@ constexpr bool listed_exclusions_at_compile_time() {
     return verify(app(), everything().exclude(one).exclude(other)).vacuous;
 }
 static_assert(listed_exclusions_at_compile_time());
+
+namespace bounds {
+
+enum class A { a0, a1 };
+enum class B { b0, b1 };
+enum class C { c0, c1 };
+struct K1 {
+    int v;
+};
+struct K2 {
+    int v;
+};
+struct Root {
+    Root(const K1&, const K2&) {}
+};
+
+// each key has a default that the two tagged bindings always override: two unused bindings
+constexpr Module overridden_defaults() {
+    return module(make<Root>(), make<K1>().from_value(K1{0}), make<K1>().tagged(A::a0).from_value(K1{1}),
+                  make<K1>().tagged(A::a1).from_value(K1{2}), make<K2>().from_value(K2{0}),
+                  make<K2>().tagged(A::a0).from_value(K2{1}), make<K2>().tagged(A::a1).from_value(K2{2}));
+}
+
+}  // namespace bounds
+
+// Found by review: the budget of the search can run out while the unused bindings are listed, and
+// what was listed until then stayed in a report that says that nothing is proved.
+TEST(an_incomplete_report_lists_no_unused_bindings) {
+    const Verification base = Verification().roots<bounds::Root>().exclude(bounds::B::b0, bounds::C::c0);
+    const Report whole = verify(bounds::overridden_defaults(), base);
+    CHECK(!whole.incomplete);
+    CHECK_EQ(whole.unused.size(), std::size_t{2});
+    int incomplete = 0;
+    for (int steps = 1; steps <= 30; ++steps) {
+        const Report report = verify(bounds::overridden_defaults(), base.search_budget(steps));
+        if (report.incomplete) {
+            ++incomplete;
+            CHECK_EQ(report.unused.size(), std::size_t{0});
+            CHECK(report.failures.empty() || !report.ok());
+        }
+    }
+    // the budgets tried must include some that are too small, or the test proves nothing
+    CHECK(incomplete > 0);
+}
+
+// Found by review: the verdict of the solver called itself fine when nothing was verified.
+TEST(a_vacuous_verdict_of_the_solver_is_not_ok) {
+    using namespace dicxx::solver;
+    Problem p;
+    p.axes = {2};
+    p.keys = 1;
+    p.is_set = {false};
+    p.provided = {false};
+    p.fallback = {none};
+    p.roots = {0};
+    const Compiled compiled = compile(p).value();
+    VerifyOptions options;
+    options.excluded = {{Point{0, 0}}, {Point{0, 1}}};
+    const Verdict verdict = dicxx::solver::verify(compiled, options).value();
+    CHECK(verdict.vacuous);
+    CHECK(!verdict.ok());
+}

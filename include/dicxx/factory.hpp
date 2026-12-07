@@ -155,9 +155,28 @@ consteval std::string_view describe(FactoryDefect defect) {
 template <std::size_t I, class P, auto Match, class Given> decltype(auto) factory_argument(Given& given, void* const* components) {
     if constexpr (Match.sources[I].assisted) {
         return std::get<Match.sources[I].index>(std::move(given));
+    } else if constexpr (ParameterTraits<P>::by_value) {
+        // The component itself, not a copy of it: the argument is forwarded once more before it
+        // reaches the constructor, and the parameter makes the one copy there.
+        using Component = typename ParameterTraits<P>::Component;
+        return static_cast<const Component&>(*static_cast<const Component*>(components[Match.sources[I].index]));
     } else {
         return pass_argument<P>(components[Match.sources[I].index]);
     }
+}
+
+// check_component holds a parameter of the constructor that is a component to the rules of every
+// provider. What the caller of the factory supplies is not a component and may have any type.
+template <std::size_t I, class P, auto Match> consteval bool check_component() {
+    if constexpr (Match.sources[I].assisted) {
+        return true;
+    } else {
+        return check_parameter<P>();
+    }
+}
+template <auto Match, class... Ps, std::size_t... Is>
+consteval bool check_components(TypeList<Ps...>, std::index_sequence<Is...>) {
+    return (check_component<Is, Ps, Match>() && ...);
 }
 
 // FactoryCall makes the std::function. Target says how the value is made from the arguments.
@@ -209,6 +228,7 @@ constexpr auto make_factory(std::span<const char* const> names, std::string name
                             Rc<ProviderState> state) {
     using Traits = FactorySignature<Signature>;
     static_assert(Match.defect == FactoryDefect::none, describe(Match.defect));
+    static_assert(check_components<Match>(Params{}, indices_t<Params>{}));
     using Call = FactoryCall<Target, typename Traits::Result, Params, typename Traits::Given, Match, indices_t<Params>>;
     return Functoid<std::function<Signature>>(Provider(component_params(describe_parameters(Params{}, names), Match),
                                                        type_id<std::function<Signature>>(), "factory of " + name, origin,

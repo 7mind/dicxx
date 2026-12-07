@@ -61,6 +61,15 @@ struct Overloaded {
     int operator()(const Config& config) const { return config.port; }
 };
 
+// by-value parameters that are declared const: the types of the constructor are int and int
+struct Listener {
+    Listener([[=dicxx::named("port")]] const int port, [[=dicxx::named("backlog")]] const int backlog)
+        : port(port), backlog(backlog) {}
+    Listener() : port(0), backlog(0) {}
+    int port;
+    int backlog;
+};
+
 }  // namespace sig
 
 namespace {
@@ -207,4 +216,24 @@ TEST(a_callable_that_can_only_be_moved_is_kept) {
     REQUIRE(second.ok());
     CHECK_EQ(first.value(), 6);
     CHECK_EQ(second.value(), 6);
+}
+
+// Found by review: with the parameters spelled as the constructor declares them, const and all,
+// the constructor was not recognised, its names were dropped without a word, and the component
+// received the unnamed int.
+TEST(top_level_const_of_a_parameter_is_no_part_of_the_signature) {
+    const auto as_declared = constructor_with<Listener, const int, const int>();
+    const auto without_const = constructor_with<Listener, int, int>();
+    CHECK_EQ(as_declared.provider().to_string(), "sig::Listener(int@port, int@backlog) -> sig::Listener");
+    CHECK_EQ(without_const.provider().to_string(), as_declared.provider().to_string());
+    int port = 8080;
+    int backlog = 128;
+    Called made(as_declared, {&port, &backlog});
+    REQUIRE(made.ok());
+    CHECK_EQ(made.value().port, 8080);
+    CHECK_EQ(made.value().backlog, 128);
+    // a reference is part of the signature: no constructor of Server takes a Logger by value, so
+    // no names are read, and the call goes where overload resolution sends it
+    const auto by_value = constructor_with<Server, Logger, int>();
+    CHECK_EQ(by_value.provider().to_string(), "sig::Server(sig::Logger, int) -> sig::Server");
 }

@@ -196,9 +196,17 @@ consteval ConstructionChoice choose_construction(std::meta::info type) {
 
 // constructor_taking returns the public constructor of a class that is declared with exactly the
 // given parameter types, or the null reflection when there is none.
+// adjusted_parameter is the type of a parameter as it is in the type of a function: a parameter
+// declared const int is one of type int, an array is a pointer and a function is a pointer to it.
+// A reference stays what it is.
+consteval std::meta::info adjusted_parameter(std::meta::info type) {
+    type = std::meta::dealias(type);
+    return std::meta::is_reference_type(type) ? type : std::meta::decay(type);
+}
+
 consteval std::meta::info constructor_taking(std::meta::info type, std::vector<std::meta::info> parameters) {
     for (std::meta::info& parameter : parameters) {
-        parameter = std::meta::dealias(parameter);
+        parameter = adjusted_parameter(parameter);
     }
     for (std::meta::info member : std::meta::members_of(type, std::meta::access_context::unchecked())) {
         if (!std::meta::is_constructor(member) || std::meta::is_deleted(member) || !std::meta::is_public(member)) {
@@ -210,7 +218,7 @@ consteval std::meta::info constructor_taking(std::meta::info type, std::vector<s
         }
         bool same = true;
         for (std::size_t i = 0; i < declared.size(); ++i) {
-            same = same && std::meta::dealias(std::meta::type_of(declared[i])) == parameters[i];
+            same = same && adjusted_parameter(std::meta::type_of(declared[i])) == parameters[i];
         }
         if (same) {
             return member;

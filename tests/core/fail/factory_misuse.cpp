@@ -14,6 +14,22 @@ struct Range {
     int hi;
 };
 inline Range make_range(int lo, const Logger&, int hi) { return Range{lo, hi}; }
+
+// a constructor that would take a component by rvalue reference, and one that takes a void*
+struct Session {
+    Session(Logger&& logger, int id) : id(id) { static_cast<void>(logger); }
+    int id;
+};
+struct Raw {
+    Raw(void* anything, int id) : anything(anything), id(id) {}
+    void* anything;
+    int id;
+};
+// what the caller supplies may be an rvalue reference
+struct Parcel {
+    Parcel(const Logger&, std::string&& text) : text(std::move(text)) {}
+    std::string text;
+};
 inline std::string describe(int a, int b) { return std::to_string(a + b); }
 
 #if defined(MISUSE_REPEATED_IN_FACTORY)
@@ -30,8 +46,13 @@ auto f = dicxx::factory<Range(int, int)>(&make_range, dicxx::assisted_at<0, 7>);
 auto f = dicxx::factory<Range(int, int)>(&make_range, dicxx::assisted_at<0, 0>);
 #elif defined(MISUSE_NOT_CALLABLE)
 auto f = dicxx::factory<int()>(5);
+#elif defined(MISUSE_COMPONENT_BY_RVALUE)
+auto f = dicxx::factory_of<Session(int), Session>();
+#elif defined(MISUSE_COMPONENT_THAT_IS_NONE)
+auto f = dicxx::factory_of<Raw(int), Raw>();
 #elif defined(MISUSE_NONE)
 auto f = dicxx::factory<Range(int, int)>(&make_range, dicxx::assisted_at<0, 2>);
+auto parcels = dicxx::factory_of<Parcel(std::string&&), Parcel>();
 #else
 #error "define the case to compile"
 #endif

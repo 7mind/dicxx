@@ -85,8 +85,8 @@ struct Verdict {
     // all holds every finding in the order it was made; only with VerifyOptions::keep_all_findings.
     std::vector<Finding> all;
 
-    // ok reports whether verification finished and found no failure.
-    constexpr bool ok() const { return !incomplete && findings.empty(); }
+    // ok reports whether verification finished, had something to verify, and found no failure.
+    constexpr bool ok() const { return !incomplete && !vacuous && findings.empty(); }
 
     constexpr bool operator==(const Verdict&) const = default;
 };
@@ -184,6 +184,10 @@ class Verifier {
                 if (permitted(cube)) {
                     v_.unused.push_back(static_cast<Index>(i));
                 }
+            }
+            // the search for a permitted activation can exhaust its budget here as well
+            if (stopped_) {
+                v_.unused.clear();
             }
         }
         return std::move(v_);

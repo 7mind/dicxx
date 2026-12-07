@@ -234,7 +234,11 @@ solver::Verdict compare(std::string_view what, const solver::Compiled& c, const 
     if (v.incomplete) {
         fail(std::format("incomplete after {} pairs", v.examined));
     }
-    if (v.ok() != o.failing.empty()) {
+    // Not as in Gore: when the exclusions permit no activation the verdict is vacuous and not ok.
+    if (v.vacuous != (o.space == 0)) {
+        fail(std::format("verdict vacuous={}, but {} activations are permitted", v.vacuous, o.space));
+    }
+    if (v.ok() != (o.failing.empty() && o.space > 0)) {
         fail(std::format("verdict ok={}, but {} of {} permitted activations fail", v.ok(), o.failing.size(), o.space));
     }
 

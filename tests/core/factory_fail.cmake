@@ -15,6 +15,9 @@ dicxx_factory_misuse(WRONG_NUMBER_OF_POSITIONS "needs one position for every par
 dicxx_factory_misuse(POSITION_OUT_OF_RANGE "is not one of a parameter of the constructor, or is given twice")
 dicxx_factory_misuse(POSITION_TWICE "is not one of a parameter of the constructor, or is given twice")
 dicxx_factory_misuse(NOT_CALLABLE "a factory is made from a closure, a function object or a pointer to a function")
+# the parameters that are components are held to the rules of every provider
+dicxx_factory_misuse(COMPONENT_BY_RVALUE "would take a component by rvalue reference")
+dicxx_factory_misuse(COMPONENT_THAT_IS_NONE "a parameter of type void* does not name a component")
 
 add_executable(factory_misuse_control ${CMAKE_CURRENT_LIST_DIR}/fail/factory_misuse.cpp)
 target_compile_definitions(factory_misuse_control PRIVATE MISUSE_NONE)
