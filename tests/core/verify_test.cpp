@@ -513,10 +513,14 @@ TEST(verify_options_at_their_edges) {
     CHECK(provided.ok());
     CHECK(provided.unused.empty());
     CHECK_EQ(provided.to_string(), passed(11));
-    // exclusions that forbid every activation leave nothing that could fail
+    // Exclusions that forbid every activation leave nothing that could fail. Gore passes such a
+    // verification; here it is said to be vacuous, and that is not a success.
     const Report nothing = verify(application, modules::orders().exclude(Repo::prod).exclude(Repo::dummy));
-    CHECK(nothing.ok());
-    CHECK_EQ(nothing.to_string(), passed(1));
+    CHECK(nothing.vacuous);
+    CHECK(!nothing.ok());
+    CHECK(nothing.failures.empty());
+    CHECK_EQ(nothing.to_string(),
+             "verification is vacuous: the exclusions forbid every activation, so nothing was verified");
     // an exclusion may name an axis that no binding mentions: the axis is part of the activations
     const Verification number = Verification().roots<int>();
     const Report elsewhere = verify(module(make<int>().from_value(1)), number.exclude(Repo::prod));
@@ -645,6 +649,7 @@ struct Tally {
     int unused = 0;
     int unused_told_exactly = 0;
     int produced = 0;
+    int vacuous = 0;
 };
 
 // compare_with_planning verifies random modules and compares each report with planning under
@@ -772,8 +777,13 @@ Tally compare_with_planning(const generated::Shape& shape, std::uint64_t seed, i
         require(report.failures.empty() == !planning.fails,
                 std::to_string(report.failures.size()) + " failures reported, planning " +
                     (planning.fails ? "fails somewhere" : "never fails"));
-        require(report.ok() == (!planning.fails && report.unused.empty()),
-                "ok() does not follow from the failures and the unused bindings");
+        // no activation was planned exactly when the exclusions forbid them all
+        require(report.vacuous == planning.outcomes.empty(),
+                std::string("the report is ") + (report.vacuous ? "" : "not ") + "vacuous, and " +
+                    std::to_string(planning.outcomes.size()) + " activations are permitted");
+        require(report.ok() == (!planning.fails && report.unused.empty() && !report.vacuous),
+                "ok() does not follow from the failures, the unused bindings and the permitted activations");
+        tally.vacuous += report.vacuous ? 1 : 0;
         tally.models += 1;
         tally.failing += planning.fails ? 1 : 0;
         tally.with_exclusions += exclusions.empty() ? 0 : 1;
@@ -883,10 +893,11 @@ void print(const char* name, const Tally& tally) {
     std::fprintf(stderr,
                  "    %s: %d modules, %d activations planned: %d fail somewhere, %d with exclusions,\n"
                  "    %d counterexamples replayed (%d cycles, %d conflicts, %d modifications without a binding),\n"
-                 "    %d unused bindings, %d modules with the unused bindings told exactly, %d plans produced\n",
+                 "    %d unused bindings, %d modules with the unused bindings told exactly, %d plans produced,\n"
+                 "    %d modules whose exclusions forbid every activation\n",
                  name, tally.models, tally.activations, tally.failing, tally.with_exclusions, tally.counterexamples,
                  tally.cycles, tally.conflicts, tally.modifications_without_binding, tally.unused,
-                 tally.unused_told_exactly, tally.produced);
+                 tally.unused_told_exactly, tally.produced, tally.vacuous);
 }
 
 // The models of both runs have up to seven keys, sets and modifications, over up to three axes.
@@ -914,6 +925,9 @@ TEST(verify_against_planning) {
     CHECK(tally.with_exclusions >= models / 5);
     CHECK(tally.unused_told_exactly >= models / 10);
     CHECK(tally.produced >= models / 50);
+    // some exclusions forbid everything, and most do not
+    CHECK(tally.vacuous >= 1);
+    CHECK(tally.vacuous <= models / 10);
 }
 
 // Beyond TestVerifyAgainstPlanning: the same comparison on models whose bindings can depend on each

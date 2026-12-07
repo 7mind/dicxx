@@ -219,9 +219,39 @@ std::optional<Difference> difference(const Verdict& gore, const Verdict& dicxx) 
     c.sequence(gore.used, dicxx.used, "used");
     c.sequence(gore.unused, dicxx.unused, "unused");
     c.scalar(gore.incomplete, dicxx.incomplete, "incomplete");
+    c.scalar(gore.search_exhausted, dicxx.search_exhausted, "search_exhausted");
+    c.scalar(gore.vacuous, dicxx.vacuous, "vacuous");
     c.scalar(gore.examined, dicxx.examined, "examined");
     c.whole(gore == dicxx);
     return std::move(c).difference();
+}
+
+// nothing_is_permitted reports whether the exclusions forbid every complete activation of the
+// problem, by trying all of them.
+//
+// Verdict::vacuous is not Gore's, whose verification passes when nothing is left to verify, so the
+// corpus has no answer for it: this enumeration is what the replay holds dicxx to.
+bool nothing_is_permitted(const dicxx::solver::Problem& problem, const std::vector<std::vector<dicxx::solver::Point>>& excluded) {
+    using dicxx::solver::Index;
+    std::vector<Index> activation(problem.axes.size(), 0);
+    for (;;) {
+        const bool forbidden = std::ranges::any_of(excluded, [&](const std::vector<dicxx::solver::Point>& conjunction) {
+            return std::ranges::all_of(conjunction, [&](const dicxx::solver::Point& point) {
+                return activation[static_cast<std::size_t>(point.axis)] == point.choice;
+            });
+        });
+        if (!forbidden) {
+            return false;
+        }
+        // the next activation, as a number with one digit per axis
+        std::size_t axis = 0;
+        while (axis < activation.size() && ++activation[axis] == problem.axes[axis]) {
+            activation[axis++] = 0;
+        }
+        if (axis == activation.size()) {
+            return true;
+        }
+    }
 }
 
 // ---- the corpus ----
@@ -554,6 +584,8 @@ TEST(the_comparison_names_every_field) {
         {"used", [](Verdict& v) { v.used[4] = false; }},
         {"unused", [](Verdict& v) { v.unused = {2}; }},
         {"incomplete", [](Verdict& v) { v.incomplete = true; }},
+        {"search_exhausted", [](Verdict& v) { v.search_exhausted = true; }},
+        {"vacuous", [](Verdict& v) { v.vacuous = true; }},
         {"examined", [](Verdict& v) { ++v.examined; }},
     };
     for (const VerdictChange& change : verdict_changes) {
@@ -597,6 +629,7 @@ TEST(dicxx_answers_as_gore_did) {
     std::size_t cycles_planned = 0;
     std::size_t cycles_found = 0;
     std::size_t incomplete = 0;
+    std::size_t vacuous = 0;
 
     // report prints the first mismatch of every problem that was not reported yet, the smallest
     // problems first: they are the easiest to reduce.
@@ -662,10 +695,14 @@ TEST(dicxx_answers_as_gore_did) {
             options.budget = verified.budget;
             options.keep_all_findings = true;
             std::expected<Verdict, std::string> verdict = dicxx::solver::verify(*compiled, options);
+            // what Gore answered, and what it does not answer
+            Verdict expected = verified.verdict;
+            expected.vacuous = nothing_is_permitted(record.problem, record.excluded);
+            vacuous += expected.vacuous ? 1 : 0;
             if (!verdict) {
                 Difference refused{"the verdict", "exists", verdict.error()};
                 mismatches.push_back(Mismatch{&record, verified.line, std::move(question), std::move(refused)});
-            } else if (std::optional<Difference> found = difference(verified.verdict, *verdict)) {
+            } else if (std::optional<Difference> found = difference(expected, *verdict)) {
                 mismatches.push_back(Mismatch{&record, verified.line, std::move(question), std::move(*found)});
             }
         }
@@ -679,8 +716,8 @@ TEST(dicxx_answers_as_gore_did) {
                  differing_problems);
     std::fprintf(stderr,
                  "    the corpus has %zu problems with exclusions, %zu imported and %zu delegated keys, "
-                 "%zu planned and %zu verified cycles, %zu incomplete verdicts\n",
-                 with_exclusions, imported, delegated, cycles_planned, cycles_found, incomplete);
+                 "%zu planned and %zu verified cycles, %zu incomplete and %zu vacuous verdicts\n",
+                 with_exclusions, imported, delegated, cycles_planned, cycles_found, incomplete, vacuous);
     CHECK_EQ(mismatches.size(), 0u);
 
     // a truncated corpus fails here
@@ -692,5 +729,8 @@ TEST(dicxx_answers_as_gore_did) {
     CHECK(delegated > 0);
     CHECK(cycles_planned > 0);
     CHECK(cycles_found > 0);
+    // both answers to the question that Gore does not answer are held
+    CHECK(vacuous > 0);
+    CHECK(vacuous < verdicts);
     CHECK(incomplete > 0);
 }

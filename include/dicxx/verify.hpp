@@ -74,6 +74,16 @@ class Verification {
         return out;
     }
 
+    // search_budget bounds another kind of work: the steps of the searches for an activation that
+    // the exclusions permit. Only exclusions that must be weighed together cost any; when the
+    // bound is exhausted the report is incomplete.
+    constexpr Verification search_budget(int steps) const {
+        Verification out = *this;
+        out.search_budget_ = steps;
+        out.search_budget_set_ = true;
+        return out;
+    }
+
     // allow_unused keeps bindings that no permitted activation ever selects from failing
     // verification. They are still listed in the report.
     constexpr Verification allow_unused() const {
@@ -87,6 +97,8 @@ class Verification {
     constexpr const std::vector<Key>& provided_keys() const noexcept { return provided_; }
     constexpr int budget_pairs() const noexcept { return budget_; }
     constexpr bool budget_given() const noexcept { return budget_set_; }
+    constexpr int search_budget_steps() const noexcept { return search_budget_; }
+    constexpr bool search_budget_given() const noexcept { return search_budget_set_; }
     constexpr bool unused_allowed() const noexcept { return allow_unused_; }
 
   private:
@@ -95,6 +107,8 @@ class Verification {
     std::vector<Key> provided_;
     int budget_ = 0;
     bool budget_set_ = false;
+    int search_budget_ = 0;
+    bool search_budget_set_ = false;
     bool allow_unused_ = false;
 };
 
@@ -139,9 +153,15 @@ struct Report {
     // bindings whose condition the exclusions forbid, and bindings named in a failure, are left
     // out. Unless allow_unused was given, an unused binding makes the report fail.
     std::vector<Binding> unused;
-    // incomplete is set when the budget was exhausted. Nothing is proved then, whatever the other
+    // incomplete is set when a budget was exhausted. Nothing is proved then, whatever the other
     // fields say.
     bool incomplete = false;
+    // search_exhausted tells which budget it was: that of the searches for an activation that the
+    // exclusions permit, and not that of the pairs.
+    bool search_exhausted = false;
+    // vacuous is set when the exclusions forbid every activation. Nothing was verified then, and a
+    // report that fails nothing is not a success.
+    bool vacuous = false;
     // examined is the number of pairs of a key and a partial activation that were examined.
     int examined = 0;
     bool unused_allowed = false;
@@ -151,7 +171,7 @@ struct Report {
     // ok reports whether every permitted activation gives a valid plan for the roots: verification
     // ran to the end, found no failure and, unless allow_unused was given, no unused binding.
     constexpr bool ok() const noexcept {
-        return ran() && !incomplete && failures.empty() && (unused_allowed || unused.empty());
+        return ran() && !incomplete && !vacuous && failures.empty() && (unused_allowed || unused.empty());
     }
 
     // to_string renders the report: a verdict line, then every failure and every unused binding.
@@ -171,9 +191,14 @@ struct Report {
             }
             return out;
         }
-        if (incomplete) {
+        if (search_exhausted) {
+            out = "verification is incomplete: the search for an activation that the exclusions permit exhausted its "
+                  "budget; nothing is proved";
+        } else if (incomplete) {
             out = "verification is incomplete: the budget was exhausted after " + decimal(examined) +
                   " pairs of a key and a partial activation; nothing is proved";
+        } else if (vacuous) {
+            out = "verification is vacuous: the exclusions forbid every activation, so nothing was verified";
         } else if (ok()) {
             out = "verification passed: every permitted activation gives a plan (" + decimal(examined) +
                   " pairs of a key and a partial activation examined)";
@@ -259,6 +284,10 @@ constexpr Report verify_module(const Module& module, const Verification& verific
     if (verification.budget_given() && verification.budget_pairs() <= 0) {
         report.invalid_options.push_back("the budget must be positive, got " + decimal(verification.budget_pairs()));
     }
+    if (verification.search_budget_given() && verification.search_budget_steps() <= 0) {
+        report.invalid_options.push_back("the search budget must be positive, got " +
+                                         decimal(verification.search_budget_steps()));
+    }
     if (!report.ran()) {
         return report;
     }
@@ -268,12 +297,15 @@ constexpr Report verify_module(const Module& module, const Verification& verific
     const CompiledModule compiled(module, unique_keys(verification.root_keys()), space, outside);
     solver::VerifyOptions options;
     options.budget = verification.budget_pairs();
+    options.search_budget = verification.search_budget_steps();
     for (const std::vector<Choice>& conjunction : verification.exclusions()) {
         options.excluded.push_back(compiled.points(unique_choices(conjunction)));
     }
     // the options were checked above, so the solver accepts them
     const solver::Verdict verdict = solver::verify(compiled.compiled(), options).value();
     report.incomplete = verdict.incomplete;
+    report.search_exhausted = verdict.search_exhausted;
+    report.vacuous = verdict.vacuous;
     report.examined = verdict.examined;
 
     // bindings that a failure names

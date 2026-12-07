@@ -16,3 +16,22 @@ missing binding: app::DBConfig
 # the control: with the combination of the hole forbidden, the same file compiles
 dicxx_add_test(test_core_static_verify_control ${CMAKE_CURRENT_LIST_DIR}/fail/static_verify_missing.cpp)
 target_compile_definitions(test_core_static_verify_control PRIVATE STATIC_VERIFY_FORBIDS_THE_HOLE)
+
+# A verification that proved nothing is not a success: the compilation stops when the budget of
+# pairs or the budget of the search ran out, and when the exclusions forbid every activation.
+dicxx_add_compile_failure_test(
+    NAME core.static_verify.budget_exhausted
+    SOURCE ${CMAKE_CURRENT_LIST_DIR}/fail/static_verify_bounds.cpp
+    DEFINITIONS BOUNDS_BUDGET
+    EXPECT "static assertion failed: verification is incomplete: the budget was exhausted after 1 pairs")
+dicxx_add_compile_failure_test(
+    NAME core.static_verify.search_budget_exhausted
+    SOURCE ${CMAKE_CURRENT_LIST_DIR}/fail/static_verify_bounds.cpp
+    DEFINITIONS BOUNDS_SEARCH_BUDGET
+    EXPECT "static assertion failed: verification is incomplete: the search for an activation that the exclusions permit exhausted its budget")
+dicxx_add_compile_failure_test(
+    NAME core.static_verify.vacuous
+    SOURCE ${CMAKE_CURRENT_LIST_DIR}/fail/static_verify_bounds.cpp
+    DEFINITIONS BOUNDS_VACUOUS
+    EXPECT "static assertion failed: verification is vacuous: the exclusions forbid every activation")
+dicxx_add_test(test_core_static_verify_bounds_control ${CMAKE_CURRENT_LIST_DIR}/fail/static_verify_bounds.cpp)
