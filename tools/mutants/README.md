@@ -99,25 +99,25 @@ When an entry is added:
 ## Results
 
 `python3 tools/mutants/run.py`, 32 jobs, on a machine with 128 hardware threads that other work
-shared: 338 entries in 718 seconds (12 minutes), exit status 0. Of that, about 3 minutes build and
-test the unchanged tree with the three presets, 6 minutes go to the 334 entries that end with the
-first test that notices, and 3 minutes to the 4 entries that are expected to survive, each of which
-builds and runs every test. `--named-tests` leaves that last part out. One entry alone takes two to
-three minutes, most of it the unchanged tree.
+shared: 342 entries in 919 seconds (15 minutes), exit status 0. That is the unchanged tree built and
+tested with the three presets, the 338 entries that end with the first test that notices, and the 4
+entries that are expected to survive, each of which builds and runs every test. `--named-tests`
+leaves that last part out. One entry alone takes two to three minutes, most of it the unchanged
+tree.
 
 | group | entries | noticed | equivalent | gap | unexpected |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | solver | 90 | 89 | 1 | 0 | 0 |
 | planner | 44 | 44 | 0 | 0 | 0 |
-| ownership | 77 | 75 | 2 | 0 | 0 |
+| ownership | 78 | 76 | 2 | 0 | 0 |
 | definitions | 78 | 78 | 0 | 0 | 0 |
-| static-plan | 22 | 21 | 1 | 0 | 0 |
+| static-plan | 25 | 24 | 1 | 0 | 0 |
 | report | 22 | 22 | 0 | 0 | 0 |
 | identity | 5 | 5 | 0 | 0 | 0 |
-| total | 338 | 334 | 4 | 0 | 0 |
+| total | 342 | 338 | 4 | 0 | 0 |
 
-No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 334
-that are noticed, 279 are noticed by a test that fails, 52 by a static assertion of a test, and 3 by
+No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 338
+that are noticed, 283 are noticed by a test that fails, 52 by a static assertion of a test, and 3 by
 a test that does not end in time (in the verifier of the solver).
 
 The entries that are expected to survive were also tried against every test of the preset `sanitize`
@@ -176,11 +176,22 @@ search that the solver accepts. `tests/core/verify_bounds_test.cpp` has the test
 | solver | cycles: a finished walk is recorded after the budget is exhausted | once the budget is exhausted no walk starts any more, so the keys that are then added to `done` are off the path, and entering one of them again ends at `spend()` whether or not `done` lists it. |
 | ownership | close: a locator that is closed again goes through what it owns again | the first close empties the list of what the locator owns before it returns, so a second pass over that list releases nothing and reports nothing. |
 | ownership | subcontext: runs are children of the parent of the locator that holds the subcontext | what a run takes from around it was looked up when the subcontext was made and is put into the table of the run before its first step, like what the caller gives: every key that a run looks up is in its own table, so no lookup goes on to the parent, and nothing else asks whose child a run is. |
-| static-plan | shape: the module of a subcontext is hashed without the marks around it | the number of bindings of every module is hashed before its bindings, so the sequence of what is hashed already tells where the module of a subcontext ends: the marks say it a second time. |
+| static-plan | table of bindings: the key is not part of the hash of a binding | the hash only places a binding in a table; two bindings are equal when they are one definition, whatever their hashes, so a weaker hash costs comparisons and changes no result. It was part of the shape of a static plan while that shape was a hash. |
 
-In the last two the library says a thing twice. A run is made a child of the locator that holds its
-subcontext and never asks that locator for anything; the shape marks where the module of a
-subcontext begins and ends, and the number of its bindings says the same. The neighbouring changes
-were tried as well, a run without any parent and the shape with the marks and without the numbers:
-every test of `default` and of `sanitize` passes with each. A change that leaves out both the marks
-and the numbers is an entry that is noticed.
+In the third the library says a thing twice: a run is made a child of the locator that holds its
+subcontext and never asks that locator for anything. A run without any parent was tried as well:
+every test of `default` and of `sanitize` passes with it.
+
+### After the last corrections of the library
+
+The shape of a static plan is no hash any more: the plan keeps what planning reads from every
+binding as numbers, names and types, and compares them. The entries that changed the hash were
+written again for that code, with new ones: which definition a binding is among those of its
+module, types compared as types and not by what they print, names and numbers compared at all. The
+entry about the marks around the module of a subcontext went with the marks.
+
+One of the new entries survived its first run: leaving the line and column of a definition out of
+the shape. No test could have noticed, because the rule was wrong and not only untested: planning
+does not read where a definition stands, so `thaw` refused modules for nothing. The library no
+longer reads the place, and `a_module_of_the_same_shape_from_other_source_code_is_joined` holds
+that.
