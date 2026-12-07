@@ -372,6 +372,13 @@ template <class X> class Functoid {
         return Functoid(provider_.with_type_name(type_id<T>(), name));
     }
 
+    // annotate_all makes every unnamed parameter that takes the component T depend on the one
+    // named component: the explicit request that annotate_type does not guess. It is a defect if
+    // no unnamed parameter takes a T.
+    template <component_type T> constexpr Functoid annotate_all(std::string_view name) const {
+        return Functoid(provider_.with_type_name_everywhere(type_id<T>(), name));
+    }
+
   private:
     static constexpr Provider inherit_defects(Provider to, const Provider& from) {
         for (const std::string& defect : from.defects()) {

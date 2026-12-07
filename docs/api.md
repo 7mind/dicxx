@@ -91,7 +91,7 @@ constexpr dicxx::Module app() {
 | `.named("n")` | the key gets a name: `key_of<T>("n")` |
 | `.tagged(choices...)` | the binding applies only under these choices |
 | `.aliased<Base>()` | the same component under a second key |
-| `.annotate_arg(i, "n")`, `.annotate_type<P>("n")` | a parameter depends on a named component |
+| `.annotate_arg(i, "n")`, `.annotate_type<P>("n")`, `.annotate_all<P>("n")` | a parameter depends on a named component: the one at a position, the only one of a type, or every unnamed one of a type |
 | `.add_dependency<U>()` | `U` is made first, without being passed |
 | `many<T>().add<Impl>().add(callable).add_value(v).use<U>()` | elements of the set; the component is `Set<T>`; `.tagged(...)` after an element makes that element conditional |
 | `modify<T>().by(f)` | runs after `T` was made; returns nothing (changed in place) or a replacement |
@@ -184,7 +184,7 @@ everywhere they take functions.
 | `constructor<T>()`, `constructor_with<T, Ps...>()` | from a class |
 | `pure(value)`, `reference(object)`, `identity<T>()` | a constant, a borrowed object, the component itself |
 | `.map(f)`, `.map2(other, f)`, `.zip(other)`, `.ap(other)`, `.flat_ap(other)` | composition; the result needs what both need |
-| `.add_dependency<T>()`, `.annotate_arg(i, "n")`, `.annotate_type<P>("n")` | changes of what is needed |
+| `.add_dependency<T>()`, `.annotate_arg(i, "n")`, `.annotate_type<P>("n")`, `.annotate_all<P>("n")` | changes of what is needed |
 | `.provider()` | the description: `params()`, `result()`, `name()`, `to_string()` |
 
 ## For those who know distage or Gore

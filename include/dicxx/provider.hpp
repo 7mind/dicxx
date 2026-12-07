@@ -229,6 +229,26 @@ class Provider {
         return with_argument_name(at, argument_name);
     }
 
+    // with_type_name_everywhere makes every unnamed parameter of a type depend on one named
+    // component. It is a defect if no unnamed parameter has that type.
+    constexpr Provider with_type_name_everywhere(TypeId type, std::string_view argument_name) const {
+        if (argument_name.empty()) {
+            return with_defect("a dependency name must not be empty");
+        }
+        detail::ProviderData out(*data_);
+        std::size_t hits = 0;
+        for (Param& param : out.params) {
+            if (param.kind == ParamKind::dependency && param.key.type == type && param.key.name.empty()) {
+                param.key = param.key.named(argument_name);
+                ++hits;
+            }
+        }
+        if (hits == 0) {
+            return with_defect(data_->name + " has no unnamed parameter of type " + detail::text(type.name()));
+        }
+        return Provider(std::move(out));
+    }
+
     // with_params replaces the parameters by others of the same number; the computation still
     // receives one argument per position.
     constexpr Provider with_params(std::vector<Param> params) const {

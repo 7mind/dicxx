@@ -101,7 +101,8 @@ make<Summary>().annotate_type<std::string>("title")                             
 ```
 
 `annotate_type` refuses a type that occurs more than once among the parameters; that is a
-definition error with the position of the binding, not a guess. A class that is annotated from
+definition error with the position of the binding, not a guess. `annotate_all<T>("name")` is the
+explicit request to name every unnamed parameter of the type. A class that is annotated from
 outside does not include the library: `examples/shop/shop.hpp` does not.
 
 ## Where reflection ends

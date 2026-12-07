@@ -420,6 +420,14 @@ template <component_type K> class BoundDsl {
         return BoundDsl(std::move(draft), aliases_);
     }
 
+    // annotate_all makes every unnamed parameter that takes the component T depend on the one
+    // named component; see Functoid::annotate_all.
+    template <component_type T> constexpr BoundDsl annotate_all(std::string_view name) const {
+        detail::BindingData draft(draft_);
+        draft.provider = draft.provider->with_type_name_everywhere(type_id<T>(), name);
+        return BoundDsl(std::move(draft), aliases_);
+    }
+
     // add_dependency declares a further dependency, which is constructed before this component and
     // is not passed to its constructor.
     template <component_type T> constexpr BoundDsl add_dependency() const { return with_dependency(key_of<T>()); }
@@ -618,6 +626,9 @@ template <component_type K> class MakeDsl {
     // named component; see Functoid::annotate_type.
     template <component_type T> constexpr BoundDsl<K> annotate_type(std::string_view name) const {
         return by_own_constructor().template annotate_type<T>(name);
+    }
+    template <component_type T> constexpr BoundDsl<K> annotate_all(std::string_view name) const {
+        return by_own_constructor().template annotate_all<T>(name);
     }
     // add_dependency declares a further dependency, which is constructed before this component and
     // is not passed to its constructor.
