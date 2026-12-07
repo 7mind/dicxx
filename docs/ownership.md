@@ -95,9 +95,10 @@ a component that was taken before the close is dangling afterwards, as a referen
 destroyed object is. Under AddressSanitizer the library marks the bytes of every component when
 its turn comes, whether it has a destructor or not, so that such a use is reported although the
 memory still belongs to the locator (`tests/core/fail/use_after_close.cpp`,
-`tests/core/sanitizer_test.cpp`). The one exception is the `Subcontext` handle, which stays
-readable until the locator is destroyed, so that a run through a handle that was kept can be
-refused.
+`tests/core/sanitizer_test.cpp`). The one exception is the `Subcontext` handle that the library
+makes for `make_subcontext`, which stays readable until the locator is destroyed, so that a run
+through a handle that was kept can be refused. (A copy of a handle that a provider of the
+application returns as a component of its own is marked like any other component.)
 
 ### Moving a locator
 
