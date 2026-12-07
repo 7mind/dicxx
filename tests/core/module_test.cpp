@@ -451,44 +451,58 @@ TEST(origins_point_at_the_definition) {
 
 // ---- value semantics of the DSL ----
 
-// TestDefinitionsAreValues of module_test.go.
+// TestDefinitionsAreValues of module_test.go. The loop reassigns a definition of every class of
+// the DSL, as the Go test reassigns its four; a modification without its function and a subcontext
+// are the classes that Gore does not have.
 TEST(definitions_are_values) {
     const std::array<Choice, 6> on{Ax0::on, Ax1::on, Ax2::on, Ax3::on, Ax4::on, Ax5::on};
-    constexpr std::size_t grown_steps = 3;
+    constexpr int grown_steps = 3;
+    const auto keep = [](int&) {};
     // Grown one step at a time, every step from the value of the step before: what a step shares
     // with the value it was derived from would show in the later steps.
-    std::vector<MakeDsl<Dsn>> base{make<Dsn>()};
-    std::vector<ElementDsl<int>> set{many<int>().add_value(0)};
-    std::vector<ModifierDsl<int>> mod{modify<int>().by([](int&) {})};
-    std::vector<BoundDsl<int>> bound{make<int>().from_value(1)};
-    std::vector<SetDsl<int>> grown{many<int>()};
-    for (std::size_t i = 0; i < grown_steps; ++i) {
-        const Choice c = on[i];
-        base.push_back(base.back().tagged(c));
-        set.push_back(set.back().tagged(c));
-        mod.push_back(mod.back().tagged(c));
-        bound.push_back(bound.back().tagged(c).aliased<int>(std::to_string(i)));
-        grown.push_back(grown.back().add_value(static_cast<int>(i)));
+    MakeDsl<Dsn> base = make<Dsn>();
+    ElementDsl<int> set = many<int>().add_value(0);
+    ModifyDsl<int> unfinished = modify<int>();
+    ModifierDsl<int> mod = modify<int>().by(keep);
+    BoundDsl<int> bound = make<int>().from_value(1);
+    SetDsl<int> grown = many<int>();
+    SubcontextDsl<Dsn> sub = make_subcontext<Dsn>(module(make<Dsn>()));
+    for (int i = 0; i < grown_steps; ++i) {
+        const Choice c = on[static_cast<std::size_t>(i)];
+        base = base.tagged(c);
+        set = set.tagged(c);
+        unfinished = unfinished.tagged(c);
+        mod = mod.tagged(c);
+        bound = bound.tagged(c).aliased<int>(std::to_string(i));
+        grown = grown.add_value(i);
+        sub = sub.tagged(c);
     }
-    const auto everything = [&] { return module(base.back(), set.back(), mod.back(), bound.back(), grown.back()).to_string(); };
+    const auto everything = [&] { return module(base, set, mod, bound, grown, sub).to_string(); };
     const std::string before = everything();
+    const std::string_view grown_condition = "ax0:on, ax1:on, ax2:on";
+    CHECK_EQ(tag_string(only(unfinished.by(keep))), grown_condition);
+    CHECK_EQ(tag_string(only(sub)), grown_condition);
 
-    const auto x_base = base.back().tagged(Ax3::on);
-    const auto x_set = set.back().tagged(Ax3::on);
-    const auto x_mod = mod.back().tagged(Ax3::on);
-    const auto x_bound = bound.back().tagged(Ax3::on);
-    const auto x_alias = bound.back().aliased<int>("x");
-    const auto x_grown = grown.back().add<&element_of_x>();
-    const auto x = [&] { return module(x_base, x_set, x_mod, x_bound, x_alias, x_grown).to_string(); };
+    const auto x_base = base.tagged(Ax3::on);
+    const auto x_set = set.tagged(Ax3::on);
+    const auto x_mod = mod.tagged(Ax3::on);
+    const auto x_bound = bound.tagged(Ax3::on);
+    const auto x_alias = bound.aliased<int>("x");
+    const auto x_grown = grown.add<&element_of_x>();
+    const auto x_unfinished = unfinished.tagged(Ax3::on);
+    const auto x_sub = sub.tagged(Ax3::on);
+    const auto x = [&] { return module(x_base, x_set, x_mod, x_bound, x_alias, x_grown, x_sub).to_string(); };
     const std::string x_before = x();
     // the siblings: derived from the same values, after x
-    const Module siblings = module(base.back().tagged(Ax4::off), set.back().tagged(Ax4::off), mod.back().tagged(Ax4::off),
-                                   bound.back().tagged(Ax4::off), bound.back().aliased<int>("y"),
-                                   grown.back().add<&element_of_the_sibling>());
-    CHECK(contains(siblings.to_string(), "ax4:off"));
+    const Module siblings = module(base.tagged(Ax4::off), set.tagged(Ax4::off), mod.tagged(Ax4::off), bound.tagged(Ax4::off),
+                                   bound.aliased<int>("y"), grown.add<&element_of_the_sibling>(),
+                                   unfinished.tagged(Ax4::off).by(keep), sub.tagged(Ax4::off));
+    constexpr std::size_t tagged_siblings_and_aliases = 9;  // six definitions and three aliases
+    CHECK_EQ(occurrences(siblings.to_string(), "ax4:off"), tagged_siblings_and_aliases);
 
     CHECK_EQ(everything(), before);
     CHECK_EQ(x(), x_before);
+    CHECK_EQ(tag_string(only(unfinished.by(keep))), grown_condition);
     // what is derived from x now must see what x was given, not what its siblings were given
     const Module later = module(x_base.named("later"), x_set.named("later"), x_mod.named("later"), x_bound.named("later"),
                                 x_alias.named("later"), x_grown.named("later"));
@@ -500,6 +514,9 @@ TEST(definitions_are_values) {
     CHECK(!contains(text, "make int@y "));
     CHECK(contains(text, "fixtures::element_of_x()"));
     CHECK(!contains(text, "fixtures::element_of_the_sibling()"));
+    const std::string_view condition_of_x = "ax0:on, ax1:on, ax2:on, ax3:on";
+    CHECK_EQ(tag_string(only(x_unfinished.named("later").by(keep))), condition_of_x);
+    CHECK_EQ(tag_string(only(x_sub.named("later"))), condition_of_x);
 
     // every value of the DSL is a definition of its own, and stays the same definition
     const auto a = make<int>().from_value(1);
@@ -508,6 +525,23 @@ TEST(definitions_are_values) {
     CHECK_EQ(module(a, a, b, b, copy_of_a).size(), std::size_t{2});
     const auto unbound = make<Dsn>();
     CHECK_EQ(module(unbound, unbound, unbound.tagged(Repo::prod)).size(), std::size_t{2});
+    // also when it is assigned: the receiver becomes the definition it was given
+    MakeDsl<Dsn> assigned_base = make<Dsn>().named("other");
+    assigned_base = base;
+    ElementDsl<int> assigned_set = many<int>().named("other").add_value(1);
+    assigned_set = set;
+    ModifierDsl<int> assigned_mod = modify<int>().named("other").by(keep);
+    assigned_mod = mod;
+    BoundDsl<int> assigned_bound = make<int>().named("other").from_value(2);
+    assigned_bound = bound;
+    SetDsl<int> assigned_grown = many<int>().named("other");
+    assigned_grown = grown;
+    SubcontextDsl<Dsn> assigned_sub = make_subcontext<Dsn>(Module()).named("other");
+    assigned_sub = sub;
+    const Module originals = module(base, set, mod, bound, grown, sub);
+    CHECK(module(assigned_base, assigned_set, assigned_mod, assigned_bound, assigned_grown, assigned_sub).bindings() ==
+          originals.bindings());
+    CHECK_EQ(everything(), before);
     // growing a set keeps its declaration and the elements it had
     const auto s1 = many<int>().add_value(1);
     const auto s2 = s1.add_value(2);
