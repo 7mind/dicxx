@@ -45,8 +45,9 @@ includes nothing of the rest of the library and no `<meta>`.
 
 ## Build configurations
 
-`CMakePresets.json` has five; the whole suite passes in each (127 tests, 128 with AddressSanitizer,
-128 with ThreadSanitizer, counted on 7 December 2026).
+`CMakePresets.json` has five; the whole suite passes in each (160 tests, 161 with AddressSanitizer
+and 161 with ThreadSanitizer, which each add a control of their own; counted on 7 December 2026).
+`nix build` compiles the release configuration in a sandbox and runs the same tests.
 
 | Preset | Build | What it is for |
 | --- | --- | --- |
