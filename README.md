@@ -202,6 +202,8 @@ target_link_libraries(app PRIVATE dicxx::dicxx)
 
 ## Documentation
 
+- [docs/api.md](docs/api.md): a tour of the public interface, with a table of names for those who
+  know distage or Gore.
 - [docs/activation-semantics.md](docs/activation-semantics.md): which binding is selected, what
   verification proves, and how the agreement with distage and with Gore is checked.
 - [docs/architecture.md](docs/architecture.md): the phases, the headers, how a definition becomes a

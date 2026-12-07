@@ -230,5 +230,5 @@ The configuration `tsan` runs the suite under ThreadSanitizer.
 | Negative controls | a failing check, a use after close under AddressSanitizer, a data race under ThreadSanitizer: each must be reported | `tests/support/`, `tests/core/fail/use_after_close.cpp` |
 | Several translation units | one identity per type across the units of a program | `tests/core/tu/` |
 | The solver alone | compiled as C++23, without reflection | `tests/solver/standalone.cpp` |
-| Documents | the code that the documents show, compiled and run; the quickstart as quoted in the README | `tests/core/docs_examples_test.cpp`, `examples/CMakeLists.txt` |
+| Documents | the code that the documents show, compiled and run; the quickstart as quoted in the README | `tests/core/api_tour_test.cpp`, `tests/core/docs_examples_test.cpp`, `examples/CMakeLists.txt` |
 | Examples | the quickstart and the shop under each of its assemblies, with their recorded output | `examples/` |
