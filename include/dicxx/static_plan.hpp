@@ -86,63 +86,138 @@ constexpr void flatten(const Module& module, IndexMap<Binding, BindingIdentityHa
     }
 }
 
-constexpr std::uint64_t mix_shape(std::uint64_t hash, std::uint64_t value) noexcept {
-    return (hash ^ value) * 0x9E3779B97F4A7C15ULL;
-}
+// Shape is what a walk over a module and the modules of its subcontexts reads: everything about
+// every binding that planning reads, the types that provisioning relies on, and where every
+// binding stands. Two modules whose walks read the same have the same plans, binding for binding.
+//
+// It is kept as it is read, not as a hash: types are compared as types. A hash of printed names
+// would take two types that print alike for one, and one type that two translation units print
+// differently for two.
+struct Shape {
+    std::vector<std::uint64_t> numbers;
+    std::vector<TypeId> types;
+    std::vector<Name> names;
 
-constexpr std::uint64_t shape_of(const Provider& provider, std::uint64_t hash) {
-    hash = mix_shape(hash, provider.result().hash());
-    hash = mix_shape(hash, provider.params().size());
+    constexpr void number(std::uint64_t value) { numbers.push_back(value); }
+    constexpr void type(const TypeId& value) { types.push_back(value); }
+    constexpr void key(const Key& value) {
+        types.push_back(value.type);
+        names.push_back(value.name);
+    }
+};
+
+constexpr void describe(const Provider& provider, Shape& shape) {
+    shape.type(provider.result());
+    shape.number(provider.params().size());
     for (const Param& p : provider.params()) {
-        hash = mix_shape(hash, p.key.hash());
+        shape.key(p.key);
+        shape.number(static_cast<std::uint64_t>(p.kind));
     }
-    return hash;
 }
 
-// shape_of is a hash of everything about a binding that planning reads, and of the types that
-// provisioning relies on: the kind, the key, the place of the definition in its file, the
-// condition, the signature of the provider, and for a subcontext its local keys and its result.
-// Two modules whose bindings have the same shapes in the same order have the same plans.
-constexpr std::uint64_t shape_of(const Binding& binding) {
-    std::uint64_t hash = binding.identity_hash();
-    hash = mix_shape(hash, binding.tags().size());
+// describe reads a binding: which definition it is among those of the module (one that two
+// modules contain is one definition, at two places), its kind, its key, the place of the
+// definition in its file, its condition, the number of its defects, the signature of its
+// provider, and for a subcontext its local keys and its result.
+constexpr void describe(const Binding& binding, std::int32_t ordinal, Shape& shape) {
+    shape.number(static_cast<std::uint64_t>(ordinal));
+    shape.number(static_cast<std::uint64_t>(binding.kind()));
+    shape.key(binding.key());
+    shape.number(binding.origin().line());
+    shape.number(binding.origin().column());
+    shape.number(binding.tags().size());
     for (const Choice& tag : binding.tags()) {
-        hash = mix_shape(hash, tag.axis().hash());
-        hash = mix_shape(hash, static_cast<std::uint64_t>(tag.index()));
+        shape.type(tag.axis());
+        shape.number(static_cast<std::uint64_t>(tag.index()));
     }
-    hash = mix_shape(hash, binding.defects().size());
+    shape.number(binding.defects().size());
+    shape.number(binding.has_provider() ? 1 : 0);
     if (binding.has_provider()) {
-        hash = shape_of(binding.provider(), hash);
+        describe(binding.provider(), shape);
     }
-    if (const SubcontextData* sub = subcontext_of(binding); sub != nullptr) {
-        hash = mix_shape(hash, sub->result.hash());
-        hash = mix_shape(hash, sub->locals.size());
+    const SubcontextData* sub = subcontext_of(binding);
+    shape.number(sub != nullptr ? 1 : 0);
+    if (sub != nullptr) {
+        shape.key(sub->result);
+        shape.number(sub->locals.size());
         for (const Key& local : sub->locals) {
-            hash = mix_shape(hash, local.hash());
+            shape.key(local);
         }
+        shape.number(sub->extract.has_value() ? 1 : 0);
         if (sub->extract.has_value()) {
-            hash = shape_of(sub->extract->provider(), hash);
+            describe(sub->extract->provider(), shape);
         }
     }
-    return hash;
 }
 
-// shape_of a module is a hash of the shapes of its bindings in their order, and of where each
-// stands: the module of a subcontext is hashed inside marks, at the binding that carries it. A
-// binding that two modules contain counts in both.
-constexpr std::uint64_t shape_of(const Module& module, std::uint64_t hash) {
-    constexpr std::uint64_t scope_begins = 0x5C0FEB16;
-    constexpr std::uint64_t scope_ends = 0x5C0FEE4D;
-    hash = mix_shape(hash, module.bindings().size());
+// describe reads a module: the number of its bindings, then each binding, and after a binding
+// that carries the module of a subcontext that module. The numbers say where each module ends.
+constexpr void describe(const Module& module, const IndexMap<Binding, BindingIdentityHash>& ordinals, Shape& shape) {
+    shape.number(module.bindings().size());
     for (const Binding& b : module.bindings()) {
-        hash = mix_shape(hash, shape_of(b));
+        describe(b, ordinals.find(b), shape);
         if (const SubcontextData* sub = subcontext_of(b); sub != nullptr) {
-            hash = mix_shape(hash, scope_begins);
-            hash = shape_of(sub->module, hash);
-            hash = mix_shape(hash, scope_ends);
+            describe(sub->module, ordinals, shape);
         }
     }
-    return hash;
+}
+
+struct FrozenName {
+    const char* text;
+    std::size_t size;
+};
+
+// FrozenShape is a Shape in static storage.
+struct FrozenShape {
+    const std::uint64_t* numbers = nullptr;
+    std::size_t numbers_size = 0;
+    const TypeDescriptor* const* types = nullptr;
+    std::size_t types_size = 0;
+    const FrozenName* names = nullptr;
+    std::size_t names_size = 0;
+};
+
+consteval FrozenShape freeze(const Shape& shape) {
+    std::vector<const TypeDescriptor*> types;
+    for (const TypeId& type : shape.types) {
+        types.push_back(TypeAccess::descriptor(type));
+    }
+    std::vector<FrozenName> names;
+    for (const Name& name : shape.names) {
+        names.push_back(FrozenName{std::define_static_string(name.view()), name.size()});
+    }
+    FrozenShape out;
+    out.numbers = std::define_static_array(shape.numbers).data();
+    out.numbers_size = shape.numbers.size();
+    out.types = std::define_static_array(types).data();
+    out.types_size = types.size();
+    out.names = std::define_static_array(names).data();
+    out.names_size = names.size();
+    return out;
+}
+
+// same reports whether a module that was read now has the shape that was kept.
+constexpr bool same(const FrozenShape& kept, const Shape& read) {
+    if (kept.numbers_size != read.numbers.size() || kept.types_size != read.types.size() ||
+        kept.names_size != read.names.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < kept.numbers_size; ++i) {
+        if (kept.numbers[i] != read.numbers[i]) {
+            return false;
+        }
+    }
+    for (std::size_t i = 0; i < kept.types_size; ++i) {
+        if (TypeAccess::restore(kept.types[i]) != read.types[i]) {
+            return false;
+        }
+    }
+    for (std::size_t i = 0; i < kept.names_size; ++i) {
+        if (std::string_view(kept.names[i].text, kept.names[i].size) != read.names[i].view()) {
+            return false;
+        }
+    }
+    return true;
 }
 
 consteval FrozenKey freeze(const Key& key) {
@@ -213,9 +288,11 @@ class StaticPlan {
     //
     // The module must have the shape of the one the plan was made from: the same bindings in the
     // same order and in the same modules of subcontexts, with the same keys, conditions,
-    // dependencies, types of what the providers produce, and numbers of defects. The module that
-    // the same function builds has it; so has one that differs only in what its providers do. Any
-    // other module is refused.
+    // dependencies, types of what the providers produce, and numbers of defects; and where one
+    // definition stood at two places, one definition stands at those two places. The module that
+    // the same function builds has it, in every translation unit; so has one that differs only in
+    // what its providers do. Any other module is refused. Types are compared as types, not by
+    // their names.
     constexpr std::expected<Plan, std::string> thaw(const Module& module) const {
         if (!ok_) {
             return std::unexpected(detail::text(message()));
@@ -226,7 +303,9 @@ class StaticPlan {
             return std::unexpected("the plan was made from a module of " + detail::decimal(bindings_) +
                                    " bindings, this module has " + detail::decimal(bindings.size()));
         }
-        if (detail::shape_of(module, 0) != shape_) {
+        detail::Shape shape;
+        detail::describe(module, bindings, shape);
+        if (!detail::same(shape_, shape)) {
             return std::unexpected("the plan was not made from this module: the bindings differ in their keys, conditions, "
                                    "dependencies or results, or in the modules they stand in");
         }
@@ -282,7 +361,7 @@ class StaticPlan {
     std::size_t choices_size_ = 0;
     // the number of different bindings of the module the plan was made from, and its shape
     std::size_t bindings_ = 0;
-    std::uint64_t shape_ = 0;
+    detail::FrozenShape shape_;
 };
 
 // plan_static plans during constant evaluation. It is given the module, or the constexpr function
@@ -315,7 +394,9 @@ consteval StaticPlan plan_static(const Module& module, const Activation& activat
     out.choices_ = std::define_static_array(choices).data();
     out.choices_size_ = choices.size();
     out.bindings_ = ordinals.size();
-    out.shape_ = detail::shape_of(module, 0);
+    detail::Shape shape;
+    detail::describe(module, ordinals, shape);
+    out.shape_ = detail::freeze(shape);
     out.ok_ = true;
     return out;
 }

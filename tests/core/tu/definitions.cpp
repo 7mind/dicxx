@@ -10,10 +10,6 @@ namespace {
 struct Local {
     int here = 1;
 };
-
-// computed by the compiler, from what this unit sees of the type
-constexpr std::uint64_t late_hash = dicxx::type_id<shared::Late>().hash();
-constexpr std::uint64_t late_key_hash = dicxx::key_of<shared::Late>().hash();
 }  // namespace
 
 namespace definitions {
@@ -27,7 +23,7 @@ dicxx::TypeId widget_type() { return dicxx::type_id<shared::Widget>(); }
 dicxx::Key gadget_key() { return dicxx::key_of<shared::Gadget>(); }
 shared::LocalType local() { return {dicxx::type_id<Local>(), std::string(dicxx::type_id<Local>().name())}; }
 
-shared::Compiled late_compiled() { return {late_hash, late_key_hash}; }
+shared::Hashes late_hashes() { return {dicxx::type_id<shared::Late>().hash(), dicxx::key_of<shared::Late>().hash()}; }
 dicxx::Module late_module() {
     using namespace dicxx;
     return module(make<shared::Late>().from_value(shared::Late{}));

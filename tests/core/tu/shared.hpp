@@ -28,8 +28,8 @@ struct LocalType {
 // Declared here and defined in definitions.cpp only: use.cpp knows the name and nothing else.
 struct Late;
 
-// What a translation unit computed for a type while it was compiled.
-struct Compiled {
+// The hashes that the code of a translation unit computes for a type when the program runs.
+struct Hashes {
     std::uint64_t hash;
     std::uint64_t key_hash;
 };
@@ -43,7 +43,7 @@ dicxx::TypeId widget_type();
 dicxx::Key gadget_key();
 shared::LocalType local();
 // about shared::Late, which this unit defines
-shared::Compiled late_compiled();
+shared::Hashes late_hashes();
 dicxx::Module late_module();
 }  // namespace definitions
 
@@ -53,7 +53,7 @@ dicxx::TypeId widget_type();
 dicxx::Key gadget_key();
 shared::LocalType local();
 // about shared::Late, of which this unit sees the declaration only
-shared::Compiled late_compiled();
+shared::Hashes late_hashes();
 // has_late plans and produces the Late of a module and reports whether the locator has it.
 bool has_late(const dicxx::Module& module);
 // made_in plans and produces the Gadget of a module and returns where its Widget was made.

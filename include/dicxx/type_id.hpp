@@ -72,12 +72,16 @@ template <class T> constexpr bool recognise_type(void (*announce)()) {
     return false;
 }
 
-// TypeDescriptor is the one static object that stands for a type. Everything in it is the same in
-// every translation unit that mentions the type, whatever that unit sees of it.
+// TypeDescriptor is the one static object that stands for a type: the linker makes the
+// descriptors of all translation units one. Its address and its two functions are the same
+// whatever a unit sees of the type. Its name is not: a compiler may print one type in two ways
+// (GCC prints a specialisation the way a unit first wrote it, with or without an argument that
+// has a default), and a unit may have the one text folded into its code and another unit the
+// other. So nothing but messages may depend on the name in a running program.
 struct TypeDescriptor {
     const char* name;
     std::size_t name_size;
-    // hash is derived from the name; types that print alike share it
+    // hash is the hash of the name, for the tables of a constant evaluation; see TypeId::hash
     std::uint64_t hash;
     void (*announce)();
     bool (*recognise)(void (*announce)());
@@ -110,9 +114,8 @@ struct TypeAccess;
 // the types apart: every type can throw a tag of itself, and a type recognises its own tag by
 // catching it (exceptions during constant evaluation, P3068). Both ways are exact.
 //
-// The name is for people and is not an identity: two types can print alike. The hash is derived
-// from the name, so it is the same in every translation unit, in every run and during constant
-// evaluation, and types that print alike share it.
+// The name is for people and is not an identity: two types can print alike, and one type can
+// print in two ways in two translation units.
 class TypeId {
   public:
     // The default TypeId stands for no type.
@@ -120,7 +123,21 @@ class TypeId {
 
     constexpr explicit operator bool() const noexcept { return descriptor_->is_type; }
     constexpr std::string_view name() const noexcept { return std::string_view(descriptor_->name, descriptor_->name_size); }
-    constexpr std::uint64_t hash() const noexcept { return descriptor_->hash; }
+    // hash is for the tables of one constant evaluation or of one run of a program; it is no
+    // identifier of the type, and the two differ. In a running program it is made of the address
+    // of the descriptor, which is one for all translation units. During constant evaluation an
+    // address is no number, and the hash is that of the printed name; a constant evaluation
+    // happens within one unit, where one type has one name.
+    constexpr std::uint64_t hash() const noexcept {
+        if consteval {
+            return descriptor_->hash;
+        } else {
+            const std::uint64_t mixed = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(descriptor_)) *
+                                        0x9E3779B97F4A7C15ULL;
+            // the low bits of an address say little: fold the high ones in
+            return mixed ^ (mixed >> 32);
+        }
+    }
 
     friend constexpr bool operator==(const TypeId& a, const TypeId& b) noexcept {
         if consteval {

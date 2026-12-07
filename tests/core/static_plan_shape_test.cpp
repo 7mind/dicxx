@@ -304,3 +304,88 @@ TEST(a_name_keeps_all_its_characters) {
     const auto produced = Injector().produce(*thawed);
     CHECK_EQ(produced.has_value() ? std::string() : produced.error().to_string(), "");
 }
+
+namespace alike {
+
+// Two types that print alike and are declared at one place: every use of the template makes a new
+// closure type.
+template <class T, class Unique = decltype([] {})> struct Strong {
+    T value;
+};
+using Host = Strong<std::string>;
+using DataDir = Strong<std::string>;
+
+template <class Text> struct Greeting {
+    explicit Greeting(const Text& text) : text(text.value) {}
+    std::string text;
+};
+
+template <class Text> constexpr Module app() {
+    return module(make<Text>().from([] { return Text{"a text"}; }), make<Greeting<Text>>());
+}
+constexpr Module of_host() { return app<Host>(); }
+constexpr Module of_data_dir() { return app<DataDir>(); }
+
+constexpr StaticPlan host_plan = plan_static(of_host, {}, roots<Greeting<Host>>());
+static_assert(host_plan.ok(), host_plan.message());
+
+// one place of definition, two definitions of one key, of which the subcontext's module has one
+struct Limit {
+    int value;
+};
+struct Job {
+    explicit Job(const Limit& limit) : limit(limit.value) {}
+    int limit;
+};
+struct Runner {
+    explicit Runner(Subcontext<Job>& jobs) : jobs(&jobs) {}
+    Subcontext<Job>* jobs;
+};
+
+constexpr Module limits(bool high_inside) {
+    const auto limit = [](int value) { return make<Limit>().from_value(Limit{value}); };
+    const auto low = limit(1);
+    const auto high = limit(100);
+    const auto job = make<Job>();
+    return module(low, high, make_subcontext<Job>(high_inside ? module(high, job) : module(low, job)), make<Runner>());
+}
+constexpr Module with_low() { return limits(false); }
+constexpr Module with_high() { return limits(true); }
+
+constexpr StaticPlan low_plan = plan_static(with_low, {}, roots<Runner>());
+static_assert(low_plan.ok(), low_plan.message());
+
+int limit_of(const Plan& plan) {
+    auto locator = Injector().produce(plan);
+    return locator.has_value() ? locator->get<Runner>().jobs->run([](Job& job) { return job.limit; }).value_or(-1) : -2;
+}
+
+}  // namespace alike
+
+// Found by review: the shape of a module was made of hashes of printed names, so the plan of a
+// module of one type was joined with the module of another type that prints alike, and the
+// locator held a DataDir under the key Host.
+TEST(types_that_print_alike_are_different_modules) {
+    CHECK_EQ(key_of<alike::Host>().to_string(), key_of<alike::DataDir>().to_string());
+    CHECK(alike::host_plan.thaw(alike::of_host()).has_value());
+    CHECK(!alike::host_plan.thaw(alike::of_data_dir()).has_value());
+}
+
+// Found by review: which of two definitions that look alike stands in the module of a subcontext
+// was not part of what is compared, and the joined plan ran jobs with the other limit.
+TEST(which_definition_stands_where_is_part_of_the_shape) {
+    const Module same = alike::with_low();
+    const auto own = alike::low_plan.thaw(same);
+    REQUIRE(own.has_value());
+    CHECK_EQ(alike::limit_of(*own), 1);
+    CHECK_EQ(alike::limit_of(plan(same, {}, roots<alike::Runner>()).value()), 1);
+
+    const Module other = alike::with_high();
+    CHECK_EQ(alike::limit_of(plan(other, {}, roots<alike::Runner>()).value()), 100);
+    const auto joined = alike::low_plan.thaw(other);
+    // refused; were it joined, it would have to run jobs with the limit that planning gives
+    CHECK(!joined.has_value());
+    if (joined.has_value()) {
+        CHECK_EQ(alike::limit_of(*joined), 100);
+    }
+}
