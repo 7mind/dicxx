@@ -1,0 +1,14 @@
+# throwaway experiments and debug scripts: local only, never committed
+/debug/
+# drafts and working notes: local only, never committed
+/docs/drafts/
+# agent harness state
+/.pi/
+/.codegraph/
+# build trees
+/build/
+/build-*/
+# nix
+/result
+/result-*
+/.direnv/
