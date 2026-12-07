@@ -99,8 +99,8 @@ When an entry is added:
 ## Results
 
 `python3 tools/mutants/run.py`, 32 jobs, on a machine with 128 hardware threads that other work
-shared: 334 entries in 754 seconds (13 minutes), exit status 0. Of that, about 3 minutes build and
-test the unchanged tree with the three presets, 6 minutes go to the 330 entries that end with the
+shared: 338 entries in 718 seconds (12 minutes), exit status 0. Of that, about 3 minutes build and
+test the unchanged tree with the three presets, 6 minutes go to the 334 entries that end with the
 first test that notices, and 3 minutes to the 4 entries that are expected to survive, each of which
 builds and runs every test. `--named-tests` leaves that last part out. One entry alone takes two to
 three minutes, most of it the unchanged tree.
@@ -110,18 +110,19 @@ three minutes, most of it the unchanged tree.
 | solver | 90 | 89 | 1 | 0 | 0 |
 | planner | 44 | 44 | 0 | 0 | 0 |
 | ownership | 77 | 75 | 2 | 0 | 0 |
-| definitions | 74 | 74 | 0 | 0 | 0 |
+| definitions | 78 | 78 | 0 | 0 | 0 |
 | static-plan | 22 | 21 | 1 | 0 | 0 |
 | report | 22 | 22 | 0 | 0 | 0 |
 | identity | 5 | 5 | 0 | 0 | 0 |
-| total | 334 | 330 | 4 | 0 | 0 |
+| total | 338 | 334 | 4 | 0 | 0 |
 
-No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 330
-that are noticed, 278 are noticed by a test that fails, 49 by a static assertion of a test, and 3 by
+No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 334
+that are noticed, 279 are noticed by a test that fails, 52 by a static assertion of a test, and 3 by
 a test that does not end in time (in the verifier of the solver).
 
 The entries that are expected to survive were also tried against every test of the preset `sanitize`
-(`--preset sanitize`): they survive there too.
+(`--preset sanitize`): they survive there too. The one entry that needs ThreadSanitizer depends on
+what two threads do at the same time; it was tried ten times and noticed every time.
 
 ### The gaps of the first list
 
