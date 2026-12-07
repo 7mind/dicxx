@@ -26,11 +26,9 @@ set(roles_doc_pieces
     ${CMAKE_CURRENT_SOURCE_DIR}/doc/launch.inc
     ${CMAKE_CURRENT_SOURCE_DIR}/doc/report.inc
     ${CMAKE_CURRENT_SOURCE_DIR}/doc/worker.inc)
-if(EXISTS ${PROJECT_SOURCE_DIR}/docs/roles.md)
-    add_test(NAME docs.roles.quotes
-        COMMAND ${CMAKE_COMMAND} -DDOCUMENT=${PROJECT_SOURCE_DIR}/docs/roles.md "-DQUOTED=${roles_doc_pieces}"
-                -P ${PROJECT_SOURCE_DIR}/cmake/CheckQuoted.cmake)
-endif()
+add_test(NAME docs.roles.quotes
+    COMMAND ${CMAKE_COMMAND} -DDOCUMENT=${PROJECT_SOURCE_DIR}/docs/roles.md "-DQUOTED=${roles_doc_pieces}"
+            -P ${PROJECT_SOURCE_DIR}/cmake/CheckQuoted.cmake)
 
 # A static_assert on the check of an application stops the compilation of a program with a role
 # that cannot be assembled under some activation, and the compiler prints the report. The line in
