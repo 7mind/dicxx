@@ -213,6 +213,35 @@ TEST(provided_fallback_and_missing) {
     }
 }
 
+// Not in Gore: its tests and its generators never give one key both a fallback and a provider
+// outside, so the order of the two, which Gore's solver and its specification fix (the fallback
+// first), was held by nothing.
+TEST(a_fallback_comes_before_what_the_outside_provides) {
+    // A depends on B; nothing binds B; B has a fallback and is also provided from outside
+    const conformance::Model m = model("A", "", {def("a", "A", "", "B")});
+    const std::expected<conformance::Translation, std::string> tr = conformance::translate(m);
+    if (!tr) {
+        fatal(tr.error());
+    }
+    solver::Problem q = tr->problem();
+    const Index b = tr->key_index("B");
+    const Index outer = q.keys;
+    ++q.keys;
+    q.is_set.push_back(false);
+    q.provided.push_back(true);
+    q.fallback.push_back(solver::none);
+    q.fallback[position(b)] = outer;
+    q.provided[position(b)] = true;
+    const std::expected<solver::Compiled, std::string> compiled = solver::compile(std::move(q));
+    if (!compiled) {
+        fatal(compiled.error());
+    }
+    const solver::Solution sol = solved(*compiled, solver::Activation{});
+    if (!sol.ok() || sol.status[position(b)] != Status::delegated || sol.status[position(outer)] != Status::imported) {
+        fatal(std::format("issues={} status={}", sol.issues, sol.status));
+    }
+}
+
 // Gore: TestCycle.
 TEST(cycle) {
     conformance::Model m = model(
