@@ -116,9 +116,9 @@ registrations elsewhere.
 
 **The binding adapts the result to the key.** `make<Repository>().from<Postgres>()` constructs a
 `Postgres` and registers the address of its `Repository` subobject. The conversion is a pointer
-conversion in generated code, so it is correct under multiple inheritance, where the two addresses
-differ. What does not convert does not compile; Gore has to check the same thing when the binding
-is built.
+conversion in generated code, applied to the object that was constructed, so it is correct under
+multiple and virtual inheritance, where the two addresses differ. What does not convert does not
+compile; Gore has to check the same thing when the binding is built.
 
 **`T&&` parameters are refused.** A component is shared by everything that depends on it; moving
 from it would leave the others with a husk.
