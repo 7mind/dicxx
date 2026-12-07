@@ -22,6 +22,15 @@ dicxx_ownership_misuse(RELEASE_OF_ANOTHER_TYPE
 dicxx_ownership_misuse(RUN_RETURNS_A_REFERENCE
     "a function that is run with components returns nothing or a value that can be moved")
 
+# results that would have to be moved and cannot be, and a release function that every locator
+# needs a copy of
+dicxx_ownership_misuse(FALLIBLE_VALUE_THAT_CANNOT_BE_MOVED
+    "a provider that returns a std::expected has its value moved out of it, and misuse::Pinned cannot be moved")
+dicxx_ownership_misuse(RESOURCE_VALUE_THAT_CANNOT_BE_MOVED
+    "from_resource moves the acquired value into its place, and misuse::Pinned cannot be moved")
+dicxx_ownership_misuse(RELEASE_THAT_CANNOT_BE_COPIED
+    "the release function of from_resource is copied for every locator and must be copyable")
+
 # the control: the same file compiles when the use is correct
 add_executable(ownership_misuse_control ${CMAKE_CURRENT_LIST_DIR}/fail/ownership_misuse.cpp)
 target_compile_definitions(ownership_misuse_control PRIVATE MISUSE_NONE)

@@ -565,9 +565,20 @@ template <component_type K> class MakeDsl {
         static_assert(std::is_object_v<V> && std::invocable<const Release&, V&>,
                       "dicxx: from_resource takes a function that returns a value and a function that releases it, "
                       "callable with a reference to that value");
-        return bound(acquired.map([release = std::move(release)](V&& value) {
-            return Resource<V>{std::move(value), std::move_only_function<void(V&)>(release)};
-        }));
+        static_assert(std::move_constructible<V>,
+                      detail::diagnostic("from_resource moves the acquired value into its place, and ", detail::type_name<V>(),
+                                         " cannot be moved: return a dicxx::Resource from one function, which "
+                                         "constructs the value in place"));
+        static_assert(std::copy_constructible<Release>,
+                      "dicxx: the release function of from_resource is copied for every locator and must be copyable");
+        if constexpr (std::move_constructible<V> && std::copy_constructible<Release>) {
+            return bound(acquired.map([release = std::move(release)](V&& value) {
+                return Resource<V>{std::move(value), std::move_only_function<void(V&)>(release)};
+            }));
+        } else {
+            // not reached: the assertions above stopped the compilation
+            return bound(acquired);
+        }
     }
 
     // What follows applies to the binding by K's own constructor, as if from<K>() had been

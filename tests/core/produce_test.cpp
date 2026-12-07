@@ -646,6 +646,8 @@ TEST(an_injector_inherits_a_locator) {
         REQUIRE(!late.has_value());
         CHECK(!late.error().binding.has_value());
         CHECK_EQ(late.error().cause.message, "the parent locator is closed");
+        // no component was being made: the error names none
+        CHECK_EQ(late.error().to_string(), "the parent locator is closed");
         CHECK_EQ(journal.text(), "");
     }
 }

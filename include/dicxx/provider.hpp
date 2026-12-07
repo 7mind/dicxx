@@ -365,6 +365,11 @@ using stored_t = std::conditional_t<std::is_lvalue_reference_v<X>, std::add_poin
 
 template <class R> consteval bool check_result() {
     using X = produced_t<R>;
+    using Expected = ExpectedTraits<std::remove_cv_t<R>>;
+    static_assert(!Expected::is_expected || !std::is_object_v<X> || std::move_constructible<X>,
+                  diagnostic("a provider that returns a std::expected has its value moved out of it, and ", type_name<X>(),
+                             " cannot be moved: return a std::unique_ptr to it, or return the value itself and throw "
+                             "on failure"));
     static_assert(!std::is_rvalue_reference_v<X>, diagnostic("a provider must not return an rvalue reference (", type_name<R>(),
                                                              "): return a value or an lvalue reference"));
     static_assert(!std::is_lvalue_reference_v<X> || !std::is_const_v<std::remove_reference_t<X>>,

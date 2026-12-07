@@ -39,7 +39,8 @@ struct ReleaseError {
 // constructed before the failure has been destroyed, in the reverse order of construction, by the
 // time the error is returned.
 struct ProvisioningError {
-    // key is the key of the component that could not be made.
+    // key is the key of the component that could not be made; the default Key when the failure
+    // came before any component: a parent locator that is closed.
     Key key;
     // binding is the binding whose provider failed: the definition, a modification or an element.
     // It is empty when the failure concerns no binding: an import that the parent does not have.
@@ -50,11 +51,16 @@ struct ProvisioningError {
     std::vector<ReleaseError> cleanup;
 
     std::string to_string() const {
-        std::string out = "cannot make " + key.to_string();
-        if (binding.has_value() && binding->has_provider()) {
-            out += " with " + std::string(binding->provider().name()) + " (" + detail::describe_origin(binding->origin()) + ")";
+        std::string out;
+        // a failure before anything was being made names no component
+        if (key.type) {
+            out = "cannot make " + key.to_string();
+            if (binding.has_value() && binding->has_provider()) {
+                out += " with " + std::string(binding->provider().name()) + " (" + detail::describe_origin(binding->origin()) + ")";
+            }
+            out += ": ";
         }
-        out += ": " + cause.message;
+        out += cause.message;
         if (!cleanup.empty()) {
             out += "; releasing what had been acquired also failed:";
             for (const ReleaseError& e : cleanup) {
