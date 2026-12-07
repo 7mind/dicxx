@@ -49,22 +49,6 @@ function(dicxx_add_runtime_benchmark components parts)
         COMPILE_OPTIONS -fconstexpr-ops-limit=${DICXX_BENCHMARK_CONSTEXPR_OPERATIONS})
 endfunction()
 
-# OPEN: with AddressSanitizer a program does not link when two of its translation units use one
-# enumeration as an axis:
-#
-#     `.data.rel.local..Lsrc_loc3' referenced in section `.data.rel.local' of two.o: defined in
-#     discarded section `.data.rel.local..Lsrc_loc3[_ZN5dicxx6detail15axis_descriptorI4ModeEE]' of two.o
-#
-# detail::axis_descriptor<E> holds a std::source_location. GCC 16.2.0 puts the record behind it into
-# the COMDAT group of the variable and also lists it among the instrumented globals of every object
-# that has the group, so the object whose group the linker drops refers to nothing. The programs
-# below are of several translation units; README.md has the reproduction.
-if(DICXX_SANITIZE)
-    message(WARNING "benchmark_runtime_* are not built: with AddressSanitizer they do not link, "
-                    "see benchmarks/CMakeLists.txt")
-    return()
-endif()
-
 dicxx_add_runtime_benchmark(10 1)
 dicxx_add_runtime_benchmark(100 1)
 dicxx_add_runtime_benchmark(1000 10)
