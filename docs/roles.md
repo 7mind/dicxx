@@ -348,6 +348,11 @@ A role is among "all tasks" under an activation when the activation gives it a c
 whose component is bound only under `repo:dummy` is left out under `repo:prod`. With the axis open
 it cannot be said which roles there are, and planning says so.
 
+An application that wants only one of the three, or another name for it, declares that role itself
+over the component of the launcher: `roles::task<roles::Help>(d)`, `roles::task<roles::RunAllTasks>(d)`,
+`roles::service<roles::RunAllRoles>(d)`. Such a role is a bundled role under whatever name `d`
+gives it.
+
 ## Ending from the inside
 
 A component ends the application through the `ShutdownInitiator`, which is a handle that may be
@@ -485,6 +490,7 @@ not support.
 | A binding that replaces the binding of a role | the component is no longer a role unless the new binding is declared as one | the role stays a role, whatever binds its component | the declaration is not on the binding |
 | A role without a component | cannot be written | planning reports the missing binding, for the role and for `:all-tasks` or `:all-roles`; the check finds it | the same reason |
 | One component under two names | accepted where two conditional bindings of one key have different descriptors: either name launches the binding that the activation selects, and `:all-tasks` runs it once | a mistake of the declaration, reported by every launch and by the check | a role here names a component, not one of its bindings, so it cannot say under which condition a name holds; and a role that forgets the name of its component would run the component of another role without a word |
+| The bundled roles | come with `roles.Bundled`, all three, under their names; their components are not exported | `roles::bundled()` declares the three, and an application may declare one of them itself, under a name of its choice | the components are classes that an application can name |
 | What a role is | the interfaces `Task` and `Service` | the concepts `task_type` and `service_type` | a role derives from nothing |
 | The request to stop, for a role | the `context.Context` that `Start` receives | the component `std::stop_token` | `start` takes the arguments of the role and nothing else; a role that wants the token asks for it like for any component |
 | What a service returns | a `distage.Release`, a function of a context that may be nil | a `roles::Stop`, made from a function that returns nothing or a `std::expected<void, E>`; empty when there is nothing to stop | stopping takes no context: nothing here has one |

@@ -925,6 +925,22 @@ TEST(bundled_roles_are_opt_in) {
     CHECK_EQ(info.available.size(), std::size_t{4});
 }
 
+// A role over a component of the launcher is a bundled role under whatever name an application
+// declares it: it is not among the tasks that ":all-tasks" runs, itself least of all.
+TEST(a_bundled_role_under_another_name) {
+    Journal journal;
+    const roles::App app =
+        app_of(roles::task<roles::Help>(roles::Descriptor{.id = "usage"}),
+               roles::task<roles::RunAllTasks>(roles::Descriptor{.id = "everything", .free_args = true}),
+               task_role(journal, "t"));
+    const Launched launched = must_run(app, {":everything", "x", ":usage"});
+    want_events(journal, {"task t(x)"});
+    CHECK(launched.out.starts_with("role application launcher\n"));
+    CHECK(contains(launched.out, ":usage\n"));
+    CHECK(contains(launched.out, ":everything <args>\n"));
+    CHECK(app.check(roles::CheckConfig{}).ok());
+}
+
 // A test replaces the component of a role as it replaces any binding. The role stays a role: it
 // is declared beside the module, not on the binding.
 TEST(overriding_a_role) {

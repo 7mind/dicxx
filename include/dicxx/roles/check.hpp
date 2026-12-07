@@ -213,10 +213,11 @@ constexpr Report App::check(const CheckConfig& config) const {
 
     // what a launch would plan, with nothing behind what the launcher provides
     const Module assembled = detail::launcher_module(detail::Parts{}, discovered.declared, module);
-    // The roles of the application come before the bundled ones: a failure is reported with the
-    // path from the first root that reaches it, and a path that starts at the role says more than
-    // one that leads through the set of all roles.
-    Verification verification;
+    // The options of the configuration are the verification, and the roles and the exclusions of
+    // the texts are added to it. The roles of the application come before the bundled ones: a
+    // failure is reported with the path from the first root that reaches it, and a path that
+    // starts at the role says more than one that leads through the set of all roles.
+    Verification verification = config.options;
     for (const bool bundled : {false, true}) {
         for (const Role& role : *selected) {
             if (role.bundled() == bundled) {
@@ -226,24 +227,6 @@ constexpr Report App::check(const CheckConfig& config) const {
     }
     for (const std::vector<Choice>& excluded : *exclusions) {
         verification = verification.exclude(excluded);
-    }
-    for (const Key& root : config.options.root_keys()) {
-        verification = verification.root(root);
-    }
-    for (const std::vector<Choice>& excluded : config.options.exclusions()) {
-        verification = verification.exclude(excluded);
-    }
-    for (const Key& provided : config.options.provided_keys()) {
-        verification = verification.provided(provided);
-    }
-    if (config.options.budget_given()) {
-        verification = verification.budget(config.options.budget_pairs());
-    }
-    if (config.options.search_budget_given()) {
-        verification = verification.search_budget(config.options.search_budget_steps());
-    }
-    if (config.options.unused_allowed()) {
-        verification = verification.allow_unused();
     }
     return verify(assembled, verification);
 }

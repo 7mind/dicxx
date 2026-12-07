@@ -135,6 +135,14 @@ class RunAllRoles {
     const Set<detail::ServiceEntry>& services_;
 };
 
+namespace detail {
+
+template <> inline constexpr bool of_the_launcher<Help> = true;
+template <> inline constexpr bool of_the_launcher<RunAllTasks> = true;
+template <> inline constexpr bool of_the_launcher<RunAllRoles> = true;
+
+}  // namespace detail
+
 // bundled returns the roles that come with the launcher, for an application to include among its
 // own:
 //
@@ -146,10 +154,12 @@ class RunAllRoles {
 // ":all-tasks" and ":all-roles" pass their own arguments to every role they run, and leave the
 // bundled roles out. A role that is also named on the command line runs twice. The components of
 // the three roles are bound by the launcher; an application declares the roles and nothing more.
+//
+// An application that wants one of them, or another name for it, declares that role itself over
+// the component: roles::task<roles::Help>(usage()). It is a bundled role all the same.
 constexpr Roles bundled() {
-    return Roles(detail::RoleAccess::bundled(task<Help>(help_descriptor())),
-                 detail::RoleAccess::bundled(task<RunAllTasks>(all_tasks_descriptor())),
-                 detail::RoleAccess::bundled(service<RunAllRoles>(all_roles_descriptor())));
+    return Roles(task<Help>(help_descriptor()), task<RunAllTasks>(all_tasks_descriptor()),
+                 service<RunAllRoles>(all_roles_descriptor()));
 }
 
 }  // namespace dicxx::roles

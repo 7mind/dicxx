@@ -276,6 +276,10 @@ template <class T> void* component_of(const Locator& locator, const Key& key) {
 
 template <class T, class Entry> constexpr Module entry_of(const Role& role, const std::vector<Choice>& condition);
 
+// of_the_launcher tells the components of the roles that come with the launcher from those of an
+// application. A role over such a component is a bundled role, under whatever name it is declared.
+template <class T> inline constexpr bool of_the_launcher = false;
+
 struct RoleAccess;
 
 }  // namespace detail
@@ -297,7 +301,8 @@ class Role {
     constexpr const Key& key() const noexcept { return key_; }
     // origin is where the role was declared.
     constexpr const std::source_location& origin() const noexcept { return origin_; }
-    // bundled tells the roles of this library from those of the application.
+    // bundled tells the roles of this library from those of the application: it is true for a
+    // role whose component comes with the launcher, see bundled().
     constexpr bool bundled() const noexcept { return bundled_; }
 
     // named makes the role the component of its type with the given name.
@@ -316,14 +321,16 @@ class Role {
   private:
     friend struct detail::RoleAccess;
 
-    constexpr Role(Descriptor descriptor, Kind kind, Key key, std::source_location origin, detail::RoleOps ops)
-        : descriptor_(std::move(descriptor)), kind_(kind), key_(std::move(key)), origin_(origin), ops_(ops) {}
+    constexpr Role(Descriptor descriptor, Kind kind, Key key, std::source_location origin, bool bundled,
+                   detail::RoleOps ops)
+        : descriptor_(std::move(descriptor)), kind_(kind), key_(std::move(key)), origin_(origin), bundled_(bundled),
+          ops_(ops) {}
 
     Descriptor descriptor_;
     Kind kind_;
     Key key_;
     std::source_location origin_;
-    bool bundled_ = false;
+    bool bundled_;
     detail::RoleOps ops_;
 };
 
@@ -331,14 +338,11 @@ namespace detail {
 
 // RoleAccess is how the launcher reaches what a role knows about its component.
 struct RoleAccess {
-    static constexpr Role make(Descriptor descriptor, Kind kind, Key key, std::source_location origin, RoleOps ops) {
-        return Role(std::move(descriptor), kind, std::move(key), origin, ops);
+    static constexpr Role make(Descriptor descriptor, Kind kind, Key key, std::source_location origin, bool bundled,
+                               RoleOps ops) {
+        return Role(std::move(descriptor), kind, std::move(key), origin, bundled, ops);
     }
     static constexpr const RoleOps& ops(const Role& role) noexcept { return role.ops_; }
-    static constexpr Role bundled(Role role) {
-        role.bundled_ = true;
-        return role;
-    }
 };
 
 template <class T, class Entry> constexpr Module entry_of(const Role& role, const std::vector<Choice>& condition) {
@@ -364,7 +368,7 @@ constexpr Role task(Descriptor descriptor, std::source_location origin = std::so
                   "dicxx: roles::task<T> needs a class T with a member function start(const "
                   "dicxx::cli::EntrypointArgs&) that returns nothing or a std::expected<void, E>; a start that "
                   "returns what stops it makes a service: declare it with roles::service<T>");
-    return detail::RoleAccess::make(std::move(descriptor), Kind::task, key_of<T>(), origin,
+    return detail::RoleAccess::make(std::move(descriptor), Kind::task, key_of<T>(), origin, detail::of_the_launcher<T>,
                                     detail::RoleOps{&detail::component_of<T>, &detail::start_role<T>,
                                                     &detail::entry_of<T, detail::TaskEntry>});
 }
@@ -378,6 +382,7 @@ constexpr Role service(Descriptor descriptor, std::source_location origin = std:
                   "without parameters, or a std::expected of either; a start that returns nothing makes a task: "
                   "declare it with roles::task<T>");
     return detail::RoleAccess::make(std::move(descriptor), Kind::service, key_of<T>(), origin,
+                                    detail::of_the_launcher<T>,
                                     detail::RoleOps{&detail::component_of<T>, &detail::start_role<T>,
                                                     &detail::entry_of<T, detail::ServiceEntry>});
 }

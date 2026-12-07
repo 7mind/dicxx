@@ -47,7 +47,8 @@ launch an application.
 
 Without a counterpart in Gore: `a_role_without_a_component` (cannot be written there),
 `one_component_is_one_role` (refuses what Gore accepts: see "Differences from Gore" in
-`docs/roles.md`), `the_stop_token_is_a_component`, `stop`, `a_shutdown_initiator_of_its_own`,
+`docs/roles.md`), `a_bundled_role_under_another_name` (the components of Gore's bundled roles are
+not exported), `the_stop_token_is_a_component`, `stop`, `a_shutdown_initiator_of_its_own`,
 `log_levels_and_formats`.
 
 ## `roles/check_test.go` and the examples

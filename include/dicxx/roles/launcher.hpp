@@ -2,7 +2,8 @@
 //
 // After roles/launcher.go of Gore (github.com/7mind/gore, MIT licence, Copyright (c) 2026 Septimal
 // Mind) at revision 742f5dd. The launcher uses the library as an application does: module, make,
-// many, Injector, plan and Locator, and nothing that is not public.
+// many, Injector, plan and Locator. Of what is internal to the library it uses only the helpers
+// that render texts, positions and errors.
 #pragma once
 
 #include <algorithm>
