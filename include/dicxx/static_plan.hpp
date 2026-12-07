@@ -134,7 +134,7 @@ constexpr std::uint64_t shape_of(const IndexMap<Binding, BindingIdentityHash>& b
 }
 
 consteval FrozenKey freeze(const Key& key) {
-    return FrozenKey{TypeAccess::descriptor(key.type), std::define_static_string(key.name)};
+    return FrozenKey{TypeAccess::descriptor(key.type), std::define_static_string(key.name.view())};
 }
 
 consteval FrozenKeys freeze(const std::vector<Key>& keys) {
@@ -172,7 +172,7 @@ consteval std::int32_t freeze(const Plan& plan, const IndexMap<Binding, BindingI
     return static_cast<std::int32_t>(plans.size() - 1);
 }
 
-constexpr Key thaw(const FrozenKey& key) { return Key{TypeAccess::restore(key.type), text(std::string_view(key.name))}; }
+constexpr Key thaw(const FrozenKey& key) { return Key{TypeAccess::restore(key.type), Name(std::string_view(key.name))}; }
 
 constexpr std::vector<Key> thaw(const FrozenKeys& keys) {
     std::vector<Key> out;

@@ -126,7 +126,7 @@ std::vector<Issue> plan_issues(const Module& module, const Activation& activatio
 constexpr std::string step_names(const Plan& planned) {
     std::vector<std::string> names;
     for (const Step& step : planned.steps()) {
-        names.push_back(step.key.name);
+        names.push_back(std::string(step.key.name.view()));
     }
     return joined(names, " ");
 }

@@ -322,7 +322,7 @@ template <class... Ps> constexpr std::vector<Param> describe_parameters(TypeList
     std::size_t i = 0;
     // unused when the signature has no parameters
     [[maybe_unused]] auto add = [&](TypeId type) {
-        out.push_back(Param{Key{type, text(std::string_view(names[i++]))}, ParamKind::dependency});
+        out.push_back(Param{Key{type, Name(std::string_view(names[i++]))}, ParamKind::dependency});
     };
     (add(type_id<parameter_component_t<Ps>>()), ...);
     return out;
