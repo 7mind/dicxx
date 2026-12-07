@@ -82,11 +82,29 @@ const Module m = module(make<int>().tagged(NoName::only).from_value(1));
 // TestFaultyAxisDeclarationsAreReportedOncePerAxis, "has an empty choice"
 enum class Blank { first, second [[=dicxx::named("")]] };
 const Module m = module(make<int>().tagged(Blank::first).from_value(1));
+#elif defined(MISUSE_AXIS_NAME_WITH_A_COLON)
+// TestFaultyAxisDeclarationsAreReportedOncePerAxis, "must not contain"
+enum class [[=dicxx::named("a:b")]] Colon { only };
+const Module m = module(make<int>().tagged(Colon::only).from_value(1));
+#elif defined(MISUSE_AXIS_NAME_WITH_A_SPACE)
+// TestFaultyAxisDeclarationsAreReportedOncePerAxis, "must not contain"
+enum class [[=dicxx::named("two words")]] Space { only };
+const Module m = module(make<int>().tagged(Space::only).from_value(1));
+#elif defined(MISUSE_CHOICE_NAME_WITH_A_COMMA)
+// The name of a choice is printed beside the name of its axis, so it is held to the same rule.
+enum class Comma { first, second [[=dicxx::named("b,c")]] };
+const Module m = module(make<int>().tagged(Comma::first).from_value(1));
+#elif defined(MISUSE_CHOICE_NAME_WITH_A_TAB)
+enum class Tab { first [[=dicxx::named("a\tb")]], second };
+const Module m = module(make<int>().tagged(Tab::second).from_value(1));
 #elif defined(MISUSE_NONE)
+// Names that dicxx::named gives to an axis and to a choice, with punctuation that separates
+// nothing in what is printed.
+enum class [[=dicxx::named("repo-kind")]] Punctuated { plain, blue_green [[=dicxx::named("blue/green.2")]] };
 const Module m = module(
     make<Repository>().from<&open>(), make<PgRepo>().named("released").from_resource(&open, &close).aliased<Repository>("released"),
     many<Plugin>().add<&new_audit_plugin>().use<NamedPlugin>(), modify<Logger>().by([](Logger& log) { log.prefix += "!"; }),
-    make<int>().tagged(Repo::prod).from_value(1));
+    make<int>().tagged(Repo::prod).from_value(1), make<int>().tagged(Scene::provided, Punctuated::blue_green).from_value(2));
 #else
 #error "define the case to compile"
 #endif

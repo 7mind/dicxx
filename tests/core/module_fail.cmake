@@ -41,11 +41,18 @@ dicxx_core_module_misuse(MODIFICATION_NOT_A_FUNCTION
 dicxx_core_module_misuse(AXIS_WITHOUT_CHOICES "${dicxx_core_module_unusable_axis}")
 dicxx_core_module_misuse(AXIS_WITH_ONE_VALUE_TWICE "${dicxx_core_module_unusable_axis}")
 dicxx_core_module_misuse(AXIS_WITH_ONE_NAME_TWICE "${dicxx_core_module_unusable_axis}")
+set(dicxx_core_module_separator_in_a_name
+    "dicxx: the name of an axis and the names of its choices must not contain ':', ',' or whitespace")
+dicxx_core_module_misuse(AXIS_NAME_WITH_A_COLON "${dicxx_core_module_separator_in_a_name}")
+dicxx_core_module_misuse(AXIS_NAME_WITH_A_SPACE "${dicxx_core_module_separator_in_a_name}")
+dicxx_core_module_misuse(CHOICE_NAME_WITH_A_COMMA "${dicxx_core_module_separator_in_a_name}")
+dicxx_core_module_misuse(CHOICE_NAME_WITH_A_TAB "${dicxx_core_module_separator_in_a_name}")
 # the constructor of dicxx::named refuses an empty name with an exception during constant evaluation
 dicxx_core_module_misuse(AXIS_WITHOUT_A_NAME "dicxx::named needs a name that is not empty")
 dicxx_core_module_misuse(CHOICE_WITHOUT_A_NAME "dicxx::named needs a name that is not empty")
 
-# the control: the same file compiles when the definitions are correct
+# the control: the same file compiles when the definitions are correct, with an axis and a choice
+# that dicxx::named names
 add_executable(core_module_misuse_control ${CMAKE_CURRENT_LIST_DIR}/fail/module_misuse.cpp)
 target_compile_definitions(core_module_misuse_control PRIVATE MISUSE_NONE)
 target_link_libraries(core_module_misuse_control PRIVATE dicxx::dicxx dicxx_warnings)
