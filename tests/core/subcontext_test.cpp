@@ -443,6 +443,39 @@ TEST(a_run_owns_its_components) {
     CHECK_EQ(journal.text(), "close pool");
 }
 
+// The last step of TestSubcontextRunsOwnTheirComponents: closing the locator ends the subcontext.
+// Gore refuses a run that comes later as it refuses any other run, for its local dependencies
+// first, and then because the locator is closed. Nothing is constructed for such a run.
+TEST(a_run_is_refused_after_its_locator_was_closed) {
+    Journal journal;
+    // The name is longer than what a string keeps in place, so that the key of the subcontext owns
+    // memory: the address sanitizer then sees a run that reads a key which is gone.
+    const std::string name = "a subcontext whose locator is closed before its last runs";
+    const Module app = module(make_subcontext<int>(module(make<int>().from([&journal](Arg arg) {
+                                  journal.add("make");
+                                  return arg.value;
+                              })))
+                                  .named(name)
+                                  .local<Arg>());
+    Locator context = must_produce(app, Activation(), {key_of<Subcontext<int>>(name)});
+    const Subcontext<int>& sub = context.get<Subcontext<int>>(name);
+    Arg one{1};
+    CHECK_EQ(run_sub<int>(sub, local(one)), one.value);
+    CHECK(context.close().empty());
+
+    journal.reset();
+    bool ran = false;
+    const auto use = [&ran](int) { ran = true; };
+    CHECK_EQ(provisioning_error(sub.run(use, local(one))).cause.message, "the parent locator is closed");
+    const std::string subject = key_of<Subcontext<int>>(name).to_string() + ": ";
+    CHECK_EQ(failure_text(sub.run(use)), subject + "the local dependency fixtures::Arg is not given");
+    bool undeclared = false;
+    CHECK_EQ(failure_text(sub.run(use, local(one), local(undeclared))),
+             subject + "bool is not declared as a local dependency");
+    CHECK_EQ(journal.text(), "");
+    CHECK(!ran);
+}
+
 // The counterpart of TestSubcontextRunsOwnTheirComponents for classes that release in their
 // destructors and can be neither copied nor moved, and of the part of TestSubcontextRunFailures
 // about a constructor that fails, for one that throws.
