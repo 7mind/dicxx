@@ -813,8 +813,10 @@ TEST(composition_does_not_change_its_operands) {
     }
 }
 
-// TestKeyNames of module_test.go. A type is named as the compiler prints it.
-TEST(keys_are_printed_as_the_compiler_prints_their_types) {
+// TestKeyNames of module_test.go. A type is named as the compiler prints it, with the standard
+// strings under the names that a program uses and the closing brackets of nested templates
+// together.
+TEST(keys_are_printed_with_the_names_of_their_types) {
     CHECK_EQ(key_of<int>().to_string(), "int");
     CHECK_EQ(key_of<Logger>("main").to_string(), "fixtures::Logger@main");
     CHECK_EQ(key_of<Set<Repository>>().to_string(), "dicxx::Set<fixtures::Repository>");
@@ -822,6 +824,14 @@ TEST(keys_are_printed_as_the_compiler_prints_their_types) {
     CHECK_EQ((key_of<Pair<std::map<std::string, Repository*>, Logger>>("p").to_string()),
              "fixtures::Pair<std::map<std::string, fixtures::Repository*>, fixtures::Logger>@p");
     CHECK_EQ(key_of<std::string>().to_string(), "std::string");
+    // closing brackets are printed as they are written, also where the long name of a standard
+    // string stood before them
+    CHECK_EQ(key_of<Set<std::string>>().to_string(), "dicxx::Set<std::string>");
+    CHECK_EQ(key_of<Set<std::string_view>>("views").to_string(), "dicxx::Set<std::string_view>@views");
+    CHECK_EQ((key_of<std::map<int, std::vector<int>>>().to_string()), "std::map<int, std::vector<int>>");
+    CHECK_EQ(key_of<std::vector<std::vector<std::vector<int>>>>().to_string(), "std::vector<std::vector<std::vector<int>>>");
+    CHECK_EQ((key_of<Set<Pair<int, std::vector<std::string>>>>().to_string()),
+             "dicxx::Set<fixtures::Pair<int, std::vector<std::string>>>");
     CHECK_EQ(Key().to_string(), "<no type>");
     CHECK_EQ(key_of<int>().named("n").to_string(), "int@n");
     CHECK(key_of<int>().named("n") == key_of<int>("n"));
