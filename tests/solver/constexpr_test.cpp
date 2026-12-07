@@ -157,6 +157,14 @@ constexpr conformance::Model preferred() {
     return m;
 }
 
+// unmade has a mutator of X and a definition of X for repo:prod only; repo has a second choice,
+// dummy 0.
+constexpr conformance::Model unmade() {
+    conformance::Model m = model("X", "", {def("x", "X", "repo:prod"), mut("m1", "X", "")});
+    declare(m, "repo", "dummy");
+    return m;
+}
+
 // holes binds K in two corners of two axes and leaves the other two uncovered, although each axis
 // taken alone is covered.
 constexpr conformance::Model holes() {
@@ -442,6 +450,51 @@ constexpr std::vector<Verification> verifications() {
                                    .reached = {true, true},
                                    .used = {false, true, true},
                                    .unused = {},
+                                   .incomplete = false,
+                                   .examined = 7,
+                                   .all = {}}));
+    out.push_back(verified("a cycle whose choice two exclusions forbid only together",
+                           model("Y", "",
+                                 {def("xp", "X", "repo:prod", "Y"), def("xd", "X", "repo:dummy"),
+                                  def("y", "Y", "", "X"), def("z0", "Z", "p:v0"), def("z1", "Z", "p:v1")}),
+                           {"repo:prod p:v0", "repo:prod p:v1"}, whole_budget, findings_once,
+                           Verdict{.findings = {},
+                                   .reached = {true, true, false},
+                                   .used = {false, true, true, false, false},
+                                   .unused = {},
+                                   .incomplete = false,
+                                   .examined = 10,
+                                   .all = {}}));
+    out.push_back(verified("a mutator and the elements of a set, under every choice", application(), {}, whole_budget,
+                           findings_once,
+                           Verdict{.findings = {},
+                                   .reached = {true, true, true, true},
+                                   .used = {true, true, true, true, true, true, true},
+                                   .unused = {},
+                                   .incomplete = false,
+                                   .examined = 13,
+                                   .all = {}}));
+    out.push_back(verified("a mutator whose key has no definition under one choice", unmade(), {}, whole_budget,
+                           findings_once,
+                           Verdict{.findings = {{{mutator_without_definition, 0, {1}, none, {}}, {0}, {0}, 1}},
+                                   .reached = {true},
+                                   .used = {true, true},
+                                   .unused = {},
+                                   .incomplete = false,
+                                   .examined = 3,
+                                   .all = {}}));
+    out.push_back(verified("conflicts: one finding for every set of candidates, and bindings that are never selected",
+                           model("F1", "",
+                                 {def("1", "F1", "a1:a"), def("2", "F1", "a1:b"), def("3", "F1", "a2:c"),
+                                  def("4", "F1", "a2:d")}),
+                           {}, whole_budget, findings_once,
+                           Verdict{.findings = {{{conflict, 0, {0, 2}, none, {}}, {0, 0}, {0, 0}, 1},
+                                                {{conflict, 0, {0, 3}, none, {}}, {0, 1}, {0, 1}, 1},
+                                                {{conflict, 0, {1, 2}, none, {}}, {1, 0}, {1, 0}, 1},
+                                                {{conflict, 0, {1, 3}, none, {}}, {1, 1}, {1, 1}, 1}},
+                                   .reached = {true},
+                                   .used = {false, false, false, false},
+                                   .unused = {0, 1, 2, 3},
                                    .incomplete = false,
                                    .examined = 7,
                                    .all = {}}));
