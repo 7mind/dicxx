@@ -183,6 +183,9 @@ example_shop "repo:nope"                            # unknown choice "nope" of t
   injection.
 - **Errors as values.** `std::expected` throughout; an exception of a constructor becomes a
   provisioning error after everything made so far was destroyed.
+- **Roles and a launcher.** Several entrypoints of one application, tasks and services, chosen on
+  the command line (`shop -u repo:prod :migrate :api`), stopped by a signal, and checked for every
+  role under every activation, also by the compiler. A port of Gore's `roles` and `cli`.
 
 ## Using it
 
@@ -208,6 +211,7 @@ target_link_libraries(app PRIVATE dicxx::dicxx)
   verification proves, and how the agreement with distage and with Gore is checked.
 - [docs/architecture.md](docs/architecture.md): the phases, the headers, how a definition becomes a
   component.
+- [docs/roles.md](docs/roles.md): roles, the launcher, its command line and its check.
 - [docs/ownership.md](docs/ownership.md): what a parameter receives, what a provider may return,
   when a component is constructed and destroyed, and what the library does not guarantee.
 - [docs/reflection.md](docs/reflection.md): what is read from declarations, how a constructor is
@@ -220,6 +224,10 @@ target_link_libraries(app PRIVATE dicxx::dicxx)
   language proposals, and what the probes showed about the compiler.
 - [docs/implementation-report.md](docs/implementation-report.md): what is done, what is not, and
   what is known to be weak.
+- [benchmarks/README.md](benchmarks/README.md): what the library costs the compiler and the
+  running program, measured against hand-written wiring.
+- [tools/mutants/README.md](tools/mutants/README.md): a fixed list of deliberate defects, and
+  which of them the tests notice.
 
 ## Licence
 

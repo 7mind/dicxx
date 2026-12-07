@@ -248,10 +248,10 @@ belongs to its caller.
 
 ## Not ported
 
-From Gore: roles, the command-line parser and the launcher; `Annotated` values on bindings; the
-context of a provisioning call, cleanup timeouts and cancellation between steps. What a launcher
-needs from the core is there: an activation read from text (`parse_activation`), roots taken from
-the parameters of a function (`Injector::run`), and verification per set of roots.
+From Gore: `Annotated` values on bindings; the context of a provisioning call, cleanup timeouts
+and cancellation between steps. Roles, the command-line parser and the launcher are ported
+(`dicxx/roles/roles.hpp`, `dicxx/cli/cli.hpp`, [roles.md](roles.md)); without annotations on
+bindings a role is declared beside the module, not on a binding.
 
 Not written: execution specialised for a static plan. `plan_static` computes a plan inside the
 compiler, and at run time it is joined with the module and executed by the ordinary executor, with

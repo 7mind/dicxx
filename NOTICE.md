@@ -17,8 +17,12 @@ adapted from the two projects below, and their notices are kept here as their li
   `tests/solver/corpus/distage-1.2.25.txt.gz`, a copy of its recorded conformance corpus;
 - `tests/gore/` and `tools/record-gore/`: a recording of the answers of its solver, made with
   copies of the generators of its tests;
-- `examples/`: the quickstart and the shop are its examples, rewritten;
-- `docs/activation-semantics.md`: follows its document of that name.
+- `include/dicxx/cli/` and `include/dicxx/roles/`: ports of its packages `cli` and `roles` (the
+  command-line parser and its help text follow izumi's, as Gore's do);
+- `tests/cli/` and `tests/roles/`: ports of the tests of those packages, with a copy of its
+  recorded command-line corpus;
+- `examples/`: the quickstart and the shop, with the shop's launcher, are its examples, rewritten;
+- `docs/activation-semantics.md` and `docs/roles.md`: follow its documents.
 
 Gore is distributed under this licence:
 

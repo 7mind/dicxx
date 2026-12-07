@@ -20,7 +20,8 @@ data, so that one function builds a module for the compiler, which verifies ever
 | Verification, at run time and by the compiler | `verify.hpp` | a port of `verify_test.go`; 37 scenarios asserted inside the compiler and compared with the report at run time; compile-failure tests that show the report as the compiler prints it |
 | Plans made by the compiler | `static_plan.hpp` | the thawed plan against the plan of planning; a matrix of modules that differ in one thing, each refused |
 | Subcontexts, factories | `subcontext.hpp`, `factory.hpp` | a port of `subcontext_test.go`; tests of the life of a subcontext, also with threads; factory tests |
-| Examples | `examples/quickstart`, `examples/shop` | their recorded outputs; the shop's tests, ported from Gore; the shop assembled from its command line |
+| Command line and role launcher: several entrypoints of one application, tasks and services, `-u axis:choice`, bundled roles, stopping on signals, a check of every role under every activation, also in a `static_assert` | `include/dicxx/cli/`, `include/dicxx/roles/` | ports of all 48 tests of Gore's `cli`, `roles` and shop launcher; its recorded command-line corpus (34,425 lines, all agree); the help text byte for byte; the stopping tests under ThreadSanitizer |
+| Examples | `examples/quickstart`, `examples/shop` (also as a role application) | their recorded outputs; the shop's tests, ported from Gore; the shop assembled from its command line |
 
 `docs/architecture.md` has the map of tests in full. `docs/api.md` is a tour of the interface that
 is compiled and run as a test.
@@ -87,8 +88,13 @@ tests are in the history:
 - smaller ones: aliases that made a second object, factories that accepted `T&&`, names dropped
   by `constructor_with`, unused bindings listed in a report that proves nothing.
 
-Each reviewer then checked the corrections of the own findings. Deliberate defects are kept as a
-tool: `tools/mutants/` applies a fixed list of single changes and says which the tests notice.
+Each reviewer then checked the corrections of the own findings, and the second check found one
+more of the same kind (the printed name), which was corrected and checked a last time. Deliberate
+defects are kept as a tool: `tools/mutants/` applies a fixed list of single changes and says which
+the tests notice.
+
+The command line and the role launcher were written after the reviews and were read by nobody but
+their author; their tests are ports of Gore's.
 
 ## Known limits
 
@@ -117,6 +123,9 @@ tool: `tools/mutants/` applies a fixed list of single changes and says which the
   as a template argument the calls of the providers are direct instead of indirect; GCC did not
   inline them at `-O2` in that experiment. Nothing of it is in the library.
 - **Cancellation and asynchronous release.** There is no context; `close()` is synchronous.
+- **Of Gore's launcher**: a context passed to roles (a `std::stop_token` is a component instead),
+  one component under two role names (refused), local time in the log (UTC). `docs/roles.md`,
+  "Differences from Gore".
 - **What Gore does not port either**: weak sets, automatic sets, `Roots.Everything`, locator
   privacy, by-name parameters, configuration, plugins, the testkit.
 - **A fuzzing harness.** The random tests use generators with fixed seeds; no coverage-guided

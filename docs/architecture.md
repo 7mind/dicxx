@@ -77,6 +77,9 @@ include/dicxx/
   verify.hpp                Verification, verify(), Report, verify_static, StaticReport
   locator.hpp injector.hpp  the executor, Locator, Injector, the errors of provisioning
   solver/                   problem.hpp solve.hpp verify.hpp: the semantics on integers
+  cli/                      cli.hpp: the command line of a role application (not part of dicxx.hpp)
+  roles/                    roles.hpp: roles, the launcher, its check, roles::main (not part of
+                            dicxx.hpp; needs POSIX for signals)
   detail/                   reference counting, a hash table and text helpers that work during
                             constant evaluation; the reflection queries; what AddressSanitizer is told
 ```
@@ -243,4 +246,6 @@ The configuration `tsan` runs the suite under ThreadSanitizer.
 | Several translation units | one identity per type across the units of a program | `tests/core/tu/` |
 | The solver alone | compiled as C++23, without reflection | `tests/solver/standalone.cpp` |
 | Documents | the code that the documents show, compiled and run; the quickstart as quoted in the README | `tests/core/api_tour_test.cpp`, `tests/core/docs_examples_test.cpp`, `examples/CMakeLists.txt` |
+| Command line and roles | ports of Gore's `cli_test.go`, `roles_test.go` and `check_test.go`; the recorded command-line corpus (34,425 lines); the shop as a role application, also as a process that receives signals | `tests/cli/`, `tests/roles/` (its README says where every test of Gore went), `examples/shop/launcher_test.cpp`, `examples/shop/launcher_process_test.cpp` |
+| The compiler itself | what the library relies on and what it works around | `probes/` |
 | Examples | the quickstart and the shop under each of its assemblies, with their recorded output | `examples/` |

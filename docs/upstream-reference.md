@@ -97,3 +97,9 @@ during the work on this port.
 - With `-fsanitize=address`, a `std::source_location` inside an inline variable template does not
   link in two translation units: "defined in discarded section" (`probes/asan_source_location`
   shows it without the library, and that plain data links).
+- A `const` local variable of an aggregate type that holds a short `std::string` is refused
+  during constant evaluation: "modifying a const object". Without the `const`, or with the value
+  returned from a function, the same code is accepted (`probes/const_aggregate_string.cpp`).
+- At `-O3`, assigning one `std::move_only_function` to another draws `-Wmaybe-uninitialized` from
+  inside the standard library; constructing instead of assigning does not. The release
+  configuration and the nix build compile at `-O3` with warnings as errors.
