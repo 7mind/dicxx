@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <source_location>
 #include <stdexcept>
 #include <string>
@@ -620,6 +621,8 @@ struct Planned {
 // Everywhere is what planning under every permitted complete activation shows.
 struct Everywhere {
     std::vector<Planned> outcomes;
+    // a_plan is the first plan that was made, if any
+    std::optional<Plan> a_plan;
     // in_plans are the bindings of the plans, made are the keys of their steps
     std::vector<Binding> in_plans;
     std::vector<Key> made;
@@ -641,6 +644,7 @@ struct Tally {
     int modifications_without_binding = 0;
     int unused = 0;
     int unused_told_exactly = 0;
+    int produced = 0;
 };
 
 // compare_with_planning verifies random modules and compares each report with planning under
@@ -654,12 +658,15 @@ struct Tally {
 //   - no binding reported as unused is in any plan or named in a failure; when no plan fails, the
 //     unused bindings are exactly those that no plan uses, whose key some plan makes and whose
 //     tags some permitted activation satisfies;
-//   - neither verification nor planning runs a provider.
+//   - neither verification nor planning runs a provider, although the providers count their runs:
+//     producing a plan runs each of its providers once.
 Tally compare_with_planning(const generated::Shape& shape, std::uint64_t seed, int models) {
     // how often an axis takes part in an exclusion, and how many exclusions a verification has at
     // most
     constexpr double excluded_axis = 0.5;
     constexpr int most_exclusions = 2;
+    // one model in so many has a plan produced, as a control of the count of provider runs
+    constexpr int produced_every = 10;
 
     generated::Random random(seed);
     const Injector injector;
@@ -732,6 +739,9 @@ Tally compare_with_planning(const generated::Shape& shape, std::uint64_t seed, i
             ++tally.activations;
             const auto planned = injector.plan(built.module, Activation(activation), roots);
             if (planned.has_value()) {
+                if (!planning.a_plan.has_value()) {
+                    planning.a_plan = *planned;
+                }
                 planning.outcomes.push_back(Planned{activation, {}});
                 std::vector<Binding>& in_plans = planning.in_plans;
                 for (const Step& step : planned->steps()) {
@@ -850,6 +860,21 @@ Tally compare_with_planning(const generated::Shape& shape, std::uint64_t seed, i
             ++tally.unused_told_exactly;
         }
         require(runs == 0, "verification or planning ran " + std::to_string(runs) + " providers");
+
+        // The control: the count is not zero for want of counting. When a plan is produced, the
+        // provider of every binding of the plan runs once.
+        if (number % produced_every == 0 && planning.a_plan.has_value()) {
+            std::size_t providers = 0;
+            for (const Step& step : planning.a_plan->steps()) {
+                providers += (step.kind == StepKind::make ? 1 : 0) + step.modifications.size() + step.elements.size();
+            }
+            const auto produced = injector.produce(*planning.a_plan);
+            require(produced.has_value(), "the plan cannot be produced:\n" + planning.a_plan->to_string());
+            require(static_cast<std::size_t>(runs) == providers,
+                    std::to_string(runs) + " providers ran, the plan has " + std::to_string(providers) + ":\n" +
+                        planning.a_plan->to_string());
+            ++tally.produced;
+        }
     }
     return tally;
 }
@@ -858,10 +883,10 @@ void print(const char* name, const Tally& tally) {
     std::fprintf(stderr,
                  "    %s: %d modules, %d activations planned: %d fail somewhere, %d with exclusions,\n"
                  "    %d counterexamples replayed (%d cycles, %d conflicts, %d modifications without a binding),\n"
-                 "    %d unused bindings, %d modules with the unused bindings told exactly\n",
+                 "    %d unused bindings, %d modules with the unused bindings told exactly, %d plans produced\n",
                  name, tally.models, tally.activations, tally.failing, tally.with_exclusions, tally.counterexamples,
                  tally.cycles, tally.conflicts, tally.modifications_without_binding, tally.unused,
-                 tally.unused_told_exactly);
+                 tally.unused_told_exactly, tally.produced);
 }
 
 // The models of both runs have up to seven keys, sets and modifications, over up to three axes.
@@ -888,6 +913,7 @@ TEST(verify_against_planning) {
     CHECK(tally.unused >= models / 10);
     CHECK(tally.with_exclusions >= models / 5);
     CHECK(tally.unused_told_exactly >= models / 10);
+    CHECK(tally.produced >= models / 50);
 }
 
 // Beyond TestVerifyAgainstPlanning: the same comparison on models whose bindings can depend on each
