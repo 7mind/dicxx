@@ -1,0 +1,71 @@
+shop example
+
+General commandline format:
+
+  * shop [launcher options] [:role-name [role options] -- <role-args>]
+
+  Options:
+  
+    -ll {trace|debug|info|warn|error|critical}, --log-level-root={trace|debug|info|warn|error|critical}
+        root log level
+    
+    -lf {text|json}, --log-format={text|json}
+        log format
+    
+    -u <axis>:<choice>, --use=<axis>:<choice>
+        activate a choice on functionality axis
+    
+    -d <dir>, --data-dir=<dir>
+        the data directory, with -u scene:provided
+    
+    -p <url>, --payments-url=<url>
+        the payment service, with -u world:real
+
+Notes:
+
+  * Example:
+
+    shop :help :my-role -- my-role-arg :role2
+
+Available functionality choices:
+
+  - repo: prod, dummy
+  - scene: managed, provided
+  - world: real, mock
+
+:all-roles <args>
+
+  run all services of the application (but not the bundled ones), each with these arguments
+
+:all-tasks <args>
+
+  run all tasks of the application (but not the bundled ones), each with these arguments
+
+:api [options]
+
+  serve orders over HTTP until the application is stopped
+
+  Options:
+  
+    -l <host:port>, --listen=<host:port>
+        the address to listen on (127.0.0.1:8080 by default)
+
+  POST /orders with id, customer and amount places an order; GET /health reports the health checks
+
+:health
+
+  run the health checks of this assembly once and fail if one fails
+
+:help
+
+  show commandline help
+
+:seed [options] <args>
+
+  place the orders given as customer:amount
+
+  Options:
+  
+    -p <text>, --prefix=<text>
+        the prefix of the order identifiers ("seed" by default)
+

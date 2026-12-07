@@ -18,3 +18,18 @@ set_tests_properties(example.shop.unknown_choice PROPERTIES PASS_REGULAR_EXPRESS
 add_test(NAME example.shop.open_decision COMMAND example_shop "repo:prod")
 set_tests_properties(example.shop.open_decision PROPERTIES PASS_REGULAR_EXPRESSION
     "planning failed under the activation repo:prod.*conflicting bindings: shop::DataDir")
+
+# The shop as a role application: one program with several entrypoints, after launcher.go of Gore.
+# http.hpp is the HTTP that the role :api and the payment gateway of the real world speak.
+dicxx_add_example(shop_launcher launcher.cpp)
+
+# the launcher inside the process of a test, and its help text as recorded in launcher_help.txt
+dicxx_add_test(example_shop_launcher_test launcher_test.cpp)
+target_compile_definitions(example_shop_launcher_test PRIVATE
+    DICXX_SHOP_LAUNCHER_HELP="${CMAKE_CURRENT_SOURCE_DIR}/launcher_help.txt")
+
+# the program as a user runs it: its output, its exit status, and SIGINT and SIGTERM
+dicxx_add_test(example_shop_launcher_process_test launcher_process_test.cpp)
+add_dependencies(example_shop_launcher_process_test example_shop_launcher)
+target_compile_definitions(example_shop_launcher_process_test PRIVATE
+    DICXX_SHOP_LAUNCHER="$<TARGET_FILE:example_shop_launcher>")

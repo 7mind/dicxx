@@ -13,7 +13,7 @@ if(DICXX_TSAN)
 endif()
 
 # every area of the library has a directory of tests with a CMakeLists.txt of its own
-foreach(area solver gore functoid core)
+foreach(area solver gore functoid core cli roles)
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${area}/CMakeLists.txt)
         add_subdirectory(${area})
     endif()
