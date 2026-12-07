@@ -116,15 +116,14 @@ constexpr void describe(const Provider& provider, Shape& shape) {
 }
 
 // describe reads a binding: which definition it is among those of the module (one that two
-// modules contain is one definition, at two places), its kind, its key, the place of the
-// definition in its file, its condition, the number of its defects, the signature of its
-// provider, and for a subcontext its local keys and its result.
+// modules contain is one definition, at two places), its kind, its key, its condition, the number
+// of its defects, the signature of its provider, and for a subcontext its local keys and its
+// result. Where the definition stands in its file is not read: planning does not read it either,
+// so a module built by other source code of the same shape has the same plan.
 constexpr void describe(const Binding& binding, std::int32_t ordinal, Shape& shape) {
     shape.number(static_cast<std::uint64_t>(ordinal));
     shape.number(static_cast<std::uint64_t>(binding.kind()));
     shape.key(binding.key());
-    shape.number(binding.origin().line());
-    shape.number(binding.origin().column());
     shape.number(binding.tags().size());
     for (const Choice& tag : binding.tags()) {
         shape.type(tag.axis());

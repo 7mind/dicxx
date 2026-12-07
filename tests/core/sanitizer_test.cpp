@@ -95,6 +95,29 @@ TEST(a_live_component_is_not_marked_and_its_neighbourhood_is) {
     CHECK_EQ(marked(reinterpret_cast<const char*>(&config) - 1), sanitized);
 }
 
+// The sanitizer tracks memory in units of eight bytes, of which it can mark the end and not the
+// beginning. So a component of any size and alignment begins at such a unit: otherwise the bytes
+// before it could not stay marked, and a write that runs over the end of its neighbour into it
+// would go unnoticed.
+TEST(a_component_of_one_byte_is_separated_from_its_neighbours_too) {
+    const char* const names[] = {"first", "second", "third"};
+    Module flags;
+    std::vector<Key> wanted;
+    for (const char* name : names) {
+        flags = module(flags, make<Flag>().named(name).from_value(Flag{}));
+        wanted.push_back(key_of<Flag>(name));
+    }
+    auto locator = Injector().produce(plan(flags, Activation{}, wanted).value());
+    REQUIRE(locator.has_value());
+    for (const char* name : names) {
+        const Flag& flag = locator->get<Flag>(name);
+        CHECK(whole(flag));
+        CHECK(flag.on);
+        CHECK_EQ(marked(reinterpret_cast<const char*>(&flag) - 1), sanitized);
+        CHECK_EQ(marked(reinterpret_cast<const char*>(&flag) + sizeof(Flag)), sanitized);
+    }
+}
+
 TEST(a_destroyed_component_is_marked) {
     Journal destroyed;
     auto locator = Injector().produce(plan(app(), Activation{}, roots<Service, Flag>()).value());

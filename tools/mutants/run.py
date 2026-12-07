@@ -290,11 +290,13 @@ def static_assertion(output, tree):
 
     It returns (True, the first of them) or (False, the first error that is something else). An
     assertion of a test fails when the compiler says so at a place outside the library, or says
-    there that the condition is no constant. In the second case the errors that explain why (an
-    exception, a call that is not constexpr, an access out of range) are reported inside a constant
-    evaluation that a test started, and they are no reason to call the change invalid. An error in
-    the instantiation of a template and a static assertion of the library itself always are, and
-    so is a constant evaluation that fails where no static assertion of a test does.
+    there that the condition is no constant. In the second case the error that explains why (an
+    exception, a call that is not constexpr, a comparison that is no constant, an access out of
+    range) is the next one that the compiler reports: inside a constant evaluation that a test
+    started, or, when the condition itself calls the function in question, without a word about
+    where it came from. Such an error is no reason to call the change invalid. An error in the
+    instantiation of a template and a static assertion of the library itself always are, and so is
+    a constant evaluation that fails where no static assertion of a test does.
     """
     root = os.path.realpath(tree)
     library = os.path.join(root, LIBRARY)
@@ -312,6 +314,8 @@ def static_assertion(output, tree):
     first_other = None
     evaluation_of_a_test = False
     instantiation = False
+    # the error before this one was an assertion of a test whose condition is no constant
+    unevaluated = False
     for line in output.splitlines():
         expansion = EXPANSION.match(line)
         if expansion is not None:
@@ -328,13 +332,14 @@ def static_assertion(output, tree):
         file, kind, message = diagnostic.group('file', 'kind', 'message')
         if kind in ('error', 'fatal error'):
             asserted = message.startswith((FAILED_ASSERTION, UNEVALUATED_ASSERTION))
-            explains = evaluation_of_a_test and not instantiation and not asserted
+            explains = (evaluation_of_a_test or unevaluated) and not instantiation and not asserted
             if asserted and of_a_test(file):
                 first_assertion = first_assertion or shown(file, message)
             elif explains or (of_a_test(file) and message.startswith(UNCAUGHT)):
                 first_explanation = first_explanation or shown(file, message)
             else:
                 first_other = first_other or shown(file, message)
+            unevaluated = of_a_test(file) and message.startswith(UNEVALUATED_ASSERTION)
         # what precedes a diagnostic describes that diagnostic only
         evaluation_of_a_test = False
         instantiation = False
