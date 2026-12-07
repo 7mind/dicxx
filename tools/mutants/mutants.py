@@ -377,7 +377,7 @@ solver.equivalent('cycles: a finished walk is recorded after the budget is exhau
                         done[static_cast<std::size_t>(top.key)].push_back(std::move(top.cube));
                     }''', '''                    done[static_cast<std::size_t>(top.key)].push_back(std::move(top.cube));''',
                   'once the budget is exhausted no walk starts any more, so the keys that are then added to `done` '
-                  'are off the path, and entering one of them again ends at spend() whether or not `done` lists it.')
+                  'are off the path, and entering one of them again ends at `spend()` whether or not `done` lists it.')
 solver.noticed('budget: one pair more than the budget is examined', VERIFY, SOLVER,
                '''        if (v_.examined >= budget_) {''', '''        if (v_.examined > budget_) {''')
 solver.noticed('unused: bindings are listed although the verdict is incomplete', VERIFY, SOLVER,
@@ -584,8 +584,8 @@ planner.gap('sets: the step of a set carries its last declaration, not its first
             '''                if (!declarations_[static_cast<std::size_t>(k)].has_value()) {
                     declarations_[static_cast<std::size_t>(k)] = b;
                 }''', '''                declarations_[static_cast<std::size_t>(k)] = b;''',
-            'two declarations of one set in one module, many<P>() and many<P>().add<A>(): Step::binding of the step of '
-            'Set<P> is the first of them.')
+            'two declarations of one set in one module, `many<P>()` and `many<P>().add<A>()`: `Step::binding` of the '
+            'step of `Set<P>` is the first of them.')
 planner.noticed('sets: the step of a set does not carry its declaration', PLANNER, (PLANNER_TEST, PRODUCE_TEST),
                 '''                if (ki < declarations_.size()) {
                     step.binding = declarations_[ki];
@@ -634,15 +634,15 @@ planner.gap('order: a key takes the place of its first binding, not of the bindi
                     priority[ki] = position_[static_cast<std::size_t>(solution.def[ki])];
                 }
 ''', '',
-            'make<Late>().tagged(Mode::test), make<Early>(), make<Late>().tagged(Mode::prod), planned under Mode::prod '
-            'for both roots: the step of Early comes before the step of Late.')
+            '`make<Late>().tagged(Mode::test)`, `make<Early>()`, `make<Late>().tagged(Mode::prod)`, planned under '
+            '`Mode::prod` for both roots: the step of `Early` comes before the step of `Late`.')
 planner.gap('order: a key without a selected definition takes the place of its last binding', PLANNER,
             (PLANNER_TEST, PRODUCE_TEST),
             '''            if (first_[static_cast<std::size_t>(k)] == unbound_position) {
                 first_[static_cast<std::size_t>(k)] = static_cast<int>(position);
             }''', '''            first_[static_cast<std::size_t>(k)] = static_cast<int>(position);''',
-            'many<P>().add<A>(), make<Early>(), many<P>().add<B>(), planned for both roots: the step of Set<P> comes '
-            'before the step of Early.')
+            '`many<P>().add<A>()`, `make<Early>()`, `many<P>().add<B>()`, planned for both roots: the step of '
+            '`Set<P>` comes before the step of `Early`.')
 planner.noticed('order: of two keys from outside the one that the translation met last comes first', PLANNER,
                 (PLANNER_TEST, SUBCONTEXT_TEST),
                 '''            return pa != pb ? pa > pb : a > b;''', '''            return pa != pb ? pa > pb : a < b;''')
@@ -659,8 +659,8 @@ planner.gap('plan: a dependency that two bindings of a step need is listed twice
             (PLANNER_TEST, SUBCONTEXT_TEST),
             '''                if (keys_[d].scope == scope && std::ranges::find(out, d) == out.end()) {''',
             '''                if (keys_[d].scope == scope) {''',
-            'a component and a modification of it that both take Config: Step::dependencies of its step names Config '
-            'once.')
+            'a component and a modification of it that both take `Config`: `Step::dependencies` of its step names '
+            '`Config` once.')
 planner.noticed('subcontext: a local dependency is planned as an import', PLANNER, (SUBCONTEXT_TEST,),
                 '''            if (status == solver::Status::imported && this_scope.is_local(step.key)) {''',
                 '''            if (false && this_scope.is_local(step.key)) {''')
@@ -766,8 +766,8 @@ ownership.equivalent('close: a locator that is closed again goes through what it
             return errors;
         }
         closed_ = true;''', '''        closed_ = true;''',
-                     'the first close empties the list of what the locator owns before it returns, so a second '
-                     'pass over that list releases nothing and reports nothing.')
+                     'the first close empties the list of what the locator owns before it returns, so a second pass '
+                     'over that list releases nothing and reports nothing.')
 ownership.noticed('close: a closed locator does not count as closed', LOCATOR, (PRODUCE_TEST, SUBCONTEXT_TEST),
                   '''        closed_ = true;
 ''', '')
@@ -840,8 +840,8 @@ ownership.gap('failure: a provider that fails with an empty text has no descript
             failure.message = "the provider reported a failure without a description";
         }
 ''', '',
-              'a provider that returns std::unexpected(std::string()): the message of the cause of the ProvisioningError '
-              'is "the provider reported a failure without a description".')
+              'a provider that returns `std::unexpected(std::string())`: the message of the cause of the '
+              '`ProvisioningError` is "the provider reported a failure without a description".')
 ownership.noticed('failure: the error value of a std::expected result is not kept', PROVIDER,
                   (PRODUCE_TEST, OWNERSHIP_TEST),
                   '''    if constexpr (std::copy_constructible<E>) {
@@ -869,8 +869,8 @@ ownership.gap('modification: only its first parameter receives the component as 
               (PRODUCE_TEST,),
               '''            if (self != nullptr && params[i].key == binding.key()) {''',
               '''            if (self != nullptr && i == 0) {''',
-              'modify<Logger>().by([](Logger& log, const Logger& again) { log.prefix += again.prefix; }): the locator is '
-              'produced, and both parameters were the component as it is so far.')
+              '`modify<Logger>().by([](Logger& log, const Logger& again) { log.prefix += again.prefix; })`: the '
+              'locator is produced, and both parameters were the component as it is so far.')
 
 # ---- the address under which a component is handed out ----
 ownership.noticed('address: an object made in place is handed out under the key of a base without adjustment',
@@ -1050,7 +1050,7 @@ ownership.gap('run: the value of the function is not destroyed after it was move
         value.mark_constructed();
     }
 ''', '',
-              'Injector::run with a function that returns an object of a class that counts its constructions and '
+              '`Injector::run` with a function that returns an object of a class that counts its constructions and '
               'destructions: when the result of the run is gone, no object of the class is alive.')
 ownership.noticed('run: a function that returns a reference is not refused in the words of the library', INJECTOR,
                   ('run.misuse.control', 'run.misuse.returns_a_reference'),
@@ -1078,8 +1078,8 @@ ownership.gap('subcontext: what the release after a failed extractor throws is d
               (SUBCONTEXT_TEST,),
               '''                extracted.error().cleanup = produced->close();
 ''', '',
-              'a run whose extractor returns an error while the release function of a Resource of the run throws: the '
-              'ProvisioningError in the RunError lists the ReleaseError in `cleanup`.')
+              'a run whose extractor returns an error while the release function of a `Resource` of the run throws: '
+              'the `ProvisioningError` in the `RunError` lists the `ReleaseError` in `cleanup`.')
 ownership.gap('subcontext: what an extractor throws leaves the run as an exception', LOCATOR, (SUBCONTEXT_TEST,),
               '''        try {
             made = call(state, extractor, nullptr, failure);
@@ -1089,8 +1089,8 @@ ownership.gap('subcontext: what an extractor throws leaves the run as an excepti
         }
         if (made == nullptr) {''', '''        made = call(state, extractor, nullptr, failure);
         if (made == nullptr) {''',
-              'a run whose extractor throws: the run returns a RunError with a ProvisioningError whose message is what '
-              'was thrown, and nothing leaves the run as an exception.')
+              'a run whose extractor throws: the run returns a `RunError` with a `ProvisioningError` whose message is '
+              'what was thrown, and nothing leaves the run as an exception.')
 ownership.gap('subcontext: the exception of an extractor is not kept', LOCATOR, (SUBCONTEXT_TEST,),
               '''        } catch (...) {
             failure.exception = std::current_exception();
@@ -1100,8 +1100,8 @@ ownership.gap('subcontext: the exception of an extractor is not kept', LOCATOR, 
             failure.message = describe_exception(std::current_exception());
         }
         if (made == nullptr) {''',
-              'a run whose extractor throws: Failure::exception of the cause of the ProvisioningError holds what was '
-              'thrown.')
+              'a run whose extractor throws: `Failure::exception` of the cause of the `ProvisioningError` holds what '
+              'was thrown.')
 ownership.noticed('subcontext: a run produces the component of the key although an extractor is given', SUBCONTEXT,
                   (SUBCONTEXT_TEST,),
                   '''        if (definition.extract.has_value()) {
@@ -1117,14 +1117,14 @@ ownership.gap('subcontext: the function receives the component that a step made,
             instances_.push_back(component);
         }
         static_cast<void>(index);''',
-              'a subcontext of int whose module binds int to 1 and whose extractor returns that int plus 41: the function '
-              'of a run receives 42.')
+              'a subcontext of `int` whose module binds `int` to 1 and whose extractor returns that `int` plus 41: '
+              'the function of a run receives 42.')
 ownership.gap('subcontext: what the extractor acquires is released under the key of the last step', LOCATOR,
               (SUBCONTEXT_TEST,),
               '''        state.making(extractor.key());
 ''', '',
-              'an extractor that returns a Resource<Handle> whose release function throws: the ReleaseError of the run '
-              'names the key of Handle, not the key of the component that the run made last.')
+              'an extractor that returns a `Resource<Handle>` whose release function throws: the `ReleaseError` of '
+              'the run names the key of `Handle`, not the key of the component that the run made last.')
 
 # ---- what only the sanitizers see: built and run with the preset `sanitize` ----
 sanitized = Group('ownership', SANITIZE)
@@ -1145,8 +1145,8 @@ sanitized.gap('sanitizer: a component may start inside a unit of eight bytes', L
               (SANITIZER_TEST, OWNERSHIP_TEST),
               '''        alignment = std::max(alignment, sanitizer_alignment);
 ''', '',
-              'two components of one byte made one after the other, with the sanitizer: the byte before the second one is '
-              'marked (__asan_address_is_poisoned).')
+              'two components of one byte made one after the other, with the sanitizer: the byte before the second '
+              'one is marked (`__asan_address_is_poisoned`).')
 sanitized.noticed('kept: the set itself is not destroyed with the locator', BINDING,
                   (PRODUCE_TEST, OWNERSHIP_TEST),
                   '''    storage.own(set, [](void* object) { destroy(static_cast<Set<T>*>(object)); });
@@ -1198,8 +1198,8 @@ definitions.noticed('axis: a tab in a name is accepted', AXIS,
 definitions.gap('axis: a line break in a name is accepted', AXIS,
                 (MODULE_MISUSE_CONTROL, MODULE_TEST),
                 r'''c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';''', r'''c == '\t';''',
-                'an enumeration with [[=dicxx::named("a\\nb")]] as an axis does not compile, and the compiler prints the '
-                'words of the library, as it does for a space and for a tab.')
+                'an enumeration with `[[=dicxx::named("a\\nb")]]` as an axis does not compile, and the compiler prints '
+                'the words of the library, as it does for a space and for a tab.')
 definitions.noticed('axis: the names of the choices may contain what separates', AXIS,
                     (MODULE_MISUSE_CONTROL, 'core.module.misuse.choice_name_with_a_comma'),
                     '''    return plain(descriptor.name) && std::ranges::all_of(descriptor.choices, plain);''',
@@ -1432,13 +1432,13 @@ static_plan.noticed('thaw: a plan that could not be made is joined with a module
 static_plan.gap('shape: the order of the bindings is not part of it', STATIC_PLAN, STATIC,
                 '''        hash = mix_shape(hash, shape_of(bindings[static_cast<std::int32_t>(i)]));''',
                 '''        hash += shape_of(bindings[static_cast<std::int32_t>(i)]);''',
-                'a plan made from module(config, logger) is not thawed with module(logger, config), built from the same two '
-                'definitions.')
+                'a plan made from `module(config, logger)` is not thawed with `module(logger, config)`, built from '
+                'the same two definitions.')
 static_plan.gap('shape: the key of a binding is not part of it', BINDING, STATIC,
                 '''        std::uint64_t hash = key().hash();
         hash = (hash ^ origin().line()) * mix;''', '''        std::uint64_t hash = origin().line() * mix;''',
-                'a plan made from the instance for Base of a function template with make<K>().from<Impl>() is not thawed '
-                'with the module of its instance for another base of Impl.')
+                'a plan made from the instance for `Base` of a function template with `make<K>().from<Impl>()` is not '
+                'thawed with the module of its instance for another base of `Impl`.')
 static_plan.gap('shape: the conditions of the bindings are not part of it', STATIC_PLAN, STATIC,
                 '''    hash = mix_shape(hash, binding.tags().size());
     for (const Choice& tag : binding.tags()) {
@@ -1446,13 +1446,13 @@ static_plan.gap('shape: the conditions of the bindings are not part of it', STAT
         hash = mix_shape(hash, static_cast<std::uint64_t>(tag.index()));
     }
 ''', '',
-                'a plan made from a function template with make<Config>().tagged(Tag) for Mode::test is not thawed with the '
-                'module of its instance for a choice of another axis.')
+                'a plan made from a function template with `make<Config>().tagged(Tag)` for `Mode::test` is not '
+                'thawed with the module of its instance for a choice of another axis.')
 static_plan.gap('shape: which choice of an axis a condition names is not part of it', STATIC_PLAN, STATIC,
                 '''        hash = mix_shape(hash, static_cast<std::uint64_t>(tag.index()));
 ''', '',
-                'a plan made from a function template with make<Config>().tagged(Tag) for Mode::test is not thawed with the '
-                'module of its instance for Mode::prod.')
+                'a plan made from a function template with `make<Config>().tagged(Tag)` for `Mode::test` is not '
+                'thawed with the module of its instance for `Mode::prod`.')
 static_plan.noticed('shape: the signature of a provider is not part of it', STATIC_PLAN, STATIC,
                     '''    if (binding.has_provider()) {
         hash = shape_of(binding.provider(), hash);
@@ -1463,34 +1463,35 @@ static_plan.gap('shape: which components a provider takes is not part of it, onl
         hash = mix_shape(hash, p.key.hash());
     }
 ''', '',
-                'a plan made from a function template with make<Logger>().from(closure) for a closure that takes const '
-                'Left& is not thawed with the module of its instance for a closure that takes const Right&.')
+                'a plan made from a function template with `make<Logger>().from(closure)` for a closure that takes '
+                '`const Left&` is not thawed with the module of its instance for a closure that takes `const Right&`.')
 static_plan.gap('shape: the type that a provider produces is not part of it', STATIC_PLAN, STATIC,
                 '''    hash = mix_shape(hash, provider.result().hash());
 ''', '',
-                'a plan made from a function template with make<Logger>().from(closure) for a closure that returns Logger '
-                'is not thawed with the module of its instance for a closure that returns a class derived from Logger.')
+                'a plan made from a function template with `make<Logger>().from(closure)` for a closure that returns '
+                '`Logger` is not thawed with the module of its instance for a closure that returns a class derived '
+                'from `Logger`.')
 static_plan.gap('shape: that a binding has defects is not part of it', STATIC_PLAN, STATIC,
                 '''    hash = mix_shape(hash, binding.defects().size());
 ''', '',
-                'a plan made during constant evaluation from a function with make<Logger>().from(pointer to a function) is '
-                'not thawed with the module that the function builds from a null pointer, whose binding has the defect "the '
-                'function is null" only at run time.')
+                'a plan made during constant evaluation from a function with `make<Logger>().from(pointer)`, for a '
+                'pointer to a function, is not thawed with the module that the function builds from a null pointer, '
+                'whose binding has the defect "the function is null" only at run time.')
 static_plan.gap('shape: the local dependencies of a subcontext are not part of it', STATIC_PLAN, STATIC,
                 '''        hash = mix_shape(hash, sub->locals.size());
         for (const Key& local : sub->locals) {
             hash = mix_shape(hash, local.hash());
         }
 ''', '',
-                'a plan made from make_subcontext<Handler>(m).local<Request>() is not thawed with the module in which the '
-                'same subcontext declares no local dependency.')
+                'a plan made from `make_subcontext<Handler>(m).local<Request>()` is not thawed with the module in '
+                'which the same subcontext declares no local dependency.')
 static_plan.gap('shape: the extractor of a subcontext is not part of it', STATIC_PLAN, STATIC,
                 '''        if (sub->extract.has_value()) {
             hash = shape_of(sub->extract->provider(), hash);
         }
 ''', '',
-                'a plan made from make_subcontext<int>(m) is not thawed with the module in which the same subcontext has an '
-                'extractor.')
+                'a plan made from `make_subcontext<int>(m)` is not thawed with the module in which the same '
+                'subcontext has an extractor.')
 static_plan.noticed('shape: the bindings of the module of a subcontext are not part of it', STATIC_PLAN,
                     STATIC + (SUBCONTEXT_TEST,),
                     '''        if (const SubcontextData* sub = subcontext_of(b); sub != nullptr) {
