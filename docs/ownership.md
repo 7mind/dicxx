@@ -62,8 +62,11 @@ std::cout)` makes the stream a component that the locator does not own and does 
   A component may use its dependencies in its destructor.
 - **When.** When `Locator::close()` is called, or when the `Locator` is destroyed; whichever comes
   first. `close()` returns what destructors and release functions threw, one `ReleaseError` per
-  failure, and every one of them runs whatever the others throw. The destructor of the locator
-  closes too and drops what is thrown. Closing twice does nothing.
+  failure, and every one of them runs whatever the others throw. That holds for a component that
+  is kept as a value and for one kept through a `std::unique_ptr`; a `std::shared_ptr` ends its
+  pointee in a destructor that must not throw, so a pointee that throws there ends the program,
+  as the standard library says. The destructor of the locator closes too and drops what is
+  thrown. Closing twice does nothing.
 - **Failure halfway.** When a provider throws, returns an error or returns a null pointer,
   `produce` destroys what was constructed so far, in reverse order, and returns the error. Nothing
   is left behind (`tests/core/produce_test.cpp` makes every provider call of a plan fail in turn).
@@ -77,16 +80,24 @@ std::cout)` makes the stream a component that the locator does not own and does 
   invalidated.
 - **Resources.** `from_resource(acquire, release)` is for a value whose release is not its
   destructor: a handle of a C library, a registration elsewhere. The release function runs when
-  the locator closes, at the value's place in the reverse order. A class that releases in its own
-  destructor needs none of this.
+  the locator closes, at the value's place in the reverse order. Every locator keeps a copy of
+  the function; if that copy cannot be made, what was just acquired is released at once and
+  provisioning fails. A class that releases in its own destructor needs none of this.
+- **Another key for the same component.** `aliased<A>()` and `use<Other>()` never make an object:
+  the component of one key is handed out under another, as the same object, and the address is
+  adjusted to the base class. A type that is merely constructible from the component is refused
+  at compile time, because that would be a second object.
 
 ### After close
 
 A closed locator answers `find` with a null pointer and `get` with a `LookupError`. A reference to
 a component that was taken before the close is dangling afterwards, as a reference to any
-destroyed object is. Under AddressSanitizer the library marks the bytes of a destroyed component,
-so that such a use is reported although the memory still belongs to the locator
-(`tests/core/fail/use_after_close.cpp`).
+destroyed object is. Under AddressSanitizer the library marks the bytes of every component when
+its turn comes, whether it has a destructor or not, so that such a use is reported although the
+memory still belongs to the locator (`tests/core/fail/use_after_close.cpp`,
+`tests/core/sanitizer_test.cpp`). The one exception is the `Subcontext` handle, which stays
+readable until the locator is destroyed, so that a run through a handle that was kept can be
+refused.
 
 ### Moving a locator
 
@@ -102,9 +113,22 @@ nothing, and closing it does nothing.
 - **A subcontext.** A `Subcontext<T>` is a component of the application's locator. Each `run`
   constructs the components of the subcontext's own module in a locator of its own, calls the
   function with them, and destroys them before `run` returns. What the subcontext's module does
-  not bind is borrowed from the application's locator. A run after the application's locator was
-  closed is refused with an error; it does not touch destroyed components
-  (`tests/core/subcontext_test.cpp`).
+  not bind is borrowed from the application's locator: it is looked up once, when the subcontext
+  is made, and the plan orders it before the subcontext.
+
+  A subcontext may be run from the moment it exists to the moment its life ends, in its turn
+  among the components of its locator. So a component that depends on it may run it in its
+  constructor, on a thread that it starts there (while the rest of the application is still
+  being produced), and in its destructor. After that a run is refused with an error and touches
+  no destroyed component (`tests/core/subcontext_lifetime_test.cpp`,
+  `tests/core/subcontext_test.cpp`).
+
+  What `extract_with` makes is for the function of the run. The components of the run keep what
+  they have under the key of `T`, and so does a subcontext inside this one.
+
+  A key that is declared `local` and that the module of the subcontext also binds under the
+  current activation is made by the binding; what the caller gives for it is not used. This is
+  the rule for every key that the surroundings can supply, and Gore's.
 - **A run.** `Injector::run(module, activation, function)` and `Subcontext::run` destroy the
   components when the function returns, also when it throws. The function may return nothing or a
   value that can be moved; a reference is refused at compile time, because what it refers to would
@@ -113,7 +137,8 @@ nothing, and closing it does nothing.
 - **A factory.** `factory<Letter(std::string)>(...)` is a `std::function` that is itself a
   component. It borrows the dependencies it was made with, so it must not be called after its
   locator was closed, and a copy of it must not outlive the locator. What a factory returns
-  belongs to its caller.
+  belongs to its caller. The parameters of the constructor that are components follow the table
+  at the top (a `T&&` is refused); what the caller supplies may have any type.
 
 ## Threads
 
@@ -123,11 +148,17 @@ nothing, and closing it does nothing.
 - `produce` is sequential: one thread constructs the components of one locator, in plan order.
 - A locator does not change after `produce` returned it. Its components may be looked up from
   several threads at once; what the components themselves tolerate is the application's matter.
-- A `Subcontext` may be run from several threads at once; every run has its own components.
-- `close()` must not run concurrently with anything else on the same locator.
+- A `Subcontext` may be run from several threads at once; every run has its own components. A
+  run reads nothing of the application's locator that `produce` still writes, so runs on other
+  threads may begin before `produce` has returned.
+- `close()` must not run concurrently with anything else on the same locator: an application
+  stops the threads that run its subcontexts before it closes, or lets the component that owns
+  such a thread join it in its destructor.
 
 `tests/core/produce_test.cpp` and `tests/core/subcontext_test.cpp` have tests with sixteen
-threads; the `tsan` configuration runs the whole suite under ThreadSanitizer.
+threads, and `tests/core/subcontext_lifetime_test.cpp` has servers that handle requests on their
+own threads while the application is being produced; the `tsan` configuration runs the whole
+suite under ThreadSanitizer.
 
 ## What the library does not guarantee
 
@@ -139,6 +170,10 @@ threads; the `tsan` configuration runs the whole suite under ThreadSanitizer.
 - A component bound as `std::shared_ptr<T>` can outlive the locator, by design of that type. If
   the `T` holds references to other components, they dangle then. The library does not introduce
   shared ownership anywhere by itself.
-- Exceptions that escape a destructor during `close()` are collected; exceptions that escape a
-  destructor during stack unwinding terminate the program, as always in C++.
+- Exceptions that escape a destructor during `close()` are collected, except for a component kept
+  through a `std::shared_ptr`; exceptions that escape a destructor during stack unwinding
+  terminate the program, as always in C++.
+- A pointer to a function that is null is found when the program runs, as a defect of the
+  definition: during constant evaluation the compiler does not let the library compare such a
+  pointer, so `verify_static` cannot see it.
 - The memory of a locator is returned when the locator is destroyed, not when it is closed.

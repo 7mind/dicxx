@@ -303,11 +303,21 @@ namespace detail {
 // SubcontextCore is a subcontext of one locator: what a Subcontext<T> component refers to. It owns
 // nothing, so that it can be read as long as the locator exists, also after the locator was closed:
 // the key and the plan are those of the step in the plan that the locator keeps.
+//
+// What the plan of the subcontext imports is looked up once, when the subcontext is made: the plan
+// orders every import before it. A run then reads nothing of the locator around it that is still
+// being written, so a component may start runs on another thread from the moment it exists,
+// while the rest of the application is still being produced.
 struct SubcontextCore {
     const SubcontextData* definition;
     const Key* key;
     const Plan* plan;
     const LocatorState* parent;
+    // the components of the import steps of the plan, in the order of the steps
+    void* const* imports;
+    // alive is true from the construction of the subcontext to the moment its life ends, in its
+    // turn among the components of its locator: later than everything that depends on it.
+    bool alive;
 };
 
 // Executor runs the steps of a plan into a new locator.
@@ -318,11 +328,14 @@ struct Executor {
         void* component;
     };
 
+    // closed_parent is the error of everything that would need a locator that has ended.
+    static ProvisioningError closed_parent() {
+        return ProvisioningError{Key(), std::nullopt, Failure{"the parent locator is closed", {}, {}}, {}};
+    }
+
+    // execute makes a locator from a plan. The caller has checked that the parent can be used.
     static std::expected<Locator, ProvisioningError> execute(const Plan& plan, const LocatorState* parent,
                                                               const std::vector<Preset>& presets) {
-        if (parent != nullptr && parent->closed()) {
-            return std::unexpected(ProvisioningError{Key(), std::nullopt, Failure{"the parent locator is closed", {}, {}}, {}});
-        }
         auto state = std::make_unique<LocatorState>(parent, plan);
         for (const Preset& preset : presets) {
             state->put(preset.key, preset.component);
@@ -404,8 +417,16 @@ struct Executor {
                 // a subcontext of this locator: its runs are children of it; the step is one of
                 // state.plan()
                 auto* core = ::new (state.allocate(sizeof(SubcontextCore), alignof(SubcontextCore)))
-                    SubcontextCore{sub, &step.key, &*step.subplan, &state};
+                    SubcontextCore{sub, &step.key, &*step.subplan, &state, nullptr, true};
+                // its life ends in its turn: after what depends on it, before what it imports
+                state.own(core, [](void* ended) { static_cast<SubcontextCore*>(ended)->alive = false; });
                 component = sub->create(state, core);
+                // the subcontext is available inside its own module: it may import itself
+                void** imports = nullptr;
+                if (!capture_imports(state, *step.subplan, step.key, component, imports, failure)) {
+                    return false;
+                }
+                core->imports = imports;
             } else {
                 component = call(state, binding, nullptr, failure);
             }
@@ -425,6 +446,35 @@ struct Executor {
         }
         }
         state.made(step.key);
+        return true;
+    }
+
+    // capture_imports looks up what the plan of a subcontext imports, once, into an array that
+    // lives as long as the locator.
+    static bool capture_imports(LocatorState& state, const Plan& subplan, const Key& self_key, void* self, void**& imports,
+                                Failure& failure) {
+        std::size_t count = 0;
+        for (const Step& step : subplan.steps()) {
+            count += step.kind == StepKind::import ? 1 : 0;
+        }
+        if (count == 0) {
+            return true;
+        }
+        imports = static_cast<void**>(state.allocate(count * sizeof(void*), alignof(void*)));
+        std::size_t at = 0;
+        for (const Step& step : subplan.steps()) {
+            if (step.kind != StepKind::import) {
+                continue;
+            }
+            void* component = step.key == self_key ? self : state.find(step.key);
+            if (component == nullptr) {
+                // the plan orders what a subcontext imports before the subcontext: a defect of the library
+                failure.message = "internal error: no component of " + step.key.to_string() + " for the subcontext";
+                return false;
+            }
+            ::new (static_cast<void*>(imports + at)) void*(component);
+            ++at;
+        }
         return true;
     }
 

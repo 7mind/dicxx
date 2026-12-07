@@ -74,13 +74,17 @@ inline std::optional<RunError> faulty_function(const Provider& function, std::st
 
 // call_with_components calls a functoid with the components of a locator, ends the locator, and
 // returns the value of the functoid.
+//
+// `given`, when there is one, is a component for the function alone: the function receives it
+// under its key, and the locator keeps what it has under that key.
 template <class X>
-typename RunResult<X>::type call_with_components(const Functoid<X>& function, Locator locator, const LocatorState& state) {
+typename RunResult<X>::type call_with_components(const Functoid<X>& function, Locator locator, const LocatorState& state,
+                                                 const Executor::Preset* given = nullptr) {
     const std::vector<Param>& params = function.provider().params();
     std::vector<void*> arguments;
     arguments.reserve(params.size());
     for (const Param& p : params) {
-        arguments.push_back(state.find(p.key));
+        arguments.push_back(given != nullptr && p.key == given->key ? given->component : state.find(p.key));
     }
     Failure failure;
     Temporary<X> value;
@@ -133,6 +137,9 @@ class Injector {
     // reverse order of construction, and returns the error. The keys the plan imports must be in
     // the parent locator of the injector.
     std::expected<Locator, ProvisioningError> produce(const Plan& plan) const {
+        if (parent_ != nullptr && parent_->closed()) {
+            return std::unexpected(detail::Executor::closed_parent());
+        }
         return detail::Executor::execute(plan, parent_, {});
     }
 

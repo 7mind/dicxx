@@ -229,6 +229,9 @@ struct ChoiceAccess {
 
 namespace detail {
 
+// empty_activation_text is what an activation without a choice prints as, and reads back from.
+inline constexpr std::string_view empty_activation_text = "(empty)";
+
 // describe_choices renders a conjunction of choices as "axis:choice, axis:choice", sorted.
 constexpr std::string describe_choices(const std::vector<Choice>& choices) {
     std::vector<std::string> parts;
@@ -346,7 +349,9 @@ class Activation {
     constexpr const std::vector<Choice>& choices() const noexcept { return choices_; }
 
     // to_string renders the activation as "axis:choice, axis:choice", or "(empty)".
-    constexpr std::string to_string() const { return choices_.empty() ? std::string("(empty)") : detail::describe_choices(choices_); }
+    constexpr std::string to_string() const {
+        return choices_.empty() ? detail::text(detail::empty_activation_text) : detail::describe_choices(choices_);
+    }
 
     constexpr bool operator==(const Activation&) const = default;
 
@@ -358,20 +363,45 @@ namespace detail {
 
 // AxisReader reads the choices of one axis by name, without knowing its enumeration.
 struct AxisReader {
+    TypeId type;
     std::string_view name;
     std::span<const char* const> choices;
     std::optional<Choice> (*parse)(std::string_view choice_name);
 };
 
 template <axis E> constexpr AxisReader reader_of() {
-    return AxisReader{Axis<E>().name(), Axis<E>().choice_names(),
+    return AxisReader{type_id<E>(), Axis<E>().name(), Axis<E>().choice_names(),
                       [](std::string_view choice_name) { return Axis<E>().parse(choice_name); }};
+}
+
+// trimmed removes the blanks and commas around a text: what separates the items of an activation.
+constexpr std::string_view trimmed(std::string_view input) {
+    while (!input.empty() && separates(input.front()) && input.front() != ':') {
+        input.remove_prefix(1);
+    }
+    while (!input.empty() && separates(input.back()) && input.back() != ':') {
+        input.remove_suffix(1);
+    }
+    return input;
 }
 
 constexpr std::string quoted(std::string_view word) { return "\"" + text(word) + "\""; }
 
 // read_activation reads "axis:choice, axis:choice" over the given axes.
 constexpr std::expected<Activation, std::string> read_activation(std::string_view input, const std::vector<AxisReader>& axes) {
+    // two axes of one name could not be told apart in the text
+    for (std::size_t i = 0; i < axes.size(); ++i) {
+        for (std::size_t j = i + 1; j < axes.size(); ++j) {
+            if (axes[i].name == axes[j].name && axes[i].type != axes[j].type) {
+                return std::unexpected("the axis name " + quoted(axes[i].name) + " is used by two enumerations: " +
+                                       text(axes[i].type.name()) + " and " + text(axes[j].type.name()));
+            }
+        }
+    }
+    // what the empty activation prints as
+    if (trimmed(input) == empty_activation_text) {
+        return Activation();
+    }
     std::vector<Choice> choices;
     std::size_t at = 0;
     while (at < input.size()) {

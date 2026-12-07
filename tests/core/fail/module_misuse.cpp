@@ -50,6 +50,34 @@ const Module m = module(make<Repository>().from_resource(&open, &close_logger));
 #elif defined(MISUSE_ALIAS_OF_ANOTHER_TYPE)
 // TestAliases, "alias of another type"
 const Module m = module(make<PgRepo>().from<&open>().aliased<Logger>());
+#elif defined(MISUSE_ALIAS_THAT_WOULD_BE_A_COPY)
+// Found by review: a type that is merely constructible from the component is no other name for it
+struct Port {
+    int value = 8080;
+};
+struct PortText {
+    PortText(const Port& port) : text(std::to_string(port.value)) {}
+    std::string text;
+};
+const Module m = module(make<Port>().from_value(Port{}).aliased<PortText>());
+#elif defined(MISUSE_USE_THAT_WOULD_BE_A_COPY)
+struct Port {
+    int value = 8080;
+};
+struct PortText {
+    PortText(const Port& port) : text(std::to_string(port.value)) {}
+    std::string text;
+};
+const Module m = module(make<Port>().from_value(Port{}), make<PortText>().use<Port>());
+#elif defined(MISUSE_ELEMENT_USE_THAT_WOULD_BE_A_COPY)
+struct Port {
+    int value = 8080;
+};
+struct PortText {
+    PortText(const Port& port) : text(std::to_string(port.value)) {}
+    std::string text;
+};
+const Module m = module(make<Port>().from_value(Port{}), many<PortText>().use<Port>());
 #elif defined(MISUSE_ELEMENT_OF_ANOTHER_TYPE)
 // TestSets, "element of another type"
 const Module m = module(many<Plugin>().add<&new_service>());

@@ -29,6 +29,13 @@ dicxx_core_module_misuse(RELEASE_OF_ANOTHER_TYPE
     "dicxx: from_resource takes a function that returns a value and a function that releases it, callable with a reference to that value")
 dicxx_core_module_misuse(ALIAS_OF_ANOTHER_TYPE
     "dicxx: a provider that produces fixtures::PgRepo& cannot make the component fixtures::Logger")
+# another key for a component means the same object: what would be a copy is refused
+dicxx_core_module_misuse(ALIAS_THAT_WOULD_BE_A_COPY
+    "dicxx: aliased<misuse::PortText>() gives the same component another key: misuse::PortText must be misuse::Port or a base class of it")
+dicxx_core_module_misuse(USE_THAT_WOULD_BE_A_COPY
+    "dicxx: use<misuse::Port>() makes the component of that key the misuse::PortText: misuse::Port must be misuse::PortText or a class derived from it")
+dicxx_core_module_misuse(ELEMENT_USE_THAT_WOULD_BE_A_COPY
+    "dicxx: use<misuse::Port>() makes the component of that key the misuse::PortText: misuse::Port must be misuse::PortText or a class derived from it")
 dicxx_core_module_misuse(ELEMENT_OF_ANOTHER_TYPE
     "dicxx: a provider that produces fixtures::Service cannot make the component fixtures::Plugin")
 dicxx_core_module_misuse(ELEMENT_REFERENCE_OF_ANOTHER_TYPE

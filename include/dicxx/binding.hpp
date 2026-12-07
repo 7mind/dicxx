@@ -89,6 +89,22 @@ template <class T> void destroy(T* object) {
     std::destroy_at(object);
 }
 
+// A std::unique_ptr ends its pointee in a destructor that must not throw. The pointee is ended
+// here instead, so that what its destructor throws is reported like that of any other component
+// and does not end the program. (A std::shared_ptr offers no way to do the same.)
+template <class U, class D> void destroy(std::unique_ptr<U, D>* handle) {
+    struct End {
+        std::unique_ptr<U, D>* handle;
+        ~End() {
+            std::destroy_at(handle);
+            mark_unusable(handle, sizeof(std::unique_ptr<U, D>));
+        }
+    } end{handle};
+    if (auto pointee = handle->release()) {
+        handle->get_deleter()(pointee);
+    }
+}
+
 template <class T> void* create_set(Storage& storage) {
     Set<T>* set = ::new (storage.allocate(sizeof(Set<T>), alignof(Set<T>))) Set<T>();
     storage.own(set, [](void* object) { destroy(static_cast<Set<T>*>(object)); });
@@ -179,6 +195,10 @@ template <class K, class X> consteval std::string_view not_bindable() {
 template <class T> void keep(Storage& storage, T* object) {
     if constexpr (!std::is_trivially_destructible_v<T>) {
         storage.own(object, [](void* kept) { destroy(static_cast<T*>(kept)); });
+    } else if constexpr (sanitizer_gap != 0) {
+        // Nothing is run for it. Under AddressSanitizer its life ends in its turn all the same:
+        // its bytes are marked, so that a read after the locator was closed is reported.
+        storage.own(object, [](void* kept) { mark_unusable(kept, sizeof(T)); });
     }
 }
 

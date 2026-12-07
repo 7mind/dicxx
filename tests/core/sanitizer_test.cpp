@@ -109,9 +109,20 @@ TEST(a_destroyed_component_is_marked) {
     // both are gone now, and the sanitizer knows
     CHECK_EQ(marked(service), sanitized);
     CHECK_EQ(marked(config), sanitized);
-    // what has no destructor stays readable as long as the locator exists
-    CHECK(!marked(flag));
-    CHECK(flag->on);
+    // A component without a destructor is gone as well. Found by review: its bytes were left
+    // readable, so a read after close went unnoticed.
+    CHECK_EQ(marked(flag), sanitized);
+}
+
+TEST(the_handle_of_a_subcontext_stays_readable_after_close) {
+    const Module with_subcontext = module(make_subcontext<Flag>(module(make<Flag>().from_value(Flag{}))));
+    auto locator = Injector().produce(plan(with_subcontext, Activation{}, roots<Subcontext<Flag>>()).value());
+    REQUIRE(locator.has_value());
+    Subcontext<Flag>& flags = locator->get<Subcontext<Flag>>();
+    CHECK(locator->close().empty());
+    // a run through a handle that was kept is refused, which takes reading the handle
+    CHECK(!marked(&flags));
+    CHECK(!flags.run([](Flag&) {}).has_value());
 }
 
 TEST(a_failed_provisioning_destroys_in_reverse_order) {

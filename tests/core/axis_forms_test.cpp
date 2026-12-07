@@ -115,3 +115,27 @@ TEST(what_cannot_be_read_is_said_with_what_could_be) {
     CHECK_EQ(error_of("repo:prod:x"), "\"repo:prod:x\" is not of the form axis:choice");
     CHECK_EQ(error_of("repo:prod repo:fake"), "two choices of the axis \"repo\": \"prod\" and \"fake\"");
 }
+
+namespace one {
+enum class Mode { test, prod };
+}
+namespace two {
+enum class Mode { slow, fast };
+}
+
+// Found by review: the empty activation prints as "(empty)", which was not read back; and of two
+// axes with one name only the first was ever read, without a word.
+TEST(what_is_printed_is_read_back_and_two_axes_of_one_name_are_refused) {
+    CHECK_EQ(Activation().to_string(), "(empty)");
+    using Both = std::expected<Activation, std::string>;
+    const Both empty = parse_activation<Repo, Mode>(Activation().to_string());
+    REQUIRE(empty.has_value());
+    CHECK(*empty == Activation());
+    // the word stands for nothing only when it stands alone
+    const Both mixed = parse_activation<Repo, Mode>("(empty) repo:prod");
+    CHECK(!mixed.has_value());
+
+    const Both clash = parse_activation<one::Mode, two::Mode>("Mode:prod");
+    REQUIRE(!clash.has_value());
+    CHECK_EQ(clash.error(), "the axis name \"Mode\" is used by two enumerations: one::Mode and two::Mode");
+}

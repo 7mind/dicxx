@@ -172,8 +172,10 @@ An enumerator converts to its choice, so that `tagged(Repo::prod)` reads as it s
 both are the same choice. Not every enumerator has to be a choice: `[[=dicxx::no_choice]]` keeps a
 counter or a sentinel out of the axis, and out of what is verified. A value that is no enumerator,
 and an enumerator that is no choice, are definition errors where they are used. Two enumerators
-with one value make the enumeration unusable as an axis (a compile error): an alias would be a
-second name for a choice, and what is printed and read by name would be ambiguous.
+with one value that are both choices make the enumeration unusable as an axis (a compile error):
+what is printed and read by name would be ambiguous. An alias is written by keeping its name out:
+`last [[=dicxx::no_choice]] = high` is the value of the choice `high` under another identifier,
+and using it means `high`, because a choice is a value of the enumeration.
 
 `parse_activation<Repo, World>(text)` reads `"repo:prod, world:mock"`, the form in which
 activations are printed: the activation of a program comes from its command line or its

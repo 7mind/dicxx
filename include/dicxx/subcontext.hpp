@@ -44,6 +44,11 @@ template <component_type T> LocalValue local(std::string_view name, T& object) {
 // The module of a subcontext is planned and verified together with the module around it, under
 // the same activation. A Subcontext may be run from several threads at once; every run has
 // components of its own.
+//
+// It may be run from the moment it exists to the moment its life ends, in its turn among the
+// components of its locator: by a component that depends on it in its constructor, on a thread
+// that this component started, also while the rest of the application is still being produced,
+// and in the destructor of that component. After that a run is refused.
 template <component_type T> class Subcontext {
   public:
     explicit Subcontext(const detail::SubcontextCore* core) noexcept : core_(core) {}
@@ -95,6 +100,19 @@ template <component_type T> class Subcontext {
                 return Result(std::unexpected(refused("the local dependency " + step.key.to_string() + " is not given")));
             }
         }
+        // The subcontext has ended when its turn came among the components of its locator: what
+        // it imports may be gone. Until then it runs, also from the destructor of a component that
+        // depends on it.
+        if (!core_->alive) {
+            return Result(std::unexpected(RunError{detail::Executor::closed_parent(), {}}));
+        }
+        // what the plan imports was looked up when the subcontext was made
+        std::size_t import = 0;
+        for (const Step& step : core_->plan->steps()) {
+            if (step.kind == StepKind::import) {
+                presets.push_back(detail::Executor::Preset{step.key, core_->imports[import++]});
+            }
+        }
         auto produced = detail::Executor::execute(*core_->plan, core_->parent, presets);
         if (!produced.has_value()) {
             return Result(std::unexpected(RunError{std::move(produced.error()), {}}));
@@ -112,9 +130,11 @@ template <component_type T> class Subcontext {
         } else {
             result = state.find(definition.result);
         }
-        // the function receives the T under its own key, whatever the run made it from
-        state.put(key_of<T>(), result);
-        return detail::call_with_components(call, std::move(*produced), state);
+        // The function receives the T under its own key, whatever the run made it from. The
+        // components of the run keep what they have under that key: what an extractor made is for
+        // the function, not for a subcontext inside this one.
+        const detail::Executor::Preset made{key_of<T>(), result};
+        return detail::call_with_components(call, std::move(*produced), state, &made);
     }
 
   private:

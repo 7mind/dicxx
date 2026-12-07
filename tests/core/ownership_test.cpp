@@ -965,3 +965,66 @@ TEST(a_locator_outlives_the_module_the_plan_and_the_injector) {
     CHECK(locator->close().empty());
     CHECK_EQ(log.text(), "open +probe -probe close 4");
 }
+
+namespace {
+
+// Grudge throws when its life ends.
+struct Grudge {
+    ~Grudge() noexcept(false) { throw std::runtime_error("does not go quietly"); }
+};
+
+// CopyLimit is a release function whose copies can be made to fail.
+struct CopyLimit {
+    CopyLimit(std::vector<std::string>& events, const bool& refuse) : events(&events), refuse(&refuse) {}
+    CopyLimit(const CopyLimit& other) : events(other.events), refuse(other.refuse) {
+        if (*refuse) {
+            throw std::runtime_error("the release function could not be copied");
+        }
+    }
+    void operator()(int& descriptor) const { events->push_back("close " + std::to_string(descriptor)); }
+    std::vector<std::string>* events;
+    const bool* refuse;
+};
+
+}  // namespace
+
+// Found by review: a unique_ptr ends its pointee in a destructor that must not throw, so a
+// component that throws at its end and is kept through one ended the program.
+TEST(a_component_kept_through_a_unique_ptr_may_throw_at_its_end) {
+    using namespace dicxx;
+    const Module by_value = module(make<Grudge>());
+    auto first = Injector().produce(plan(by_value, Activation{}, roots<Grudge>()).value());
+    REQUIRE(first.has_value());
+    CHECK_EQ(first->close().size(), std::size_t{1});
+
+    const Module by_pointer = module(make<Grudge>().from([] { return std::make_unique<Grudge>(); }));
+    auto second = Injector().produce(plan(by_pointer, Activation{}, roots<Grudge>()).value());
+    REQUIRE(second.has_value());
+    const std::vector<ReleaseError> errors = second->close();
+    REQUIRE_EQ(errors.size(), std::size_t{1});
+    CHECK_EQ(errors[0].message, "does not go quietly");
+    CHECK(errors[0].key == key_of<Grudge>());
+}
+
+// Found by review: when the copy of the release function for a locator throws, what was acquired
+// just before was never released.
+TEST(what_was_acquired_is_released_when_its_release_function_cannot_be_kept) {
+    using namespace dicxx;
+    std::vector<std::string> events;
+    bool refuse = false;
+    const Module m = module(make<int>().from_resource(
+        [&events] {
+            events.push_back("open 3");
+            return 3;
+        },
+        CopyLimit(events, refuse)));
+    const auto planned = plan(m, Activation{}, roots<int>());
+    REQUIRE(planned.has_value());
+    refuse = true;
+    const auto produced = Injector().produce(*planned);
+    REQUIRE(!produced.has_value());
+    CHECK(produced.error().to_string().find("the release function could not be copied") != std::string::npos);
+    REQUIRE_EQ(events.size(), std::size_t{2});
+    CHECK_EQ(events[0], "open 3");
+    CHECK_EQ(events[1], "close 3");
+}

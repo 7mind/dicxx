@@ -78,7 +78,8 @@ make<Server>().from([](const Config& c) { return Server(c, 8080); })      // a c
 
 `constructor_with` reads the parameter names of the constructor that is declared with exactly
 those types; if there is none, the call still goes where overload resolution sends it, without
-names.
+names. "Exactly" is meant as in the type of a function: a parameter declared `const int` is one of
+type `int`; a reference is part of the type.
 
 A definition by the class's own constructor takes the same refinements as any other:
 `make<Postgres>().aliased<Repository>()`, `make<T>().annotate_arg(...)`,

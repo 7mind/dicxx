@@ -148,6 +148,16 @@ template <class K, class X> constexpr void bind(BindingData& draft, const Functo
     draft.install = &Install<K, X>::run;
 }
 
+// same_component holds use<Other>() to its meaning: the component of the key Other serves as the
+// K, the same object. An Other that a K is merely constructible from would give another object.
+// Where nothing fits at all, binding says so in its own words.
+template <class K, class Other> consteval bool same_component() {
+    static_assert(!bindable<K, Other&> || std::is_convertible_v<Other*, K*>,
+                  diagnostic("use<", type_name<Other>(), ">() makes the component of that key the ", type_name<K>(), ": ",
+                             type_name<Other>(), " must be ", type_name<K>(), " or a class derived from it"));
+    return true;
+}
+
 template <class... Cs> constexpr void add_tags(BindingData& draft, const Cs&... choices) {
     (draft.tags.push_back(Choice(choices)), ...);
 }
@@ -462,6 +472,10 @@ template <component_type K> class BoundDsl {
 
     template <class A> constexpr BoundDsl with_alias(Key key, std::source_location origin) const {
         static_assert(detail::bindable<A, K&>, detail::not_bindable<A, K&>());
+        // an A that is merely constructible from a K would be another object
+        static_assert(!detail::bindable<A, K&> || std::is_convertible_v<K*, A*>,
+                      detail::diagnostic("aliased<", detail::type_name<A>(), ">() gives the same component another key: ",
+                                         detail::type_name<A>(), " must be ", detail::type_name<K>(), " or a base class of it"));
         std::vector<Alias> aliases = aliases_;
         aliases.push_back(Alias{std::move(key), origin, &detail::Install<A, K&>::run});
         return BoundDsl(draft_, std::move(aliases));
@@ -547,10 +561,12 @@ template <component_type K> class MakeDsl {
     //     make<Repository>().use<Postgres>()
     template <component_type Other>
     constexpr BoundDsl<K> use(std::source_location origin = std::source_location::current()) const {
+        static_assert(detail::same_component<K, Other>());
         return bound(identity<Other>(origin));
     }
     template <component_type Other>
     constexpr BoundDsl<K> use(std::string_view name, std::source_location origin = std::source_location::current()) const {
+        static_assert(detail::same_component<K, Other>());
         return bound(identity<Other>(name, origin));
     }
 
@@ -573,7 +589,16 @@ template <component_type K> class MakeDsl {
                       "dicxx: the release function of from_resource is copied for every locator and must be copyable");
         if constexpr (std::move_constructible<V> && std::copy_constructible<Release>) {
             return bound(acquired.map([release = std::move(release)](V&& value) {
-                return Resource<V>{std::move(value), std::move_only_function<void(V&)>(release)};
+                // every locator gets a copy of the release function
+                std::move_only_function<void(V&)> on_close;
+                try {
+                    on_close = std::move_only_function<void(V&)>(release);
+                } catch (...) {
+                    // what was acquired is released, also when it cannot be kept
+                    release(value);
+                    throw;
+                }
+                return Resource<V>{std::move(value), std::move(on_close)};
             }));
         } else {
             // not reached: the assertions above stopped the compilation
@@ -726,10 +751,12 @@ template <class T> class SetDsl {
     // use<Other>() adds the component of another key as an element.
     template <component_type Other>
     constexpr ElementDsl<T> use(std::source_location origin = std::source_location::current()) const {
+        static_assert(detail::same_component<T, Other>());
         return added(identity<Other>(origin), origin);
     }
     template <component_type Other>
     constexpr ElementDsl<T> use(std::string_view name, std::source_location origin = std::source_location::current()) const {
+        static_assert(detail::same_component<T, Other>());
         return added(identity<Other>(name, origin), origin);
     }
 
