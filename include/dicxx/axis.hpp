@@ -202,12 +202,16 @@ constexpr std::vector<std::string> check_choices(const std::vector<Choice>& choi
             defects.push_back("a value that is not an enumerator was given as a choice of the axis \"" + text(c.axis_name()) + "\"");
             continue;
         }
-        for (std::size_t j = 0; j < i; ++j) {
-            if (choices[j].axis() == c.axis() && choices[j].valid() && choices[j].index() != c.index()) {
+        // against the choice that the axis had so far: the latest one before this
+        for (std::size_t j = i; j-- > 0;) {
+            if (choices[j].axis() != c.axis() || !choices[j].valid()) {
+                continue;
+            }
+            if (choices[j].index() != c.index()) {
                 defects.push_back("two choices of the axis \"" + text(c.axis_name()) + "\": \"" + text(choices[j].name()) +
                                   "\" and \"" + text(c.name()) + "\"");
-                break;
             }
+            break;
         }
     }
     return defects;
