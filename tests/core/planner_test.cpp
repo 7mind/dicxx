@@ -668,15 +668,17 @@ TEST(a_plan_refuses_faulty_input) {
 
     // an activation that names an axis of the module with another enumeration: where Gore accepts
     // a second declaration of an axis with the same choices and refuses one with others, two
-    // enumerations with one name are always refused here
+    // enumerations with one name are always refused here, at the declaration of the second
     const Module tagged = module(make<std::string>().named("k").tagged(Repo::prod).from_value("v"));
     const auto clash = Injector().plan(tagged, Activation{RepoAgain::staging}, {str("k")});
     REQUIRE(!clash.has_value());
     REQUIRE_EQ(clash.error().definition_errors.size(), std::size_t{1});
     CHECK(!clash.error().definition_errors[0].key.type);
     CHECK_EQ(clash.error().to_string(),
-             "the module has definition errors:\n"
-             "    unknown position: the axis name \"repo\" is used by two enumerations: fixtures::Repo and fixtures::RepoAgain");
+             std::format("the module has definition errors:\n"
+                         "    core/module_fixtures.hpp:{}: the axis name \"repo\" is used by two enumerations: fixtures::Repo "
+                         "and fixtures::RepoAgain",
+                         line_of_repo_again));
 
     // a root without a type, which the typed ways to name a root never give, is refused
     CHECK(!Injector().plan(good, Activation(), {Key()}).has_value());

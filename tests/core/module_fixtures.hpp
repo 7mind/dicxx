@@ -5,6 +5,7 @@
 // (github.com/7mind/gore, MIT licence) at revision 742f5dd.
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <string>
 #include <utility>
@@ -16,15 +17,19 @@ namespace fixtures {
 // ---- axes ----
 
 enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
+inline constexpr std::uint_least32_t line_of_repo = __LINE__ - 1;
 enum class [[=dicxx::named("world")]] World { real, mock };
 enum class [[=dicxx::named("mode")]] Mode { fast, slow };
 
 // Scene is named by its identifier, and one of its choices by an annotation.
 enum class Scene { managed, provided [[=dicxx::named("given")]] };
 
-// RepoAgain is another enumeration with the name of Repo: the two cannot be told apart in what is
-// printed.
+// RepoAgain and RepoOnceMore are further enumerations with the name of Repo: they cannot be told
+// apart in what is printed. The line of a declaration is where a report about the axis points.
 enum class [[=dicxx::named("repo")]] RepoAgain { prod, dummy, staging };
+inline constexpr std::uint_least32_t line_of_repo_again = __LINE__ - 1;
+enum class [[=dicxx::named("repo")]] RepoOnceMore { only };
+inline constexpr std::uint_least32_t line_of_repo_once_more = __LINE__ - 1;
 
 // Ax0 .. Ax5 are the axes of the tests of value semantics.
 enum class [[=dicxx::named("ax0")]] Ax0 { on, off };

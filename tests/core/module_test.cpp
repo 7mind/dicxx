@@ -150,26 +150,72 @@ TEST(the_choices_of_one_axis_are_compared_one_after_the_other) {
     CHECK_EQ(refused.error().to_string(), "invalid activation repo:dummy, repo:dummy, repo:prod: " + prod_and_dummy);
 }
 
-// TestAxesAreIdentifiedByName of module_test.go. An axis is identified by its enumeration here, so
-// what Gore accepts, two declarations of one axis with the same choices, cannot be told apart from
-// what it refuses: two enumerations with one name are a definition error, reported once.
+// TestAxesAreIdentifiedByName and TestFaultyAxisDeclarationsAreReportedOncePerAxis of
+// module_test.go. An axis is identified by its enumeration here, so what Gore accepts, two
+// declarations of one axis with the same choices, cannot be told apart from what it refuses: two
+// enumerations with one name are a definition error. As in Gore the error concerns no binding: it
+// has no key, it points at the declaration that comes second, and it is reported once, whatever
+// brings the second enumeration: a binding, an activation or an exclusion.
 TEST(two_enumerations_with_one_axis_name_are_a_definition_error) {
     want_valid("one enumeration in two bindings",
                module(make<int>().named("a").tagged(Repo::prod).from_value(1),
                       make<int>().named("b").tagged(Repo::dummy).from_value(2)));
 
-    const auto at = next_line();
-    const auto second = make<int>().named("b").tagged(RepoAgain::staging).from_value(2);
-    const std::vector<DefinitionError> errors = module(make<int>().named("a").tagged(Repo::prod).from_value(1), second,
+    const std::string_view two_enumerations =
+        "the axis name \"repo\" is used by two enumerations: fixtures::Repo and fixtures::RepoAgain";
+    const std::vector<DefinitionError> errors = module(make<int>().named("a").tagged(Repo::prod).from_value(1),
+                                                       make<int>().named("b").tagged(RepoAgain::staging).from_value(2),
                                                        make<int>().named("c").tagged(RepoAgain::prod).from_value(3),
                                                        make<int>().named("d").tagged(Repo::dummy).from_value(4))
                                                     .validate();
     REQUIRE_EQ(errors.size(), std::size_t{1});
-    // the error is reported at the binding that brings the second enumeration
-    CHECK(errors[0].key == key_of<int>("b"));
-    CHECK_EQ(errors[0].origin.line(), at);
-    CHECK(contains(errors[0].to_string(),
-                   "the axis name \"repo\" is used by two enumerations: fixtures::Repo and fixtures::RepoAgain"));
+    CHECK(!errors[0].key.type);
+    CHECK_EQ(errors[0].origin.line(), line_of_repo_again);
+    CHECK(std::string_view(errors[0].origin.file_name()).ends_with("module_fixtures.hpp"));
+    CHECK_EQ(errors[0].message, two_enumerations);
+    CHECK_EQ(errors[0].to_string(), std::format("core/module_fixtures.hpp:{}: {}", line_of_repo_again, two_enumerations));
+
+    // the enumeration that comes second is the one the error points at
+    const std::vector<DefinitionError> reversed =
+        module(make<int>().tagged(RepoAgain::prod).from_value(1), make<int>().tagged(Repo::prod).from_value(2)).validate();
+    REQUIRE_EQ(reversed.size(), std::size_t{1});
+    CHECK_EQ(reversed[0].to_string(),
+             std::format("core/module_fixtures.hpp:{}: the axis name \"repo\" is used by two enumerations: fixtures::RepoAgain "
+                         "and fixtures::Repo",
+                         line_of_repo));
+    // once per pair of enumerations
+    const std::vector<DefinitionError> three =
+        module(make<int>().tagged(Repo::prod).from_value(1), make<int>().tagged(RepoAgain::prod).from_value(2),
+               make<int>().tagged(RepoOnceMore::only).from_value(3), make<int>().tagged(RepoAgain::dummy).from_value(4),
+               make<int>().tagged(RepoOnceMore::only).named("again").from_value(5))
+            .validate();
+    REQUIRE_EQ(three.size(), std::size_t{3});
+    CHECK_EQ(three[0].to_string(), std::format("core/module_fixtures.hpp:{}: {}", line_of_repo_again, two_enumerations));
+    CHECK_EQ(three[1].to_string(),
+             std::format("core/module_fixtures.hpp:{}: the axis name \"repo\" is used by two enumerations: fixtures::Repo and "
+                         "fixtures::RepoOnceMore",
+                         line_of_repo_once_more));
+    CHECK_EQ(three[2].to_string(),
+             std::format("core/module_fixtures.hpp:{}: the axis name \"repo\" is used by two enumerations: fixtures::RepoAgain "
+                         "and fixtures::RepoOnceMore",
+                         line_of_repo_once_more));
+
+    // an activation brings the second enumeration
+    const Module tagged = module(make<int>().tagged(Repo::prod).from_value(1));
+    const auto planned = plan(tagged, Activation{RepoAgain::staging}, roots<int>());
+    REQUIRE(!planned.has_value());
+    REQUIRE_EQ(planned.error().definition_errors.size(), std::size_t{1});
+    CHECK(!planned.error().definition_errors[0].key.type);
+    CHECK_EQ(planned.error().definition_errors[0].origin.line(), line_of_repo_again);
+    CHECK_EQ(planned.error().to_string(), std::format("the module has definition errors:\n    core/module_fixtures.hpp:{}: {}",
+                                                      line_of_repo_again, two_enumerations));
+    // an exclusion brings it
+    const Report report = verify(tagged, Verification().roots<int>().exclude(RepoAgain::staging).exclude(RepoAgain::prod));
+    REQUIRE_EQ(report.invalid_definitions.size(), std::size_t{1});
+    CHECK(!report.invalid_definitions[0].key.type);
+    CHECK_EQ(report.invalid_definitions[0].origin.line(), line_of_repo_again);
+    CHECK_EQ(report.to_string(), std::format("verification did not run:\n    core/module_fixtures.hpp:{}: {}", line_of_repo_again,
+                                             two_enumerations));
 }
 
 // TestActivation of module_test.go.
@@ -1034,9 +1080,15 @@ constexpr std::string first_error(const std::vector<DefinitionError>& errors) {
 static_assert(first_error(composed().validate()) == "valid");
 static_assert(first_error(module(make<int>().tagged(Repo::prod, Repo::dummy).from_value(1)).validate()) ==
               "two choices of the axis \"repo\": \"prod\" and \"dummy\"");
-static_assert(first_error(module(make<int>().tagged(Repo::prod).from_value(1), make<int>().tagged(RepoAgain::prod).from_value(2))
-                              .validate()) ==
-              "the axis name \"repo\" is used by two enumerations: fixtures::Repo and fixtures::RepoAgain");
+// the position of a declaration is read during constant evaluation as well
+constexpr bool a_clash_of_axis_names_points_at_the_second_enumeration() {
+    const std::vector<DefinitionError> errors =
+        module(make<int>().tagged(Repo::prod).from_value(1), make<int>().tagged(RepoAgain::prod).from_value(2)).validate();
+    return errors.size() == 1 && !errors[0].key.type && errors[0].origin.line() == line_of_repo_again &&
+           errors[0].to_string().starts_with("core/module_fixtures.hpp:") &&
+           errors[0].to_string().ends_with(
+               ": the axis name \"repo\" is used by two enumerations: fixtures::Repo and fixtures::RepoAgain");
+}
 static_assert(first_error(module(many<int>().add_value(1), make<Set<int>>().from_value(Set<int>())).validate())
                   .starts_with("the key is bound as a single component here and as a set at core/module_test.cpp:"));
 static_assert(Activation({Repo::prod, World::mock}).with(Repo::dummy).to_string() == "repo:dummy, world:mock");
@@ -1050,4 +1102,5 @@ TEST(definitions_are_the_same_at_run_time_and_during_constant_evaluation) {
     CHECK_EQ(overridden(), "element dicxx::Set<int>@s|modify int@k|make int@k|set dicxx::Set<int>@s|element dicxx::Set<int>@s");
     CHECK(derived_definitions_leave_their_source_as_it_was());
     CHECK_EQ(reassigned(), reassigned_definitions);
+    CHECK(a_clash_of_axis_names_points_at_the_second_enumeration());
 }
