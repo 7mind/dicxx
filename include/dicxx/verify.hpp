@@ -236,7 +236,7 @@ constexpr Report verify_module(const Module& module, const Verification& verific
     AxisSpace space;
     report.invalid_definitions = module.definition_errors(space);
     for (const std::vector<Choice>& conjunction : verification.exclusions()) {
-        space.add(conjunction, Key(), std::source_location());
+        space.add(conjunction);
     }
     report.invalid_definitions.insert(report.invalid_definitions.end(), space.errors().begin(), space.errors().end());
     for (std::size_t i = 0; i < verification.exclusions().size(); ++i) {

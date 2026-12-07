@@ -14,6 +14,11 @@
 // identifiers; dicxx::named on the enumeration or on an enumerator gives another name:
 //
 //     enum class [[=dicxx::named("repo")]] Repo { prod, dummy [[=dicxx::named("fake")]] };
+//
+// Choices are printed as "axis:choice, axis:choice", so such a name must not contain a colon, a
+// comma or whitespace; an enumeration with such a name does not compile as an axis. Two
+// enumerations with one axis name cannot be told apart in what is printed: using both is a
+// definition error, reported at the declaration of the second.
 #pragma once
 
 #include <algorithm>

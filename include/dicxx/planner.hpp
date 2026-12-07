@@ -521,7 +521,7 @@ constexpr std::expected<Plan, PlanningError> make_plan(const Module& module, con
     error.roots = unique_keys(roots);
     AxisSpace space;
     error.definition_errors = module.definition_errors(space);
-    space.add(activation.choices(), Key(), std::source_location());
+    space.add(activation.choices());
     error.definition_errors.insert(error.definition_errors.end(), space.errors().begin(), space.errors().end());
     if (!error.definition_errors.empty()) {
         return std::unexpected(std::move(error));

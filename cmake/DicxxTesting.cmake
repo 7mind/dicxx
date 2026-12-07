@@ -13,7 +13,8 @@ endif()
 # Adds a test that passes when compiling the file fails and the compiler prints the text: a
 # diagnostic that the library promises is part of its interface. EXPECT is plain text.
 function(dicxx_add_compile_failure_test)
-    cmake_parse_arguments(ARG "" "NAME;SOURCE;EXPECT" "DEFINITIONS" ${ARGN})
+    # PARSE_ARGV keeps an argument with a semicolon whole; ${ARGN} would split it into a list
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "NAME;SOURCE;EXPECT" "DEFINITIONS")
     if(NOT ARG_NAME OR NOT ARG_SOURCE OR NOT ARG_EXPECT)
         message(FATAL_ERROR "dicxx_add_compile_failure_test needs NAME, SOURCE and EXPECT")
     endif()
@@ -26,6 +27,9 @@ function(dicxx_add_compile_failure_test)
                 -I${PROJECT_SOURCE_DIR}/include -I${PROJECT_SOURCE_DIR}/tests ${definitions} ${ARG_SOURCE})
     # the test passes only if the output has the text; a compilation that succeeds prints nothing
     string(REGEX REPLACE "([][+.*()^$?|\\\\{}])" "\\\\\\1" pattern "${ARG_EXPECT}")
+    # the property is a list of alternatives: a semicolon would cut the text into two, each of
+    # which would do
+    string(REPLACE ";" "." pattern "${pattern}")
     set_tests_properties(${ARG_NAME} PROPERTIES PASS_REGULAR_EXPRESSION "${pattern}")
 endfunction()
 

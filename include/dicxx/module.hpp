@@ -77,9 +77,8 @@ class AxisSpace {
   public:
     // add registers the axes of the given choices. A clash of names is a fact about two
     // enumerations and not about what brought the second one: it is reported without a key, at the
-    // declaration of the enumeration that comes second. The key and the position of what brings
-    // the choices are not used.
-    constexpr void add(const std::vector<Choice>& choices, const Key&, const std::source_location&) {
+    // declaration of the enumeration that comes second.
+    constexpr void add(const std::vector<Choice>& choices) {
         for (const Choice& c : choices) {
             if (!c.axis() || index_of(c.axis()) != none) {
                 continue;
@@ -318,7 +317,7 @@ constexpr std::vector<DefinitionError> Module::definition_errors(detail::AxisSpa
     std::vector<std::array<std::int32_t, kinds>> first;
     for (std::size_t i = 0; i < bindings_.size(); ++i) {
         const Binding& b = bindings_[i];
-        space.add(b.tags(), b.key(), b.origin());
+        space.add(b.tags());
         for (const std::string& defect : b.defects()) {
             errors.push_back(DefinitionError{b.key(), b.origin(), defect});
         }
