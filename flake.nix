@@ -29,6 +29,8 @@
         default = (pkgs.mkShell.override { stdenv = toolchain pkgs; }) {
           # go and gzip serve tools/record-gore, which records answers of the reference implementation
           packages = [ pkgs.cmake pkgs.ninja pkgs.gdb pkgs.go pkgs.gzip ];
+          # _FORTIFY_SOURCE warns in builds without optimisation, and warnings are errors here
+          hardeningDisable = [ "fortify" "fortify3" ];
         };
       });
     };

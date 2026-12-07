@@ -1,0 +1,38 @@
+# What the probes, the tests and the examples share.
+
+# Warnings are errors for the code of this repository; a consumer of the library is not affected.
+add_library(dicxx_warnings INTERFACE)
+target_compile_options(dicxx_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
+if(DICXX_SANITIZE)
+    target_compile_options(dicxx_warnings INTERFACE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    target_link_options(dicxx_warnings INTERFACE -fsanitize=address,undefined)
+endif()
+
+# dicxx_add_compile_failure_test(NAME <test> SOURCE <file> EXPECT <text> [DEFINITIONS <name>...])
+#
+# Adds a test that passes when compiling the file fails and the compiler prints the text: a
+# diagnostic that the library promises is part of its interface. EXPECT is plain text.
+function(dicxx_add_compile_failure_test)
+    cmake_parse_arguments(ARG "" "NAME;SOURCE;EXPECT" "DEFINITIONS" ${ARGN})
+    if(NOT ARG_NAME OR NOT ARG_SOURCE OR NOT ARG_EXPECT)
+        message(FATAL_ERROR "dicxx_add_compile_failure_test needs NAME, SOURCE and EXPECT")
+    endif()
+    set(definitions "")
+    foreach(definition IN LISTS ARG_DEFINITIONS)
+        list(APPEND definitions "-D${definition}")
+    endforeach()
+    add_test(NAME ${ARG_NAME}
+        COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -freflection -fsyntax-only -fdiagnostics-plain-output
+                -I${PROJECT_SOURCE_DIR}/include -I${PROJECT_SOURCE_DIR}/tests ${definitions} ${ARG_SOURCE})
+    # the test passes only if the output has the text; a compilation that succeeds prints nothing
+    string(REGEX REPLACE "([][+.*()^$?|\\\\{}])" "\\\\\\1" pattern "${ARG_EXPECT}")
+    set_tests_properties(${ARG_NAME} PROPERTIES PASS_REGULAR_EXPRESSION "${pattern}")
+endfunction()
+
+# dicxx_add_test(<name> <source>...): a test program built on tests/support/testing.hpp
+function(dicxx_add_test name)
+    add_executable(${name} ${ARGN})
+    target_link_libraries(${name} PRIVATE dicxx::dicxx dicxx_warnings)
+    target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()

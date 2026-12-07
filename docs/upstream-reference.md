@@ -1,0 +1,75 @@
+# Upstream references
+
+This file pins what the port was written against: the implementations it follows, the compiler it
+is built with, and the revisions of the language proposals it relies on.
+
+## Implementations
+
+| Project | Revision | Date | Used for |
+| --- | --- | --- | --- |
+| [7mind/gore](https://github.com/7mind/gore), branch `main` | `742f5ddd085f180423e81632705de8c88a2724f4` | 2026-12-07 | the executable reference: solver, planner, provisioning, tests, recorded corpus |
+| [7mind/izumi](https://github.com/7mind/izumi), branch `develop` | `27fc6cf79369bbf5250b7c84c34304b51b33a75a` | 2026-11-23 | the authority for names and architecture; read through Gore's notes and directly |
+| 7mind/izumi, tag `v1.2.25` | `054d536d9d55e2c588ad33fb08d576b64adb3e46` | 2026-04-05 | the released `distage-core` that Gore's conformance corpus was recorded against |
+| [PlayQ/dics](https://github.com/PlayQ/dics) | `1968461fbf87cfd5c0b5cf6616cbf68e3f9705fe` | 2026-11-11 | precedent only |
+
+Gore is unreleased at that revision. Where Gore deliberately differs from Scala distage, this port
+follows Gore; Gore's `docs/activation-semantics.md` lists those differences.
+
+izumi is distributed under the BSD 2-Clause licence and Gore under the MIT licence.
+
+## Toolchain
+
+| Tool | Version | Source |
+| --- | --- | --- |
+| GCC | 16.2.0 | `gcc16Stdenv` of nixpkgs `9166c1c574e359658c018c4a8a852ded7e553a18` (2026-12-03), pinned in `flake.lock` |
+| CMake | 4.5.0 in the development shell; 3.28 is the minimum | the same nixpkgs revision |
+| Ninja | 1.13.2 | the same nixpkgs revision |
+
+The library needs `-std=c++26 -freflection`. `-std=c++26` alone does not enable reflection in
+GCC 16: without `-freflection` the header `<meta>` is empty and `^^` is not an operator.
+
+No other compiler has been tried.
+
+## Language facilities
+
+The status column is what [C++ Standards Support in GCC](https://gcc.gnu.org/projects/cxx-status.html)
+said on 2026-12-07 (the page was last modified on 2026-12-03). The macro column is what GCC 16.2.0
+defines with the flags above. Each facility has a probe under `probes/` that is built and run with
+the tests; the probe, not the table, is the evidence that the facility works here.
+
+| Facility | Paper | GCC | Macro in 16.2.0 | Used for | Probe |
+| --- | --- | --- | --- | --- | --- |
+| Reflection | [P2996R13](https://wg21.link/P2996R13) | 16, with `-freflection` | `__cpp_impl_reflection` 202603 | type names and identity, constructors, data members, enumerators | `basic_reflection.cpp`, `constructors.cpp` |
+| Function parameter reflection | [P3096R12](https://wg21.link/P3096R12) | 16 | part of the above | the dependencies of a provider: arity, parameter types and names | `function_parameters.cpp` |
+| Annotations for reflection | [P3394R4](https://wg21.link/P3394R4) | 16 | part of the above | named dependencies, the choice of a constructor, names of axes | `annotations.cpp` |
+| Expansion statements | [P1306R5](https://wg21.link/P1306R5) | 16 | `__cpp_expansion_statements` 202506 | code per member, per parameter, per step | `expansion_statements.cpp` |
+| `define_static_string`, `define_static_array` | [P3491R3](https://wg21.link/P3491R3) | 16 | `__cpp_lib_define_static` 202506 | names and tables that leave constant evaluation | `static_storage.cpp` |
+| Miscellaneous reflection cleanup | [P3795R2](https://wg21.link/P3795R2) | 16 without `apply_result`, `is_applicable_type`, `is_nothrow_applicable_type`; complete in 17 | `__cpp_impl_reflection` 202603 | nothing that 16 lacks | none |
+| User-generated `static_assert` messages | [P2741R3](https://wg21.link/P2741R3) | 14 | `__cpp_static_assert` 202306 | the report of a failed compile-time verification | `static_assert_message.cpp` |
+| `constexpr` exceptions | [P3068R5](https://wg21.link/P3068R5) | 16 | `__cpp_constexpr_exceptions` 202411 | errors of reflection metafunctions | `constant_evaluation.cpp` |
+| `constexpr` cast from `void*` | [P2738R1](https://wg21.link/P2738R1) | 14 | `__cpp_constexpr` 202406 | erased values during constant evaluation | `constant_evaluation.cpp` |
+| `if consteval` | [P1938R3](https://wg21.link/P1938R3) | 12 | `__cpp_if_consteval` 202106 | one reference count for run time and for constant evaluation | `constant_evaluation.cpp` |
+
+The standard library facilities that must work during constant evaluation (`std::vector`,
+`std::string`, `std::unique_ptr`, `std::expected`, `std::optional`, the algorithms,
+`std::source_location`, virtual functions and `new`) are exercised by `constant_evaluation.cpp`.
+
+## What the probes showed about GCC 16.2.0
+
+These are observations of one compiler release, each made by compiling a probe or an experiment
+during the work on this port.
+
+- `^^std::string` reflects the alias `std::string`, not the type it names; `type_of` of a
+  parameter declared with that alias gives the type. Comparisons need `std::meta::dealias`.
+- An annotation must be a value of a structural type, and a pointer to a string literal is not a
+  permitted value: `[[=named{"x"}]]` with a `const char*` member is rejected. A `consteval`
+  constructor that passes the text through `std::define_static_string` makes it one.
+- `std::define_static_array` needs a structural element type. `std::string_view` is not one;
+  `const char*` into static strings is.
+- The annotation of an enumerator follows its name: `prod [[=named("production")]]`.
+- A function given as a constant pointer leads back to its declaration, with the annotations of its
+  parameters, through `std::meta::reflect_function`.
+- `std::map` and `std::unordered_map` are not usable during constant evaluation in libstdc++ 16.2.
+- A function that builds a description with heap-allocated, polymorphic parts can be evaluated
+  during constant evaluation, as long as nothing allocated survives the evaluation, and called
+  again at run time. The library is built on that.
