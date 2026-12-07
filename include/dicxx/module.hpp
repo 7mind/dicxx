@@ -570,6 +570,38 @@ template <component_type K> class MakeDsl {
         }));
     }
 
+    // What follows applies to the binding by K's own constructor, as if from<K>() had been
+    // written first: make<Replication>().annotate_arg(1, "replica").
+
+    // annotate_arg makes the parameter at a position depend on a named component; see
+    // Functoid::annotate_arg.
+    constexpr BoundDsl<K> annotate_arg(std::size_t index, std::string_view name) const {
+        return by_own_constructor().annotate_arg(index, name);
+    }
+    // annotate_type makes the single unnamed parameter that takes the component T depend on a
+    // named component; see Functoid::annotate_type.
+    template <component_type T> constexpr BoundDsl<K> annotate_type(std::string_view name) const {
+        return by_own_constructor().template annotate_type<T>(name);
+    }
+    // add_dependency declares a further dependency, which is constructed before this component and
+    // is not passed to its constructor.
+    template <component_type T> constexpr BoundDsl<K> add_dependency() const {
+        return by_own_constructor().template add_dependency<T>();
+    }
+    template <component_type T> constexpr BoundDsl<K> add_dependency(std::string_view name) const {
+        return by_own_constructor().template add_dependency<T>(name);
+    }
+    // aliased makes the same component available under the key of A as well, under the same
+    // condition. A must be K or a base class of K.
+    template <component_type A>
+    constexpr BoundDsl<K> aliased(std::source_location origin = std::source_location::current()) const {
+        return by_own_constructor().template aliased<A>(origin);
+    }
+    template <component_type A>
+    constexpr BoundDsl<K> aliased(std::string_view name, std::source_location origin = std::source_location::current()) const {
+        return by_own_constructor().template aliased<A>(name, origin);
+    }
+
   private:
     // Own is where the binding by K's own constructor is kept once it is built. The copies of a
     // definition share it, so that they stay one definition.
@@ -596,6 +628,9 @@ template <component_type K> class MakeDsl {
         }
         return *own_->binding;
     }
+
+    // by_own_constructor is the definition that from<K>() gives, at the position of make<K>().
+    constexpr BoundDsl<K> by_own_constructor() const { return bound(constructor<K>(draft_.origin)); }
 
     template <class X> constexpr BoundDsl<K> bound(const Functoid<X>& functoid) const {
         detail::BindingData draft(draft_);

@@ -1,6 +1,8 @@
 // The annotations (P3394) that the library reads from the declarations of an application.
 #pragma once
 
+#include "dicxx/version.hpp"
+
 #include <meta>
 #include <string_view>
 

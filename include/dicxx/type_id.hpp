@@ -2,6 +2,8 @@
 // time: std::meta::info is confined to the former, std::type_index to the latter.
 #pragma once
 
+#include "dicxx/version.hpp"
+
 #include <cstdint>
 #include <meta>
 #include <source_location>
