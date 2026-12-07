@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <meta>
+#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,6 +40,8 @@ struct AxisDescriptor {
     const char* name;
     // the names of the choices in the order of the enumerators
     std::span<const char* const> choices;
+    // where the enumeration is declared
+    std::source_location declared;
 };
 
 consteval const char* declared_name(std::meta::info entity) {
@@ -51,14 +54,14 @@ template <class E> consteval AxisDescriptor describe_axis() {
     for (std::meta::info enumerator : std::meta::enumerators_of(^^E)) {
         choices.push_back(declared_name(enumerator));
     }
-    return AxisDescriptor{declared_name(^^E), std::define_static_array(choices)};
+    return AxisDescriptor{declared_name(^^E), std::define_static_array(choices), std::meta::source_location_of(^^E)};
 }
 
 template <class E> inline constexpr AxisDescriptor axis_descriptor = describe_axis<E>();
 
 // no_axis_descriptor stands in where there is no axis, so that a pointer to a descriptor is never
 // null and never has to be compared (see TypeId for why it must not be).
-inline constexpr AxisDescriptor no_axis_descriptor{"", {}};
+inline constexpr AxisDescriptor no_axis_descriptor{"", {}, {}};
 
 template <class E> consteval std::span<const E> enumerator_values() {
     std::vector<E> values;
@@ -88,6 +91,21 @@ template <class E> consteval bool usable_axis() {
     return true;
 }
 
+// separates reports whether a character separates axes and choices in what is printed and read,
+// "axis:choice, axis:choice": a colon, a comma, or whitespace.
+constexpr bool separates(char c) {
+    return c == ':' || c == ',' || c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
+}
+
+// plain_names reports whether the names of E as an axis can be told apart in what is printed:
+// neither the name of the axis nor the name of a choice has a character that separates. An
+// identifier never has one; a name that dicxx::named gives can.
+template <class E> consteval bool plain_names() {
+    const AxisDescriptor& descriptor = axis_descriptor<E>;
+    const auto plain = [](std::string_view name) { return std::ranges::none_of(name, separates); };
+    return plain(descriptor.name) && std::ranges::all_of(descriptor.choices, plain);
+}
+
 }  // namespace detail
 
 // axis is satisfied by the types that can be axes: enumerations.
@@ -108,6 +126,9 @@ class Choice {
         static_assert(detail::usable_axis<E>(),
                       "dicxx: an enumeration that serves as an axis needs at least one enumerator, and its "
                       "enumerators need different values and different names");
+        static_assert(detail::plain_names<E>(),
+                      "dicxx: the name of an axis and the names of its choices must not contain ':', ',' or "
+                      "whitespace: choices are printed as \"axis:choice, axis:choice\"");
         const std::span<const E> values = detail::axis_values<E>;
         for (std::size_t i = 0; i < values.size(); ++i) {
             if (values[i] == value) {
@@ -123,6 +144,9 @@ class Choice {
     constexpr bool valid() const noexcept { return static_cast<bool>(axis_) && index_ != not_a_choice; }
 
     constexpr std::string_view axis_name() const noexcept { return std::string_view(descriptor_->name); }
+    // axis_origin is where the enumeration of the axis is declared: what a report about the axis
+    // itself points at.
+    constexpr const std::source_location& axis_origin() const noexcept { return descriptor_->declared; }
     // choice_names lists the names of all choices of the axis, in the order of the enumerators.
     constexpr std::span<const char* const> choice_names() const noexcept { return descriptor_->choices; }
     constexpr std::string_view name() const noexcept {
@@ -137,10 +161,13 @@ class Choice {
         return out;
     }
 
-    // with_index returns another choice of the same axis.
+    // with_index returns another choice of the same axis. An index that the axis has no choice for
+    // gives what a value that is not an enumerator gives: no choice, which is reported where it is
+    // used.
     constexpr Choice with_index(std::int32_t index) const noexcept {
         Choice out = *this;
-        out.index_ = index;
+        const bool inside = index >= 0 && static_cast<std::size_t>(index) < descriptor_->choices.size();
+        out.index_ = inside ? index : not_a_choice;
         return out;
     }
 
@@ -181,12 +208,16 @@ constexpr std::vector<std::string> check_choices(const std::vector<Choice>& choi
             defects.push_back("a value that is not an enumerator was given as a choice of the axis \"" + text(c.axis_name()) + "\"");
             continue;
         }
-        for (std::size_t j = 0; j < i; ++j) {
-            if (choices[j].axis() == c.axis() && choices[j].valid() && choices[j].index() != c.index()) {
+        // against the choice that the axis had so far: the latest one before this
+        for (std::size_t j = i; j-- > 0;) {
+            if (choices[j].axis() != c.axis() || !choices[j].valid()) {
+                continue;
+            }
+            if (choices[j].index() != c.index()) {
                 defects.push_back("two choices of the axis \"" + text(c.axis_name()) + "\": \"" + text(choices[j].name()) +
                                   "\" and \"" + text(c.name()) + "\"");
-                break;
             }
+            break;
         }
     }
     return defects;
