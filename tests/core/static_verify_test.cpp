@@ -122,6 +122,20 @@ struct AnotherRoot {
     static constexpr std::string expected(const Module&) { return passed(3); }
 };
 
+// The counterexample of a defect that every activation has is the first activation.
+struct RootWithoutBinding {
+    static constexpr Module build() { return modules::verified_app(); }
+    static constexpr Verification verification() { return Verification().roots<app::Logger, app::Request>(); }
+    static constexpr bool ok = false;
+    static constexpr std::string expected(const Module&) {
+        return "verification failed: 1 failure, 0 unused bindings\n"
+               "\n"
+               "missing binding: app::Request\n"
+               "    under: (empty)\n"
+               "    counterexample: repo:prod, scene:managed, world:real";
+    }
+};
+
 struct Conflict {
     static constexpr Module build() {
         return module(
@@ -470,6 +484,41 @@ struct SharedBySubcontexts {
     }
 };
 
+// One module serves two subcontexts. Its default is selected in the first, under dummy, and never
+// in the second, which exists under prod only: selected somewhere is not unused.
+struct UnevenSubcontexts {
+    static constexpr Module fork() {
+        return module(
+            make<std::string>().tagged(Repo::prod).from_value("p"),
+            make<std::string>().from_value("default"));
+    }
+    static constexpr Module build() {
+        const Module inner = fork();
+        return module(make_subcontext<std::string>(inner).named("a").tagged(World::real),
+                      make_subcontext<std::string>(inner).named("a").tagged(World::mock, Repo::prod));
+    }
+    static constexpr Verification verification() {
+        return Verification().root(key_of<Subcontext<std::string>>("a")).exclude(World::mock, Repo::dummy);
+    }
+    static constexpr bool ok = true;
+    static constexpr std::string expected(const Module&) { return passed(8); }
+};
+
+// Without the first subcontext nothing selects the default.
+struct UnevenSubcontextsWithoutTheFirst {
+    static constexpr Module build() { return UnevenSubcontexts::build(); }
+    static constexpr Verification verification() { return UnevenSubcontexts::verification().exclude(World::real); }
+    static constexpr bool ok = false;
+    static constexpr std::string expected(const Module&) {
+        const Module inner = UnevenSubcontexts::fork();
+        return "verification failed: 0 failures, 1 unused binding\n"
+               "\n"
+               "never selected under any permitted activation:\n"
+               "    make std::string := value() -> std::string (" +
+               at(inner.bindings()[1]) + ")";
+    }
+};
+
 // ---- verifications that do not finish or do not run ----
 
 struct OutOfBudget {
@@ -504,6 +553,19 @@ struct FaultyDefinition {
     static constexpr std::string expected(const Module& module) {
         return "verification did not run:\n    " + at(module.bindings()[1]) +
                ": binding of std::string: two choices of the axis \"repo\": \"prod\" and \"dummy\"";
+    }
+};
+
+// What is wrong with the definitions comes before what is wrong with the options.
+struct FaultyDefinitionAndOptions {
+    static constexpr Module build() { return FaultyDefinition::build(); }
+    static constexpr Verification verification() { return Verification().exclude().budget(-1); }
+    static constexpr bool ok = false;
+    static constexpr std::string expected(const Module& module) {
+        return FaultyDefinition::expected(module) + "\n"
+                                                    "    exclusion 0 has no choices: it would forbid every activation\n"
+                                                    "    verification needs at least one root\n"
+                                                    "    the budget must be positive, got -1";
     }
 };
 
@@ -566,6 +628,27 @@ consteval bool the_unused_binding_is_the_default() {
            report.failures.empty() && report.examined == 3;
 }
 static_assert(the_unused_binding_is_the_default());
+
+// A Verification is a value: every member function returns a new one and leaves its receiver as
+// it was.
+constexpr bool a_verification_is_a_value() {
+    const int pairs = 5;
+    const Verification base = Verification().roots<int>();
+    const Verification more = base.root(key_of<std::string>("x"))
+                                  .exclude(Repo::prod, World::mock)
+                                  .exclude(Scene::managed)
+                                  .provided<app::DBConfig>()
+                                  .provided(key_of<app::Logger>("audit"))
+                                  .budget(pairs)
+                                  .allow_unused();
+    return base.root_keys() == std::vector<Key>{key_of<int>()} && base.exclusions().empty() &&
+           base.provided_keys().empty() && !base.budget_given() && !base.unused_allowed() &&
+           more.root_keys() == std::vector<Key>{key_of<int>(), key_of<std::string>("x")} &&
+           more.exclusions() == std::vector<std::vector<Choice>>{{Repo::prod, World::mock}, {Scene::managed}} &&
+           more.provided_keys() == std::vector<Key>{key_of<app::DBConfig>(), key_of<app::Logger>("audit")} &&
+           more.budget_given() && more.budget_pairs() == pairs && more.unused_allowed();
+}
+static_assert(a_verification_is_a_value());
 
 // ---- a module of sixty keys over four axes ----
 
@@ -684,11 +767,12 @@ static_assert(ends_with(hole, ")\n"
 // Instantiating the checks of the scenarios also asserts their static reports.
 TEST(the_static_reports_equal_the_reports_at_run_time) {
     app::constructed = 0;
-    check_all<Missing, Excluded, OneChoiceExcluded, Provided, AnotherRoot, Conflict, Holes, Cycle, CycleExcluded,
-              Unused, UnusedAllowed, OnlyModified, ModifiedWhereNothingMakes, ModifiedWhereNothingMakesExcluded,
-              ModifiedUnderOneChoice, SetOfNotes, SetOfNotesExcluded, ElementNeedsDatabase, Served, LocalNotDeclared,
-              HoleAroundTheSubcontext, HoleAroundTheSubcontextProvided, HoleAroundTheSubcontextExcluded,
-              SharedBySubcontexts, OutOfBudget, WithoutRoots, FaultyDefinition>();
+    check_all<Missing, Excluded, OneChoiceExcluded, Provided, AnotherRoot, RootWithoutBinding, Conflict, Holes, Cycle,
+              CycleExcluded, Unused, UnusedAllowed, OnlyModified, ModifiedWhereNothingMakes,
+              ModifiedWhereNothingMakesExcluded, ModifiedUnderOneChoice, SetOfNotes, SetOfNotesExcluded,
+              ElementNeedsDatabase, Served, LocalNotDeclared, HoleAroundTheSubcontext, HoleAroundTheSubcontextProvided,
+              HoleAroundTheSubcontextExcluded, SharedBySubcontexts, UnevenSubcontexts, UnevenSubcontextsWithoutTheFirst,
+              OutOfBudget, WithoutRoots, FaultyDefinition, FaultyDefinitionAndOptions>();
     CHECK_EQ(app::constructed, 0);
 }
 
@@ -697,6 +781,7 @@ TEST(the_forms_of_verify_static_agree) {
     CHECK_EQ(by_value.message, by_function.message);
     CHECK_EQ(by_closure.message, by_function.message);
     CHECK(one_module_is_verified_twice());
+    CHECK(a_verification_is_a_value());
 }
 
 // What was verified during constant evaluation is the module the program runs with.
