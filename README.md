@@ -198,6 +198,11 @@ target_link_libraries(app PRIVATE dicxx::dicxx)
 - [docs/upstream-reference.md](docs/upstream-reference.md): the revisions of the references, the
   compiler, and what the probes showed about it.
 
+## Licence
+
+No licence has been chosen for dicxx yet. [NOTICE.md](NOTICE.md) has the notices of the projects
+it is adapted from: Gore (MIT) and izumi (BSD 2-Clause).
+
 ## Development
 
 `nix develop` provides the compiler, CMake and Ninja.
