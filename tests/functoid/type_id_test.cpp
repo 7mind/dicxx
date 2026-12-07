@@ -34,9 +34,35 @@ static_assert(type_id<std::string>().name() == "std::string");
 static_assert(type_id<std::vector<std::string>>().name().starts_with("std::vector<std::string"));
 
 // Two closures that print alike and stand at the same line and column of two files are two types,
-// also for the compiler: the file is part of what tells types apart during constant evaluation.
+// also for the compiler.
 static_assert(type_id<decltype(position::first)>().name() == type_id<decltype(position::other)>().name());
 static_assert(type_id<decltype(position::first)>() != type_id<decltype(position::other)>());
+
+// Found by review: types that print alike and are not told apart by where anything is declared.
+// A closure as a default template argument makes a new type at every use of the template:
+template <class T, class Tag = decltype([] {})> struct Strong {
+    T value;
+};
+using Host = Strong<std::string>;
+using DataDir = Strong<std::string>;
+static_assert(!std::is_same_v<Host, DataDir>);
+static_assert(type_id<Host>().name() == type_id<DataDir>().name());
+static_assert(type_id<Host>() != type_id<DataDir>());
+static_assert(type_id<Host>() == type_id<Host>());
+static_assert(key_of<Host>() != key_of<DataDir>());
+// a template argument that is a value: 1 and 1u print alike
+template <auto V> struct Number {};
+static_assert(type_id<Number<1>>() != type_id<Number<1u>>());
+// closures inside the types of functions and of pointers to members
+inline constexpr auto one_closure = [] {};
+inline constexpr auto another_closure = [] {};
+using One = decltype(one_closure);
+using Another = decltype(another_closure);
+static_assert(type_id<void (*)(One)>() != type_id<void (*)(Another)>());
+static_assert(type_id<int One::*>() != type_id<int Another::*>());
+static_assert(type_id<Box<One>>() != type_id<Box<Another>>());
+// types that print alike share a hash, and a hash decides nothing
+static_assert(type_id<Host>().hash() == type_id<DataDir>().hash());
 
 static_assert(key_of<int>() == key_of<Port>());
 static_assert(key_of<int>() != key_of<int>("retries"));

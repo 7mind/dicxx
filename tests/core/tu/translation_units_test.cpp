@@ -24,3 +24,15 @@ TEST(two_types_of_one_name_in_two_translation_units_are_two_types) {
     CHECK_EQ(one.name, other.name);
     CHECK(!(one.id == other.id));
 }
+
+// Found by review: the identity of a type held the position of its declaration, which is another
+// one in a unit that sees only a forward declaration. Two units then computed two descriptions of
+// one type, and whichever the linker dropped left its hash behind in the code of its unit.
+TEST(a_type_that_one_unit_only_declares_is_the_same_type_there) {
+    const shared::Compiled defined = definitions::late_compiled();
+    const shared::Compiled declared = use::late_compiled();
+    CHECK_EQ(declared.hash, defined.hash);
+    CHECK_EQ(declared.key_hash, defined.key_hash);
+    // a component made in the unit that defines the type is found in the unit that declares it
+    CHECK(use::has_late(definitions::late_module()));
+}

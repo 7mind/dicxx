@@ -172,16 +172,20 @@ provisioning fails halfway.
 
 `std::meta::info` exists only during constant evaluation and `std::type_index` only at run time. A
 `TypeId` is a pointer to one static descriptor per type, which holds the printed name of the type,
-an identity text and a hash of that text.
+a hash of the name, and two functions.
 
-At run time two `TypeId` are equal when the pointers are. During constant evaluation the texts are
-compared instead: GCC does not accept a comparison of the addresses of two such objects as a
+At run time two `TypeId` are equal when the pointers are. During constant evaluation the pointers
+cannot be compared: GCC does not accept a comparison of the addresses of two such objects as a
 constant expression when it must not assume that addresses are not null, which
-`-fsanitize=undefined` implies (`probes/static_addresses.cpp`). The identity text is the printed
-name with the position (file, line and column) of the declaration of every class and enumeration
-in it, because two closure types of one function print alike. The static descriptor is an inline
-variable, so the linker makes it one for all translation units of a program
-(`tests/core/tu/`).
+`-fsanitize=undefined` implies (`probes/static_addresses.cpp`). There the two functions decide:
+one throws a tag of the type, the other reports whether a given function throws the tag of its own
+type, which it finds out by catching. The language matches the types, exactly; names and positions
+play no part, so two types that print alike are two types to the compiler as well.
+
+The descriptor is an inline variable, and everything in it is the same whatever a translation unit
+sees of the type, so the linker makes it one for all units of a program (`tests/core/tu/` has a
+type that one unit defines and another only declares). The hash is shared by types that print
+alike; it only speeds up lookups.
 
 ## Errors
 

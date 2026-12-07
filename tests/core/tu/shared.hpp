@@ -2,6 +2,7 @@
 // them defines.
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "dicxx/dicxx.hpp"
@@ -24,6 +25,15 @@ struct LocalType {
     std::string name;
 };
 
+// Declared here and defined in definitions.cpp only: use.cpp knows the name and nothing else.
+struct Late;
+
+// What a translation unit computed for a type while it was compiled.
+struct Compiled {
+    std::uint64_t hash;
+    std::uint64_t key_hash;
+};
+
 }  // namespace shared
 
 // defined in definitions.cpp
@@ -32,6 +42,9 @@ dicxx::Module widgets();
 dicxx::TypeId widget_type();
 dicxx::Key gadget_key();
 shared::LocalType local();
+// about shared::Late, which this unit defines
+shared::Compiled late_compiled();
+dicxx::Module late_module();
 }  // namespace definitions
 
 // defined in use.cpp
@@ -39,6 +52,10 @@ namespace use {
 dicxx::TypeId widget_type();
 dicxx::Key gadget_key();
 shared::LocalType local();
+// about shared::Late, of which this unit sees the declaration only
+shared::Compiled late_compiled();
+// has_late plans and produces the Late of a module and reports whether the locator has it.
+bool has_late(const dicxx::Module& module);
 // made_in plans and produces the Gadget of a module and returns where its Widget was made.
 std::string made_in(const dicxx::Module& module);
 }  // namespace use

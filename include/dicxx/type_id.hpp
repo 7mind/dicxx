@@ -6,7 +6,6 @@
 
 #include <cstdint>
 #include <meta>
-#include <source_location>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -48,63 +47,53 @@ template <class T> consteval std::string_view type_name() {
     return std::string_view(std::define_static_string(name), name.size());
 }
 
-// identity_of is a text that differs for different types of one translation unit. The printed
-// name of a type is not such a text: two closure types of one function print alike. So the
-// position of the declaration of every class and enumeration is added, with its file, also inside
-// template arguments.
-consteval std::string identity_of(std::meta::info type) {
-    type = std::meta::dealias(type);
-    std::string out = text(std::meta::display_string_of(type));
-    if (std::meta::is_const_type(type) || std::meta::is_volatile_type(type)) {
-        return out + "|cv " + identity_of(std::meta::remove_cv(type));
+// TypeTag is what a type throws to be recognised, see TypeDescriptor.
+template <class T> struct TypeTag {};
+
+// announce_type throws the tag of T. It exists for constant evaluation only: in a running
+// program it does nothing, and nothing calls it.
+template <class T> constexpr void announce_type() {
+    if consteval {
+        throw TypeTag<T>{};
     }
-    if (std::meta::is_pointer_type(type)) {
-        return out + "|* " + identity_of(std::meta::remove_pointer(type));
-    }
-    if (std::meta::is_reference_type(type)) {
-        return out + "|& " + identity_of(std::meta::remove_reference(type));
-    }
-    if (std::meta::is_array_type(type)) {
-        return out + "|[] " + identity_of(std::meta::remove_extent(type));
-    }
-    if (std::meta::is_class_type(type) || std::meta::is_union_type(type) || std::meta::is_enum_type(type)) {
-        std::source_location where = std::meta::source_location_of(type);
-        out += '@';
-        out += std::string_view(where.file_name());
-        out += ':';
-        out += decimal(where.line());
-        out += ':';
-        out += decimal(where.column());
-        if (std::meta::has_template_arguments(type)) {
-            out += '<';
-            for (std::meta::info argument : std::meta::template_arguments_of(type)) {
-                out += std::meta::is_type(argument) ? identity_of(argument) : text(std::meta::display_string_of(argument));
-                out += ',';
-            }
-            out += '>';
-        }
-    }
-    return out;
 }
 
-// TypeDescriptor is the one static object that stands for a type.
+// recognise_type reports whether an announce function is that of T: whether what it throws is
+// caught as the tag of T. The language decides it, exactly; no name and no position is compared.
+template <class T> constexpr bool recognise_type(void (*announce)()) {
+    if consteval {
+        try {
+            announce();
+        } catch (const TypeTag<T>&) {
+            return true;
+        } catch (...) {
+        }
+    }
+    return false;
+}
+
+// TypeDescriptor is the one static object that stands for a type. Everything in it is the same in
+// every translation unit that mentions the type, whatever that unit sees of it.
 struct TypeDescriptor {
     const char* name;
     std::size_t name_size;
-    const char* identity;
-    std::size_t identity_size;
+    // hash is derived from the name; types that print alike share it
     std::uint64_t hash;
+    void (*announce)();
+    bool (*recognise)(void (*announce)());
+    bool is_type;
 };
 
 template <class T> consteval TypeDescriptor describe_type() {
     std::string_view name = type_name<T>();
-    std::string identity = identity_of(^^T);
-    return TypeDescriptor{name.data(), name.size(), std::define_static_string(identity), identity.size(), fnv1a(identity)};
+    return TypeDescriptor{name.data(), name.size(), fnv1a(name), &announce_type<T>, &recognise_type<T>, true};
 }
 
 template <class T> inline constexpr TypeDescriptor type_descriptor = describe_type<T>();
 
-inline constexpr TypeDescriptor no_type_descriptor{"<no type>", 9, "", 0, 0};
+// NoType stands in where there is no type, so that a pointer to a descriptor is never null.
+struct NoType;
+inline constexpr TypeDescriptor no_type_descriptor{"<no type>", 9, 0, &announce_type<NoType>, &recognise_type<NoType>, false};
 
 struct TypeAccess;
 
@@ -115,28 +104,28 @@ struct TypeAccess;
 // uses the type without qualifiers, see key_of).
 //
 // At run time the identity is the address of one static object per type, which the linker makes
-// one for all translation units of a program. During constant evaluation it is a text made of the
-// printed name of the type and the positions of the declarations it involves (file, line and
-// column): GCC does not accept comparisons of the addresses of such objects as constant
-// expressions when it is told not to assume that an address is not null, which
-// -fsanitize=undefined does. The two agree for the types of one translation unit, short of two
-// types that print alike and are declared at one position, which takes a macro that expands to
-// two closures.
+// one for all translation units of a program. During constant evaluation such addresses cannot be
+// compared: GCC does not accept the comparison as a constant expression when it is told not to
+// assume that an address is not null, which -fsanitize=undefined does. There the language tells
+// the types apart: every type can throw a tag of itself, and a type recognises its own tag by
+// catching it (exceptions during constant evaluation, P3068). Both ways are exact.
 //
-// The name is for people and is not an identity. The hash is derived from the text, so it is the
-// same in every run and during constant evaluation.
+// The name is for people and is not an identity: two types can print alike. The hash is derived
+// from the name, so it is the same in every translation unit, in every run and during constant
+// evaluation, and types that print alike share it.
 class TypeId {
   public:
     // The default TypeId stands for no type.
     constexpr TypeId() noexcept = default;
 
-    constexpr explicit operator bool() const noexcept { return descriptor_->identity_size != 0; }
+    constexpr explicit operator bool() const noexcept { return descriptor_->is_type; }
     constexpr std::string_view name() const noexcept { return std::string_view(descriptor_->name, descriptor_->name_size); }
     constexpr std::uint64_t hash() const noexcept { return descriptor_->hash; }
 
     friend constexpr bool operator==(const TypeId& a, const TypeId& b) noexcept {
         if consteval {
-            return a.descriptor_->hash == b.descriptor_->hash && a.identity() == b.identity();
+            // the hash first: it is cheap, and equal for one type
+            return a.descriptor_->hash == b.descriptor_->hash && a.descriptor_->recognise(b.descriptor_->announce);
         } else {
             return a.descriptor_ == b.descriptor_;
         }
@@ -146,9 +135,6 @@ class TypeId {
     template <class T> friend constexpr TypeId type_id() noexcept;
     friend struct detail::TypeAccess;
     constexpr explicit TypeId(const detail::TypeDescriptor* descriptor) noexcept : descriptor_(descriptor) {}
-    constexpr std::string_view identity() const noexcept {
-        return std::string_view(descriptor_->identity, descriptor_->identity_size);
-    }
 
     const detail::TypeDescriptor* descriptor_ = &detail::no_type_descriptor;
 };

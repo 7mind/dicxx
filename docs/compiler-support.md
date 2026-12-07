@@ -34,9 +34,13 @@ includes nothing of the rest of the library and no `<meta>`.
   `-fsanitize=undefined` GCC refuses comparisons of addresses of static objects during constant
   evaluation; the library is written for that (see "What the probes showed" in
   upstream-reference.md).
-- **Exceptions and RTTI.** The library catches what constructors throw, and throws from
-  `Locator::get` for a key that is not there. It was not built with `-fno-exceptions`. It uses no
-  `typeid` and no `dynamic_cast`; `-fno-rtti` was not tried.
+- **Exceptions.** Required: `-fno-exceptions` stops at the `#error` of `dicxx/version.hpp`. The
+  library catches what constructors throw, throws from `Locator::get` for a key that is not there,
+  and tells types apart during constant evaluation by throwing and catching (P3068), which costs
+  nothing in the running program.
+- **RTTI.** The library uses no `typeid` and no `dynamic_cast`. A small program (an interface
+  bound under a choice, a run, and a constructor that throws) was built with `-fno-rtti` and ran
+  as it should, once; the test suite is not built that way.
 - **Limits of constant evaluation.** See below; `-fconstexpr-ops-limit` is the one that matters.
 
 ## Build configurations

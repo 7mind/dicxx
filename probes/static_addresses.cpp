@@ -4,8 +4,9 @@
 // address is not null (-fno-delete-null-pointer-checks, which -fsanitize=undefined implies), for
 // objects that the linker merges: inline variables, instances of variable templates, the results
 // of std::define_static_string, and the objects behind typeid. A comparison with nullptr is
-// refused too. Comparing what the objects contain always works, so that is what the library does
-// during constant evaluation. The program prints which of the two the compiler accepts; the build
+// refused too. Comparing what the objects contain always works, and so does letting the language
+// tell two types apart by throwing and catching; the library does both during constant
+// evaluation. The program prints which of the address comparisons the compiler accepts; the build
 // checks the answer against the flags it was built with.
 #include <cstdio>
 #include <meta>
@@ -47,6 +48,40 @@ constexpr std::string copy_of(const Descriptor* d) {
     return out;
 }
 static_assert(copy_of(&descriptor<int>) == "intint");
+
+// What tells two static objects apart exactly in both modes, without comparing their addresses or
+// anything they contain: each holds a function that throws a tag of its type and a function that
+// tries to catch its own tag (exceptions during constant evaluation, P3068). The functions are
+// called through the pointers; the pointers are never compared.
+template <class T> struct Tag {};
+template <class T> constexpr void announce() { throw Tag<T>{}; }
+template <class T> constexpr bool recognise(void (*announced)()) {
+    try {
+        announced();
+    } catch (const Tag<T>&) {
+        return true;
+    } catch (...) {
+    }
+    return false;
+}
+struct Identity {
+    void (*announce)();
+    bool (*recognise)(void (*)());
+};
+template <class T> inline constexpr Identity identity{&announce<T>, &recognise<T>};
+constexpr bool same(const Identity* a, const Identity* b) { return a->recognise(b->announce); }
+
+// two types that print alike and are declared at one position: every use of the template makes a
+// new closure type
+template <class T, class Unique = decltype([] {})> struct Strong {};
+using First = Strong<int>;
+using Second = Strong<int>;
+static_assert(same(&identity<int>, &identity<int>));
+static_assert(!same(&identity<int>, &identity<long>));
+static_assert(same(&identity<First>, &identity<First>));
+static_assert(!same(&identity<First>, &identity<Second>));
+static_assert(std::meta::display_string_of(std::meta::dealias(^^First)) ==
+              std::meta::display_string_of(std::meta::dealias(^^Second)));
 
 }  // namespace probe
 

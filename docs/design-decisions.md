@@ -49,10 +49,20 @@ binding.
 **Addresses of static objects are not compared during constant evaluation.** With
 `-fsanitize=undefined` GCC does not accept such comparisons as constant expressions, not even with
 `nullptr`, for objects that the linker merges (`probes/static_addresses.cpp`). The identity of a
-type is therefore a text during constant evaluation and an address at run time. The text is the
-printed name of the type with the file, line and column of the declarations it involves. The cost:
-two types that print alike and are declared at one position are one type to a `static_assert`. It
-takes a macro that expands to two closures to produce that.
+type is therefore an address at run time, and during constant evaluation it is decided by the
+language itself: every type has a function that throws a tag of the type, and a type recognises
+its own tag by catching it (exceptions during constant evaluation, P3068). Both are exact.
+
+Rejected, after a review found what it costs: an identity text, made of the printed name of the
+type and the positions of the declarations in it. Two types can print alike without any position
+to tell them apart (`template <class T, class Tag = decltype([] {})> struct Strong`, used twice),
+and a `static_assert` then passed a module that lacked a binding. And the position of a class is
+another one in a translation unit that sees only its forward declaration, so two units computed
+two descriptions of one type, which is a violation of the one-definition rule with visible
+consequences. What a descriptor holds now is the same in every unit: the printed name, a hash of
+it, and two functions. The price is that the library needs exceptions: it cannot be built with
+`-fno-exceptions`, which it could not before either, because provisioning catches what
+constructors throw.
 
 Rejected: the address during constant evaluation where the compiler accepts it, and the text
 otherwise. A program would then mean one thing in an ordinary build and another under the
