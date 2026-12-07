@@ -223,13 +223,12 @@ template <class K, class X> struct Install {
                 return nullptr;
             }
             S* resource = std::launder(static_cast<S*>(at));
+            // Two registrations, which run in the reverse order: the release function first, then
+            // the destructor of the value, also when the release function throws. What either of
+            // them throws is reported on its own.
+            storage.own(resource, [](void* kept) { std::destroy_at(static_cast<S*>(kept)); });
             storage.own(resource, [](void* kept) {
                 S* r = static_cast<S*>(kept);
-                // the value is destroyed also when its release function throws
-                struct Destroy {
-                    S* object;
-                    ~Destroy() { std::destroy_at(object); }
-                } destroy{r};
                 if (r->release) {
                     r->release(r->value);
                 }
