@@ -15,6 +15,7 @@
 
 #include "dicxx/axis.hpp"
 #include "dicxx/detail/rc.hpp"
+#include "dicxx/detail/sanitizer.hpp"
 #include "dicxx/detail/text.hpp"
 #include "dicxx/functoid.hpp"
 #include "dicxx/key.hpp"
@@ -78,9 +79,19 @@ struct SetOps {
     void (*add)(void* set, void* element) = nullptr;
 };
 
+// destroy ends the life of an object that lives in the memory of a locator. Its bytes hold nothing
+// from then on, which the sanitizer is told, also when the destructor throws.
+template <class T> void destroy(T* object) {
+    struct Mark {
+        const void* memory;
+        ~Mark() { mark_unusable(memory, sizeof(T)); }
+    } mark{object};
+    std::destroy_at(object);
+}
+
 template <class T> void* create_set(Storage& storage) {
     Set<T>* set = ::new (storage.allocate(sizeof(Set<T>), alignof(Set<T>))) Set<T>();
-    storage.own(set, [](void* object) { std::destroy_at(static_cast<Set<T>*>(object)); });
+    storage.own(set, [](void* object) { destroy(static_cast<Set<T>*>(object)); });
     return set;
 }
 
@@ -167,7 +178,7 @@ template <class K, class X> consteval std::string_view not_bindable() {
 
 template <class T> void keep(Storage& storage, T* object) {
     if constexpr (!std::is_trivially_destructible_v<T>) {
-        storage.own(object, [](void* kept) { std::destroy_at(static_cast<T*>(kept)); });
+        storage.own(object, [](void* kept) { destroy(static_cast<T*>(kept)); });
     }
 }
 
@@ -228,8 +239,8 @@ template <class K, class X> struct Install {
                 // the value is destroyed also when its release function throws
                 struct Destroy {
                     S* object;
-                    ~Destroy() { std::destroy_at(object); }
-                } destroy{r};
+                    ~Destroy() { destroy(object); }
+                } destroyed{r};
                 if (r->release) {
                     r->release(r->value);
                 }

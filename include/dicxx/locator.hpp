@@ -85,26 +85,43 @@ inline std::string describe_exception(const std::exception_ptr& exception) {
 }
 
 // Arena hands out memory that never moves and is freed all at once.
+//
+// Under AddressSanitizer only the bytes that were handed out are usable: the rest of every chunk,
+// with a gap between any two objects, is marked (see detail/sanitizer.hpp).
 class Arena {
   public:
     Arena() = default;
     Arena(const Arena&) = delete;
     Arena& operator=(const Arena&) = delete;
+    ~Arena() {
+        // the chunks go back to the allocator as ordinary memory
+        for (const Chunk& chunk : chunks_) {
+            mark_usable(chunk.memory.get(), chunk.size);
+        }
+    }
 
     void* allocate(std::size_t size, std::size_t alignment) {
-        std::size_t offset = aligned(used_, alignment);
-        if (chunks_.empty() || offset + size > capacity_) {
+        alignment = std::max(alignment, sanitizer_alignment);
+        std::size_t offset = aligned(used_ + sanitizer_gap, alignment);
+        if (chunks_.empty() || offset + size > chunks_.back().size) {
             // an object that needs more than a chunk gets a chunk of its own size
-            capacity_ = std::max(chunk_size, size + alignment);
-            chunks_.push_back(std::make_unique<std::byte[]>(capacity_));
-            used_ = 0;
-            offset = aligned(0, alignment);
+            const std::size_t capacity = std::max(chunk_size, size + alignment + sanitizer_gap);
+            chunks_.push_back(Chunk{std::make_unique<std::byte[]>(capacity), capacity});
+            mark_unusable(chunks_.back().memory.get(), capacity);
+            offset = aligned(sanitizer_gap, alignment);
         }
         used_ = offset + size;
-        return chunks_.back().get() + offset;
+        void* memory = chunks_.back().memory.get() + offset;
+        mark_usable(memory, size);
+        return memory;
     }
 
   private:
+    struct Chunk {
+        std::unique_ptr<std::byte[]> memory;
+        std::size_t size;
+    };
+
     static constexpr std::size_t chunk_size = 4096;
 
     // aligned returns the first offset at or after `offset` at which the current chunk is aligned.
@@ -112,13 +129,13 @@ class Arena {
         if (chunks_.empty()) {
             return 0;
         }
-        const auto base = reinterpret_cast<std::uintptr_t>(chunks_.back().get());
+        const auto base = reinterpret_cast<std::uintptr_t>(chunks_.back().memory.get());
         const std::uintptr_t address = (base + offset + alignment - 1) / alignment * alignment;
         return static_cast<std::size_t>(address - base);
     }
 
-    std::vector<std::unique_ptr<std::byte[]>> chunks_;
-    std::size_t capacity_ = 0;
+    std::vector<Chunk> chunks_;
+    // used_ is the number of bytes of the last chunk that are taken
     std::size_t used_ = 0;
 };
 
