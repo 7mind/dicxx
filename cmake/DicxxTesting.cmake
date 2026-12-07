@@ -36,3 +36,15 @@ function(dicxx_add_test name)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/tests)
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
+
+# dicxx_decompress(<target> <input.gz> <output>): a target that makes <output> from <input.gz>.
+# Recorded corpora are stored compressed; the tests read the text.
+find_program(DICXX_GZIP gzip REQUIRED)
+function(dicxx_decompress target input output)
+    add_custom_command(
+        OUTPUT ${output}
+        COMMAND sh -c "'${DICXX_GZIP}' -dc '${input}' > '${output}'"
+        DEPENDS ${input}
+        VERBATIM)
+    add_custom_target(${target} DEPENDS ${output})
+endfunction()
