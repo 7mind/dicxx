@@ -296,9 +296,9 @@ TEST(a_subcontext_needs_no_local_dependencies) {
 
 // TestSubcontextSelfReference: "support self references".
 TEST(a_component_of_a_run_starts_further_runs) {
-    // the subcontext is available inside its own module
-    const auto recursive = make<LocalRecursive>().from([](Arg value, const Subcontext<int>& self) {
-        return LocalRecursive{value, [&self](Arg next) {
+    // the subcontext is available inside its own module; the service keeps a copy of it
+    const auto recursive = make<LocalRecursive>().from([](Arg value, Subcontext<int> self) {
+        return LocalRecursive{value, [self](Arg next) {
                                   return self.run([](int sum) { return sum; }, local(next))
                                       .transform_error(&RunError::to_string);
                               }};
@@ -375,6 +375,28 @@ TEST(a_value_is_a_local_dependency) {
     int minus = -1;
     CHECK_EQ(run_sub<int>(sub, local("arg", plus)), local_sum_of(plus));
     CHECK_EQ(run_sub<int>(sub, local("arg", minus)), local_sum_of(minus));
+}
+
+// No Go test: there a local dependency is a value that the run copies, here it is the object of
+// the caller, under the key of the type that the caller names.
+TEST(a_local_dependency_is_the_object_of_the_caller) {
+    const Module app = module(make_subcontext<int>(Module()).extract_with(&local_sum).local<LocalService>());
+    const Locator context = must_produce(app, Activation(), roots<Subcontext<int>>());
+    const Subcontext<int>& sub = context.get<Subcontext<int>>();
+    const GlobalServiceDependency dependency;
+    const GlobalService main(dependency);
+    LocalServiceGood good(main, Arg{1});
+    // the key is the type that the caller names: the interface, not the class of the object
+    LocalService& service = good;
+    CHECK_EQ(run_sub<int>(sub, local(service)), local_sum_of(1));
+    CHECK_EQ(failure_text(sub.run([](int) {}, local(good))),
+             "dicxx::Subcontext<int>: fixtures::LocalServiceGood is not declared as a local dependency");
+
+    const Module direct = module(make_subcontext<LocalService>(Module()).local<LocalService>());
+    const Locator holder = must_produce(direct, Activation(), roots<Subcontext<LocalService>>());
+    const auto same = holder.get<Subcontext<LocalService>>().run(
+        [&service](const LocalService& made) { return &made == &service; }, local(service));
+    CHECK(value_of(same));
 }
 
 // ---- what a run owns and what it shares ----
