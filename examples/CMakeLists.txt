@@ -15,6 +15,12 @@ endfunction()
 dicxx_add_example(quickstart quickstart/main.cpp)
 dicxx_example_output(quickstart)
 
+# README.md quotes the quickstart and what it prints
+add_test(NAME readme.quotes.quickstart
+    COMMAND ${CMAKE_COMMAND} -DDOCUMENT=${PROJECT_SOURCE_DIR}/README.md
+            "-DQUOTED=${CMAKE_CURRENT_SOURCE_DIR}/quickstart/main.cpp;${CMAKE_CURRENT_SOURCE_DIR}/quickstart/output.txt"
+            -P ${PROJECT_SOURCE_DIR}/cmake/CheckQuoted.cmake)
+
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/shop/CMakeLists.txt)
     add_subdirectory(shop)
 endif()

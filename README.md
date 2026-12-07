@@ -1,14 +1,202 @@
 # dicxx: distage for C++26
 
 A port of [distage](https://izumi.7mind.io/distage/), the dependency injection library of the Scala
-project [Izumi](https://github.com/7mind/izumi), to C++26, following its Go port
-[Gore](https://github.com/7mind/gore).
+project [Izumi](https://github.com/7mind/izumi), to C++26. It follows the Go port,
+[Gore](https://github.com/7mind/gore), and adds what C++26 makes possible: the dependencies of a
+constructor are read by static reflection, and the same planner and verifier that run in the
+program run inside the compiler.
 
-**Status:** under construction. This file is rewritten when the library is usable.
+A module describes not one object graph but a family of them. **Axes** name the ways in which an
+application can be assembled (`repo: prod | dummy`), bindings say under which choices they apply,
+and an **activation** picks the choices when the program starts. From the components asked for,
+the **roots**, a planner selects the bindings that the activation leaves, in the order in which
+they must be constructed, and constructs nothing else.
 
-It needs GCC 16 with `-std=c++26 -freflection`; see
-[docs/upstream-reference.md](docs/upstream-reference.md) for the toolchain and for the language
-facilities the library relies on.
+The point of the design: whether **every** activation gives a plan is a question about the module,
+and it can be answered before anything runs. dicxx answers it in a `static_assert`.
+
+```cpp
+constexpr dicxx::StaticReport wiring = dicxx::verify_static(app, dicxx::Verification().roots<Service>());
+static_assert(wiring.ok, wiring.message);
+```
+
+One executable still contains all assemblies and chooses among them at startup. What the compiler
+has established is that none of them is broken.
+
+## Quickstart
+
+`examples/quickstart/main.cpp`, complete:
+
+```cpp
+// The idea of distage in one file: an application that can be assembled in two ways, a check of
+// both by the compiler, and a run of each.
+#include <print>
+#include <string>
+
+#include "dicxx/dicxx.hpp"
+
+// The application. Its types and constructors do not refer to the library.
+
+struct Repository {
+    virtual ~Repository() = default;
+    virtual std::string describe() const = 0;
+};
+
+struct Config {
+    std::string dsn;
+};
+
+// Postgres holds a connection for as long as it lives.
+class Postgres : public Repository {
+  public:
+    explicit Postgres(const Config& config) : dsn_(config.dsn) { std::println("connect to {}", dsn_); }
+    ~Postgres() override { std::println("disconnect from {}", dsn_); }
+    std::string describe() const override { return "postgres at " + dsn_; }
+
+  private:
+    std::string dsn_;
+};
+
+class InMemory : public Repository {
+  public:
+    std::string describe() const override { return "memory"; }
+};
+
+class Service {
+  public:
+    explicit Service(Repository& repository) : repository_(repository) {}
+    void serve() const { std::println("serving from {}", repository_.describe()); }
+
+  private:
+    Repository& repository_;
+};
+
+// The ways to assemble it: one axis with two choices, and a binding of the repository for each.
+
+enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
+
+constexpr dicxx::Module app() {
+    using namespace dicxx;
+    return module(
+        make<Repository>().tagged(Repo::prod).from<Postgres>(),
+        make<Repository>().tagged(Repo::dummy).from<InMemory>(),
+        make<Service>());
+}
+
+// app has a mistake that shows only in production: nothing binds Config.
+constexpr dicxx::Module fixed() {
+    using namespace dicxx;
+    return module(app(), make<Config>().from_value(Config{"db.internal/shop"}));
+}
+
+// Verification runs inside the compiler and constructs nothing. Were `mistake` asserted like
+// `wiring`, the build would stop, with the report that main prints first as the message.
+constexpr dicxx::StaticReport mistake = dicxx::verify_static(app, dicxx::Verification().roots<Service>());
+static_assert(!mistake.ok);
+
+constexpr dicxx::StaticReport wiring = dicxx::verify_static(fixed, dicxx::Verification().roots<Service>());
+static_assert(wiring.ok, wiring.message);
+
+int main() {
+    using namespace dicxx;
+    std::println("{}", mistake.message);
+
+    // the same verification at run time, for a module that is known only then
+    std::println("{}", verify(fixed(), Verification().roots<Service>()).to_string());
+
+    // run plans what the function needs, constructs it, calls the function and destroys
+    // everything. The in-memory assembly never touches Config or Postgres.
+    Injector injector;
+    for (Repo repo : {Repo::dummy, Repo::prod}) {
+        auto served = injector.run(fixed(), Activation{repo}, [](Service& service) { service.serve(); });
+        if (!served.has_value()) {
+            std::println(stderr, "{}", served.error().to_string());
+            return 1;
+        }
+    }
+    return 0;
+}
+```
+
+It prints (`examples/quickstart/output.txt`):
+
+```text
+verification failed: 1 failure, 0 unused bindings
+
+missing binding: Config
+    path: Service -> Repository -> Config
+    needed by:
+        make Repository {repo:prod} := Postgres(Config) -> Postgres (quickstart/main.cpp:51)
+    under: repo:prod
+    counterexample: repo:prod
+verification passed: every permitted activation gives a plan (5 pairs of a key and a partial activation examined)
+serving from memory
+connect to db.internal/shop
+serving from postgres at db.internal/shop
+disconnect from db.internal/shop
+```
+
+The first report is that of the module with the mistake: only the production assembly lacks
+`Config`, and the report says under which choice, by which path and for which binding. Asserted in
+a `static_assert`, the same report is the compiler's error message, and the program is not built.
+
+`examples/shop` is a larger application: three axes, sets, a modification, assisted injection, a
+subcontext per request, and settings that its surroundings supply. Its eight assemblies are
+verified by the compiler, and its tests run three of them.
+
+## What there is
+
+- **Functoids.** `dicxx::Functoid<T>` is a function together with the list of what it needs. It is
+  read by reflection from a free function, a closure, a constructor or an aggregate, of any arity,
+  and calls it directly. Functoids compose: `map`, `map2`, `zip`, `ap`, `flat_ap`.
+- **Ordinary classes.** A constructor needs no macro, no base class and no registration, and the
+  code of an application need not include the library. A dependency is named with
+  `[[=dicxx::named("primary")]]` on the parameter, or from outside on the binding.
+- **Axes and activations.** An axis is an enumeration; a choice is an enumerator. Bindings are
+  selected by strict inclusion of their tags, as in distage.
+- **Modules.** `make<T>()`, sets with `many<T>()`, modifications with `modify<T>()`, overriding,
+  composition. A module is an immutable value that a `constexpr` function builds.
+- **Planning.** `plan(module, activation, roots)` gives an inspectable `Plan` or every reason why
+  there is none, each with the path from a root.
+- **Verification.** `verify` answers exactly whether planning succeeds under every permitted
+  activation, with a counterexample for each failure and a list of bindings that can never be
+  selected. It does not enumerate the activations.
+- **The same inside the compiler.** `verify_static` and `plan_static` are those two functions
+  evaluated during constant evaluation: one implementation, two times at which it runs.
+- **Ownership by RAII.** A locator owns its components and destroys them in the reverse order of
+  construction, also when provisioning fails halfway. A component is constructed in place, has one
+  address for its whole life and need be neither copyable nor movable. A binding of an interface
+  to an implementation adjusts the pointer.
+- **Subcontexts** for what lives shorter than the application, and **factories** for assisted
+  injection.
+- **Errors as values.** `std::expected` throughout; an exception of a constructor becomes a
+  provisioning error after everything made so far was destroyed.
+
+## Using it
+
+The library is header-only and needs GCC 16 with `-std=c++26 -freflection`
+([docs/upstream-reference.md](docs/upstream-reference.md) has the toolchain and the language
+facilities it relies on).
+
+```cmake
+add_subdirectory(dicxx)
+target_link_libraries(app PRIVATE dicxx::dicxx)
+```
+
+```cpp
+#include "dicxx/dicxx.hpp"
+```
+
+## Documentation
+
+- [docs/activation-semantics.md](docs/activation-semantics.md): which binding is selected, what
+  verification proves, and how the agreement with distage and with Gore is checked.
+- [docs/architecture.md](docs/architecture.md): the phases, the headers, how a definition becomes a
+  component.
+- [docs/design-decisions.md](docs/design-decisions.md): what was decided and rejected, what is not
+  ported, and the known limits.
+- [docs/upstream-reference.md](docs/upstream-reference.md): the revisions of the references, the
+  compiler, and what the probes showed about it.
 
 ## Development
 
@@ -18,3 +206,6 @@ facilities the library relies on.
 cmake --preset default && cmake --build --preset default && ctest --preset default
 cmake --preset sanitize && cmake --build --preset sanitize && ctest --preset sanitize
 ```
+
+The second preset builds everything with AddressSanitizer and UndefinedBehaviorSanitizer.
+`nix build` builds and tests the library the way a consumer of the flake gets it.
