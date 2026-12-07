@@ -137,10 +137,13 @@ class Choice {
         return out;
     }
 
-    // with_index returns another choice of the same axis.
+    // with_index returns another choice of the same axis. An index that the axis has no choice for
+    // gives what a value that is not an enumerator gives: no choice, which is reported where it is
+    // used.
     constexpr Choice with_index(std::int32_t index) const noexcept {
         Choice out = *this;
-        out.index_ = index;
+        const bool inside = index >= 0 && static_cast<std::size_t>(index) < descriptor_->choices.size();
+        out.index_ = inside ? index : not_a_choice;
         return out;
     }
 
