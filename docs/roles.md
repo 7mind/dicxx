@@ -181,8 +181,8 @@ SIGINT and SIGTERM ask the application to stop. After the first signal the two s
 the effect that they had before the launch, so a second one ends the process at once. The handler
 writes one byte to a pipe; a thread reads the pipe and requests the stop. The launcher keeps no
 other mutable state of the program than what the handler needs: the descriptor of the pipe and the
-count of handlers at work, both atomic integers. `roles::main` needs POSIX; the rest of the two
-libraries is standard C++.
+count of handlers at work, both atomic integers. `roles::main` needs POSIX
+(`dicxx/roles/main.hpp`); the other headers of the two libraries are standard C++.
 
 A test launches the application as a user does, without a process: `App::run` takes the command
 line, a `std::stop_token` that requests the stop, and the streams it writes to.
