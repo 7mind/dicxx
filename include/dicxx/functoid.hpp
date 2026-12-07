@@ -1,0 +1,457 @@
+// Functoid: a computation of an X together with the list of components it needs, with the type of
+// what it produces known to the compiler. It is what a binding is made of.
+//
+// The planner reads the dependencies of a functoid and never runs it, so every dependency is
+// declared: a functoid cannot ask for a component while it runs. That is why functoids compose as
+// an applicative (map, map2, zip, ap, flat_ap) and there is no flat-map.
+//
+// A functoid is obtained from an ordinary function, closure or class. Static reflection reads the
+// signature: any number of parameters, their types, and their dicxx::named annotations. The call
+// is generated for that signature; nothing is looked up or converted at run time.
+#pragma once
+
+#include <meta>
+#include <source_location>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "dicxx/detail/reflect.hpp"
+#include "dicxx/provider.hpp"
+
+namespace dicxx {
+
+template <class X> class Functoid;
+
+namespace detail {
+
+template <class T> struct IsFunctoid : std::false_type {};
+template <class X> struct IsFunctoid<Functoid<X>> : std::true_type {};
+
+// forwarded_t is how a produced X is handed to the next step of a composition.
+template <class X>
+using forwarded_t = std::conditional_t<std::is_lvalue_reference_v<X>, X, std::add_rvalue_reference_t<std::remove_cv_t<X>>>;
+
+// ---- calls generated per signature ----
+
+template <std::meta::info Function, class Params, class Indices> struct FunctionCall;
+template <std::meta::info Function, class... Ps, std::size_t... Is>
+struct FunctionCall<Function, TypeList<Ps...>, std::index_sequence<Is...>> {
+    static bool call(const ProviderState*, const Invocation& invocation, void* result) {
+        return emplace_result(invocation, result, [&]() -> decltype(auto) {
+            return [:Function:](pass_argument<Ps>(invocation.arguments[Is])...);
+        });
+    }
+};
+
+template <class Callable, class Params, class Indices> struct ObjectCall;
+template <class Callable, class... Ps, std::size_t... Is>
+struct ObjectCall<Callable, TypeList<Ps...>, std::index_sequence<Is...>> {
+    static bool call(const ProviderState* state, const Invocation& invocation, void* result) {
+        const Callable& callable = static_cast<const StateOf<Callable>*>(state)->value;
+        return emplace_result(invocation, result, [&]() -> decltype(auto) {
+            return callable(pass_argument<Ps>(invocation.arguments[Is])...);
+        });
+    }
+};
+
+template <class T, bool Aggregate, class Params, class Indices> struct ConstructCall;
+template <class T, bool Aggregate, class... Ps, std::size_t... Is>
+struct ConstructCall<T, Aggregate, TypeList<Ps...>, std::index_sequence<Is...>> {
+    static bool call(const ProviderState*, const Invocation& invocation, void* result) {
+        if constexpr (Aggregate) {
+            ::new (result) T{pass_argument<Ps>(invocation.arguments[Is])...};
+        } else {
+            ::new (result) T(pass_argument<Ps>(invocation.arguments[Is])...);
+        }
+        return true;
+    }
+};
+
+template <class V> struct ValueCall {
+    static bool call(const ProviderState* state, const Invocation&, void* result) {
+        ::new (result) V(static_cast<const StateOf<V>*>(state)->value);
+        return true;
+    }
+};
+
+template <class T> struct ReferenceCall {
+    static bool call(const ProviderState* state, const Invocation&, void* result) {
+        ::new (result) T*(static_cast<const StateOf<T*>*>(state)->value);
+        return true;
+    }
+};
+
+template <class T> struct IdentityCall {
+    static bool call(const ProviderState*, const Invocation& invocation, void* result) {
+        ::new (result) T*(static_cast<T*>(invocation.arguments[0]));
+        return true;
+    }
+};
+
+// ---- compositions ----
+
+template <class G> struct MapState final : ProviderState {
+    ProviderCall inner;
+    Rc<ProviderState> inner_state;
+    G g;
+    constexpr MapState(ProviderCall inner_call, Rc<ProviderState> state, G function)
+        : inner(inner_call), inner_state(std::move(state)), g(std::move(function)) {}
+};
+
+template <class X, class G> struct MapCall {
+    static bool call(const ProviderState* state, const Invocation& invocation, void* result) {
+        const auto& s = *static_cast<const MapState<G>*>(state);
+        Temporary<X> value;
+        if (!s.inner(s.inner_state.get(), invocation, value.storage())) {
+            return false;
+        }
+        value.mark_constructed();
+        if constexpr (std::is_void_v<X>) {
+            return emplace_result(invocation, result, [&]() -> decltype(auto) { return s.g(); });
+        } else {
+            return emplace_result(invocation, result, [&]() -> decltype(auto) { return s.g(value.forward()); });
+        }
+    }
+};
+
+template <class G> struct Map2State final : ProviderState {
+    ProviderCall first;
+    Rc<ProviderState> first_state;
+    // the second computation receives the arguments after those of the first
+    std::size_t first_arity;
+    ProviderCall second;
+    Rc<ProviderState> second_state;
+    G g;
+    constexpr Map2State(ProviderCall first_call, Rc<ProviderState> first_s, std::size_t arity, ProviderCall second_call,
+                        Rc<ProviderState> second_s, G function)
+        : first(first_call), first_state(std::move(first_s)), first_arity(arity), second(second_call),
+          second_state(std::move(second_s)), g(std::move(function)) {}
+};
+
+template <class A, class B, class G> struct Map2Call {
+    static bool call(const ProviderState* state, const Invocation& invocation, void* result) {
+        const auto& s = *static_cast<const Map2State<G>*>(state);
+        Temporary<A> a;
+        if (!s.first(s.first_state.get(), invocation, a.storage())) {
+            return false;
+        }
+        a.mark_constructed();
+        const Invocation rest{invocation.arguments + s.first_arity, invocation.failure};
+        Temporary<B> b;
+        if (!s.second(s.second_state.get(), rest, b.storage())) {
+            return false;
+        }
+        b.mark_constructed();
+        return emplace_result(invocation, result, [&]() -> decltype(auto) { return s.g(a.forward(), b.forward()); });
+    }
+};
+
+template <class A, class B> struct MakePair {
+    constexpr std::pair<A, B> operator()(forwarded_t<A> a, forwarded_t<B> b) const {
+        return std::pair<A, B>(std::forward<forwarded_t<A>>(a), std::forward<forwarded_t<B>>(b));
+    }
+};
+
+// Apply calls a produced function with a produced argument.
+template <class F, class A> struct Apply {
+    constexpr decltype(auto) operator()(forwarded_t<F> f, forwarded_t<A> a) const {
+        return std::forward<forwarded_t<F>>(f)(std::forward<forwarded_t<A>>(a));
+    }
+};
+template <class A, class F> struct ApplyFlipped {
+    constexpr decltype(auto) operator()(forwarded_t<A> a, forwarded_t<F> f) const {
+        return std::forward<forwarded_t<F>>(f)(std::forward<forwarded_t<A>>(a));
+    }
+};
+
+// ---- signatures that reflection cannot name ----
+
+template <class F> struct FunctionPointerTraits {
+    static constexpr bool is_function_pointer = false;
+};
+template <class R, class... Ps> struct FunctionPointerTraits<R (*)(Ps...)> {
+    static constexpr bool is_function_pointer = true;
+    using Result = R;
+    using Params = TypeList<Ps...>;
+};
+template <class R, class... Ps> struct FunctionPointerTraits<R (*)(Ps...) noexcept> {
+    static constexpr bool is_function_pointer = true;
+    using Result = R;
+    using Params = TypeList<Ps...>;
+};
+
+template <class... Ps> consteval bool check_parameters(TypeList<Ps...>) { return (check_parameter<Ps>() && ...); }
+
+template <class... Ps> constexpr std::index_sequence_for<Ps...> indices_of(TypeList<Ps...>);
+template <class Params> using indices_t = decltype(indices_of(Params{}));
+
+// no_names is the list of names of a signature whose parameters cannot be annotated.
+template <std::size_t N> consteval std::span<const char* const> no_names() {
+    return std::define_static_array(std::vector<const char*>(N, std::define_static_string(std::string_view())));
+}
+
+// function_of turns the template argument of functoid<F>() into the reflection of a function.
+template <auto Function> consteval std::meta::info function_of() {
+    using Argument = decltype(Function);
+    if constexpr (std::same_as<Argument, std::meta::info>) {
+        return Function;
+    } else if constexpr (std::is_pointer_v<Argument> && std::is_function_v<std::remove_pointer_t<Argument>>) {
+        return std::meta::reflect_function(*Function);
+    } else {
+        return std::meta::info{};
+    }
+}
+
+// free_function reports whether a reflection is one of a function that can be called without an
+// object.
+consteval bool free_function(std::meta::info function) {
+    return function != std::meta::info{} && std::meta::is_function(function) &&
+           (!std::meta::is_class_member(function) || std::meta::is_static_member(function));
+}
+
+template <class T> inline constexpr ConstructionChoice construction_of = choose_construction(^^T);
+
+template <class T> consteval std::string_view construction_defect() {
+    switch (construction_of<T>.how) {
+    case Construction::abstract_type:
+        return diagnostic(type_name<T>(), " is abstract and cannot be constructed: bind an implementation of it");
+    case Construction::no_public_constructor:
+        return diagnostic(type_name<T>(), " has no public constructor that components could be passed to");
+    case Construction::several_constructors:
+        return diagnostic(type_name<T>(), " has several constructors: annotate the one to use with [[=dicxx::inject]], "
+                                          "or bind the type with a function");
+    case Construction::several_marked_constructors:
+        return diagnostic(type_name<T>(), " has several constructors annotated with [[=dicxx::inject]]");
+    case Construction::aggregate_with_bases:
+        return diagnostic(type_name<T>(), " is an aggregate with base classes: give it a constructor, or bind it with a "
+                                          "function");
+    case Construction::not_a_class:
+        return diagnostic(type_name<T>(), " is not a class: bind it with a value or with a function");
+    case Construction::constructor:
+    case Construction::aggregate:
+        break;
+    }
+    return diagnostic(type_name<T>(), " can be constructed");
+}
+
+}  // namespace detail
+
+// Functoid is a value: every operation returns a new functoid and leaves its receiver unchanged.
+//
+// X is the produced type as the underlying function declares it, without std::expected: a class
+// type for a value, U& for a reference to an object that lives elsewhere, a smart pointer. What a
+// binding makes of it is decided where the functoid is bound to a key.
+template <class X> class Functoid {
+  public:
+    using produced_type = X;
+
+    constexpr explicit Functoid(Provider provider) : provider_(std::move(provider)) {}
+
+    // provider returns the type-erased form of the functoid.
+    constexpr const Provider& provider() const noexcept { return provider_; }
+
+    // map transforms the produced value. The dependencies stay the same. The function receives an
+    // rvalue of a produced value, or the reference of a produced reference; it may itself return a
+    // std::expected.
+    template <class G> constexpr auto map(G g) const {
+        using Result = std::conditional_t<std::is_void_v<X>, std::invoke_result<const G&>,
+                                          std::invoke_result<const G&, detail::forwarded_t<X>>>::type;
+        static_assert(detail::check_result<Result>());
+        using Y = detail::produced_t<Result>;
+        Provider mapped(provider_.params(), type_id<Y>(), detail::text(provider_.name()), provider_.origin(),
+                        &detail::MapCall<X, G>::call,
+                        detail::Rc<detail::MapState<G>>::make(provider_.call(), provider_.state(), std::move(g)));
+        return Functoid<Y>(inherit_defects(std::move(mapped), provider_));
+    }
+
+    // map2 combines the values of two functoids. The result depends on everything either of them
+    // depends on; both computations run, even when they are the same functoid.
+    template <class B, class G> constexpr auto map2(const Functoid<B>& other, G g) const {
+        using Result = std::invoke_result_t<const G&, detail::forwarded_t<X>, detail::forwarded_t<B>>;
+        static_assert(detail::check_result<Result>());
+        using Y = detail::produced_t<Result>;
+        const Provider& second = other.provider();
+        std::vector<Param> params = provider_.params();
+        params.insert(params.end(), second.params().begin(), second.params().end());
+        Provider combined(std::move(params), type_id<Y>(), detail::text(provider_.name()) + " & " + detail::text(second.name()),
+                          provider_.origin(), &detail::Map2Call<X, B, G>::call,
+                          detail::Rc<detail::Map2State<G>>::make(provider_.call(), provider_.state(),
+                                                                 provider_.params().size(), second.call(), second.state(),
+                                                                 std::move(g)));
+        return Functoid<Y>(inherit_defects(inherit_defects(std::move(combined), provider_), second));
+    }
+
+    // zip pairs the values of two functoids.
+    template <class B> constexpr Functoid<std::pair<X, B>> zip(const Functoid<B>& other) const {
+        return map2(other, detail::MakePair<X, B>{});
+    }
+
+    // ap applies the function that this functoid produces to the value that another produces.
+    template <class A> constexpr auto ap(const Functoid<A>& argument) const {
+        return map2(argument, detail::Apply<X, A>{});
+    }
+
+    // flat_ap applies to the value of this functoid a function that another functoid produces; it
+    // is ap with the operands the other way round, and distage's flatAp. It post-processes a value
+    // with the help of further components: the other functoid declares them as its dependencies.
+    template <class F> constexpr auto flat_ap(const Functoid<F>& function) const {
+        return map2(function, detail::ApplyFlipped<X, F>{});
+    }
+
+    // add_dependency declares a further dependency. It is constructed before the functoid runs and
+    // is not passed to it.
+    template <component_type T> constexpr Functoid add_dependency() const { return add_dependencies({key_of<T>()}); }
+    template <component_type T> constexpr Functoid add_dependency(std::string_view name) const {
+        return add_dependencies({key_of<T>(name)});
+    }
+    constexpr Functoid add_dependencies(const std::vector<Key>& keys) const {
+        return Functoid(provider_.with_dependencies(keys));
+    }
+
+    // annotate_arg makes the parameter at a position depend on a named component. Positions are
+    // those of provider().params(); for an ordinary function they are the positions of its
+    // parameters. It serves functions whose declaration cannot carry dicxx::named.
+    constexpr Functoid annotate_arg(std::size_t index, std::string_view name) const {
+        return Functoid(provider_.with_argument_name(index, name));
+    }
+
+    // annotate_type makes the single unnamed parameter that takes the component T depend on a
+    // named component. It is a defect if no parameter or more than one takes a T: use annotate_arg.
+    template <component_type T> constexpr Functoid annotate_type(std::string_view name) const {
+        return Functoid(provider_.with_type_name(type_id<T>(), name));
+    }
+
+  private:
+    static constexpr Provider inherit_defects(Provider to, const Provider& from) {
+        for (const std::string& defect : from.defects()) {
+            to = to.with_defect(defect);
+        }
+        return to;
+    }
+
+    Provider provider_;
+};
+
+// functoid<&f>() makes a functoid from a free function or a static member function, given as a
+// constant pointer or as a reflection (functoid<^^f>()). The declaration is read: the parameters
+// may carry dicxx::named.
+template <auto Function> constexpr auto functoid(std::source_location origin = std::source_location::current()) {
+    static constexpr std::meta::info function = detail::function_of<Function>();
+    static_assert(detail::free_function(function),
+                  "dicxx: functoid<F>() takes a free function or a static member function, as a pointer or as a "
+                  "reflection; wrap a member function in a lambda");
+    using Params = [:detail::parameter_list_of(function):];
+    using Result = [:std::meta::return_type_of(function):];
+    static_assert(detail::check_parameters(Params{}));
+    static_assert(detail::check_result<Result>());
+    using X = detail::produced_t<Result>;
+    return Functoid<X>(Provider(detail::describe_parameters(Params{}, detail::parameter_names_of(function)), type_id<X>(),
+                                detail::text(detail::qualified_name_of(function)), origin,
+                                &detail::FunctionCall<function, Params, detail::indices_t<Params>>::call, {}));
+}
+
+// functoid(callable) makes a functoid from a closure or another function object, which is read by
+// reflection like a function, or from a pointer to a function, whose type gives the parameters but
+// no names. A functoid is returned as it is.
+//
+// The callable is kept in the functoid and called through a const reference: one functoid may be
+// run many times, from several threads.
+template <class Callable>
+constexpr auto functoid(Callable callable, std::source_location origin = std::source_location::current()) {
+    if constexpr (detail::IsFunctoid<Callable>::value) {
+        return callable;
+    } else if constexpr (detail::FunctionPointerTraits<Callable>::is_function_pointer) {
+        using Traits = detail::FunctionPointerTraits<Callable>;
+        using Params = typename Traits::Params;
+        static_assert(detail::check_parameters(Params{}));
+        static_assert(detail::check_result<typename Traits::Result>());
+        using X = detail::produced_t<typename Traits::Result>;
+        return Functoid<X>(
+            Provider(detail::describe_parameters(Params{}, detail::no_names<Params::size>()), type_id<X>(),
+                     detail::text(detail::type_name<Callable>()), origin,
+                     &detail::ObjectCall<Callable, Params, detail::indices_t<Params>>::call,
+                     detail::Rc<detail::StateOf<Callable>>::make(callable)));
+    } else {
+        static_assert(std::is_class_v<Callable>,
+                      detail::diagnostic("a functoid is made from a function, a closure or a function object; ",
+                                         detail::type_name<Callable>(), " is none of them"));
+        static constexpr detail::CallOperator op = detail::call_operator_of(^^Callable);
+        static_assert(op.functions == 1,
+                      detail::diagnostic(detail::type_name<Callable>(),
+                                         op.has_template
+                                             ? " has a call operator template (a generic lambda?): its parameters "
+                                               "cannot be read; declare their types"
+                                             : (op.functions == 0 ? " has no call operator"
+                                                                  : " has several call operators: wrap the one to use in "
+                                                                    "a lambda")));
+        static_assert(std::meta::is_const(op.function) || std::meta::is_static_member(op.function),
+                      detail::diagnostic("the call operator of ", detail::type_name<Callable>(),
+                                         " is not const (a mutable lambda?): a functoid may run many times and must "
+                                         "not change its own state"));
+        using Params = [:detail::parameter_list_of(op.function):];
+        using Result = [:std::meta::return_type_of(op.function):];
+        static_assert(detail::check_parameters(Params{}));
+        static_assert(detail::check_result<Result>());
+        using X = detail::produced_t<Result>;
+        return Functoid<X>(Provider(detail::describe_parameters(Params{}, detail::parameter_names_of(op.function)),
+                                    type_id<X>(), detail::text(detail::type_name<Callable>()), origin,
+                                    &detail::ObjectCall<Callable, Params, detail::indices_t<Params>>::call,
+                                    detail::Rc<detail::StateOf<Callable>>::make(std::move(callable))));
+    }
+}
+
+// constructor<T>() makes a functoid that constructs a T in place from components: with the
+// constructor annotated with dicxx::inject, else, for an aggregate, with one component per data
+// member, else with the only public constructor. T needs neither a copy nor a move constructor.
+template <class T> constexpr Functoid<T> constructor(std::source_location origin = std::source_location::current()) {
+    static constexpr detail::Construction how = detail::construction_of<T>.how;
+    if constexpr (how == detail::Construction::constructor) {
+        static constexpr std::meta::info chosen = detail::construction_of<T>.constructor;
+        using Params = [:detail::parameter_list_of(chosen):];
+        static_assert(detail::check_parameters(Params{}));
+        return Functoid<T>(Provider(detail::describe_parameters(Params{}, detail::parameter_names_of(chosen)), type_id<T>(),
+                                    detail::text(detail::type_name<T>()), origin,
+                                    &detail::ConstructCall<T, false, Params, detail::indices_t<Params>>::call, {}));
+    } else if constexpr (how == detail::Construction::aggregate) {
+        using Members = [:detail::member_list_of(^^T):];
+        static_assert(detail::check_parameters(Members{}));
+        return Functoid<T>(Provider(detail::describe_parameters(Members{}, detail::member_names_of(^^T)), type_id<T>(),
+                                    detail::text(detail::type_name<T>()), origin,
+                                    &detail::ConstructCall<T, true, Members, detail::indices_t<Members>>::call, {}));
+    } else {
+        static_assert(false, detail::construction_defect<T>());
+    }
+}
+
+// pure is the functoid that needs nothing and produces a copy of the value on every run.
+template <class V>
+    requires std::copy_constructible<V> && component_type<V>
+constexpr Functoid<V> pure(V value, std::source_location origin = std::source_location::current()) {
+    return Functoid<V>(Provider({}, type_id<V>(), "value", origin, &detail::ValueCall<V>::call,
+                                detail::Rc<detail::StateOf<V>>::make(std::move(value))));
+}
+
+// reference is the functoid that needs nothing and produces a reference to an object that lives
+// elsewhere and outlives everything made from the functoid.
+template <component_type T>
+constexpr Functoid<T&> reference(T& object, std::source_location origin = std::source_location::current()) {
+    return Functoid<T&>(Provider({}, type_id<T&>(), "reference", origin, &detail::ReferenceCall<T>::call,
+                                 detail::Rc<detail::StateOf<T*>>::make(std::addressof(object))));
+}
+
+// identity summons the component of a key: it produces a reference to it.
+template <component_type T>
+constexpr Functoid<T&> identity(std::source_location origin = std::source_location::current()) {
+    return Functoid<T&>(Provider({Param{key_of<T>(), ParamKind::dependency}}, type_id<T&>(), "identity", origin,
+                                 &detail::IdentityCall<T>::call, {}));
+}
+template <component_type T>
+constexpr Functoid<T&> identity(std::string_view name, std::source_location origin = std::source_location::current()) {
+    return Functoid<T&>(Provider({Param{key_of<T>(name), ParamKind::dependency}}, type_id<T&>(), "identity", origin,
+                                 &detail::IdentityCall<T>::call, {}));
+}
+
+}  // namespace dicxx

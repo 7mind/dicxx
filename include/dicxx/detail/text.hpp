@@ -9,6 +9,16 @@
 
 namespace dicxx::detail {
 
+// text copies characters into a string.
+//
+// It exists for constant evaluation under -fsanitize=undefined, where GCC does not accept a
+// comparison of the address of a static object with nullptr as a constant expression. The
+// constructors of std::string from a pointer make that comparison, and so does appending when the
+// string has to grow. A text that std::define_static_string produced therefore goes through this
+// function before it is stored or appended: the constructor from a range of iterators does not
+// compare.
+constexpr std::string text(std::string_view characters) { return std::string(characters.begin(), characters.end()); }
+
 // decimal renders an integer.
 template <std::integral T> constexpr std::string decimal(T value) {
     if (value == 0) {
@@ -39,7 +49,7 @@ template <class Range> constexpr std::string join(const Range& parts, std::strin
             out += separator;
         }
         first = false;
-        out += part;
+        out += text(std::string_view(part));
     }
     return out;
 }
