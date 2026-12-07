@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <limits>
 #include <map>
 #include <random>
 #include <source_location>
@@ -889,6 +890,10 @@ TEST(an_index_outside_an_axis_is_not_a_choice) {
     }
     CHECK(world.with_index(0) == Choice(World::real));
     CHECK(world.with_index(choices) == world.with_index(-margin));
+    for (const std::int32_t extreme : {std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::max()}) {
+        CHECK(!world.with_index(extreme).valid());
+        CHECK_EQ(world.with_index(extreme).to_string(), "world:?");
+    }
     // the default choice has no axis to take a choice of
     CHECK(!Choice().with_index(0).valid());
     CHECK_EQ(Choice().with_index(0).to_string(), ":?");
@@ -957,6 +962,37 @@ constexpr bool derived_definitions_leave_their_source_as_it_was() {
 
 static_assert(derived_definitions_leave_their_source_as_it_was());
 
+// reassigned grows a definition of every class by assignment and lists what the last values say.
+constexpr std::string reassigned() {
+    const std::array<Choice, 2> steps{Repo::prod, World::mock};
+    const auto keep = [](int&) {};
+    auto base = make<Dsn>();
+    auto bound = make<int>().from_value(1);
+    SetDsl<int> set = many<int>();
+    auto last = many<int>().add_value(0);
+    auto unfinished = modify<int>();
+    auto mod = modify<int>().named("m").by(keep);
+    auto sub = make_subcontext<Dsn>(Module());
+    for (const Choice& step : steps) {
+        base = base.tagged(step);
+        bound = bound.tagged(step).aliased<int>(step.name());
+        set = set.add_value(1);
+        last = last.tagged(step);
+        unfinished = unfinished.tagged(step);
+        mod = mod.tagged(step);
+        sub = sub.tagged(step);
+    }
+    return summary(module(base, bound, set, last.named("last"), unfinished.named("u").by(keep), mod, sub));
+}
+
+constexpr std::string_view reassigned_definitions =
+    "make fixtures::Dsn {repo:prod, world:mock}|make int {repo:prod, world:mock}|make int@prod {repo:prod, world:mock}|"
+    "make int@mock {repo:prod, world:mock}|set dicxx::Set<int>|element dicxx::Set<int>|element dicxx::Set<int>|"
+    "set dicxx::Set<int>@last|element dicxx::Set<int>@last {repo:prod, world:mock}|modify int@u {repo:prod, world:mock}|"
+    "modify int@m {repo:prod, world:mock}|make dicxx::Subcontext<fixtures::Dsn> {repo:prod, world:mock}";
+
+static_assert(reassigned() == reassigned_definitions);
+
 constexpr std::string first_error(const std::vector<DefinitionError>& errors) {
     return errors.empty() ? std::string("valid") : errors[0].message;
 }
@@ -979,4 +1015,5 @@ TEST(definitions_are_the_same_at_run_time_and_during_constant_evaluation) {
                                   "element dicxx::Set<int>@s {repo:dummy}|element dicxx::Set<int>@s|modify int@a");
     CHECK_EQ(overridden(), "element dicxx::Set<int>@s|modify int@k|make int@k|set dicxx::Set<int>@s|element dicxx::Set<int>@s");
     CHECK(derived_definitions_leave_their_source_as_it_was());
+    CHECK_EQ(reassigned(), reassigned_definitions);
 }
