@@ -475,8 +475,9 @@ the selected ones.
 - **A verification that did not finish.** When a budget is exhausted the report is incomplete,
   which is not a success. Inside the compiler the limit on the operations of one constant
   evaluation applies as well (`docs/compiler-support.md`): the check of `examples/shop/launcher.hpp`
-  (six roles over three axes) needs between 10 and 11 million of the 33.5 million operations that
-  GCC 16.2.0 allows by default, measured on 7 December 2026.
+  (six roles over three axes) needs about 10 million of the 33.5 million operations that GCC 16.2.0
+  allows by default. Its translation unit compiles with `-fconstexpr-ops-limit=11000000` and not
+  with `9000000`, measured on 7 December 2026.
 
 The check is stricter than a single launch: a defect of one role under one activation fails the
 check of all of them. The selection and the exclusions are how an application says what it does
