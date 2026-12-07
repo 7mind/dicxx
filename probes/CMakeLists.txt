@@ -6,6 +6,7 @@ set(DICXX_PROBES
     function_parameters
     constructors
     annotations
+    parameter_annotations
     expansion_statements
     static_storage
     constant_evaluation

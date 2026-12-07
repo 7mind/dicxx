@@ -7,6 +7,10 @@ if(DICXX_SANITIZE)
     target_compile_options(dicxx_warnings INTERFACE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
     target_link_options(dicxx_warnings INTERFACE -fsanitize=address,undefined)
 endif()
+if(DICXX_TSAN)
+    target_compile_options(dicxx_warnings INTERFACE -fsanitize=thread -fno-omit-frame-pointer)
+    target_link_options(dicxx_warnings INTERFACE -fsanitize=thread)
+endif()
 
 # dicxx_add_compile_failure_test(NAME <test> SOURCE <file> EXPECT <text> [DEFINITIONS <name>...])
 #

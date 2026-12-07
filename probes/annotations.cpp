@@ -1,6 +1,7 @@
-// Probe: P3394R4, annotations for reflection, on function parameters, constructor parameters,
-// data members, constructors, types and enumerators. A text in an annotation needs static storage
-// (P3491R3): a pointer to a string literal is not a permitted annotation value.
+// Probe: P3394R4, annotations for reflection, on constructors, data members, types, enumerators
+// and parameters (parameter_annotations.cpp looks at parameters more closely). A text in an
+// annotation needs static storage (P3491R3): a pointer to a string literal is not a permitted
+// annotation value.
 #include <meta>
 #include <string>
 #include <string_view>
