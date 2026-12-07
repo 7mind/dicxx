@@ -44,7 +44,10 @@ outlive the evaluation that made it. `verify_static` therefore returns the verdi
 report (promoted to static storage with `std::define_static_string`), and `plan_static` returns the
 plan as static tables of keys and binding ordinals, which `StaticPlan::thaw` joins with the module
 at run time. A module of another shape is refused: the plan keeps what planning reads from every
-binding, as numbers, names and types, and the types are compared as types.
+binding, as numbers, names and types, and the types are compared as types. What planning does not
+read is no part of the shape: what the providers do, and where a definition stands in its file. So
+a plan made by the compiler is the plan of every module with these bindings, also one that tests
+build with other providers.
 
 **Addresses of static objects are not compared during constant evaluation.** With
 `-fsanitize=undefined` GCC does not accept such comparisons as constant expressions, not even with
