@@ -4,6 +4,7 @@
 #include "dicxx/annotations.hpp"
 #include "dicxx/axis.hpp"
 #include "dicxx/binding.hpp"
+#include "dicxx/factory.hpp"
 #include "dicxx/functoid.hpp"
 #include "dicxx/injector.hpp"
 #include "dicxx/key.hpp"
