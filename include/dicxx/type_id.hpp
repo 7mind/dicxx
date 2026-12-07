@@ -48,8 +48,8 @@ template <class T> consteval std::string_view type_name() {
 
 // identity_of is a text that differs for different types of one translation unit. The printed
 // name of a type is not such a text: two closure types of one function print alike. So the
-// position of the declaration of every class and enumeration is added, also inside template
-// arguments.
+// position of the declaration of every class and enumeration is added, with its file, also inside
+// template arguments.
 consteval std::string identity_of(std::meta::info type) {
     type = std::meta::dealias(type);
     std::string out = text(std::meta::display_string_of(type));
@@ -68,6 +68,8 @@ consteval std::string identity_of(std::meta::info type) {
     if (std::meta::is_class_type(type) || std::meta::is_union_type(type) || std::meta::is_enum_type(type)) {
         std::source_location where = std::meta::source_location_of(type);
         out += '@';
+        out += std::string_view(where.file_name());
+        out += ':';
         out += decimal(where.line());
         out += ':';
         out += decimal(where.column());
@@ -110,12 +112,14 @@ struct TypeAccess;
 // and its target are one type, a class and its base are two, and so are T and const T& (a key
 // uses the type without qualifiers, see key_of).
 //
-// At run time the identity is the address of one static object per type. During constant
-// evaluation it is a text made of the printed name of the type and the positions of the
-// declarations it involves: GCC does not accept comparisons of the addresses of such objects as
-// constant expressions when it is told not to assume that an address is not null, which
+// At run time the identity is the address of one static object per type, which the linker makes
+// one for all translation units of a program. During constant evaluation it is a text made of the
+// printed name of the type and the positions of the declarations it involves (file, line and
+// column): GCC does not accept comparisons of the addresses of such objects as constant
+// expressions when it is told not to assume that an address is not null, which
 // -fsanitize=undefined does. The two agree for the types of one translation unit, short of two
-// types that print alike and are declared at the same line and column.
+// types that print alike and are declared at one position, which takes a macro that expands to
+// two closures.
 //
 // The name is for people and is not an identity. The hash is derived from the text, so it is the
 // same in every run and during constant evaluation.

@@ -8,6 +8,8 @@
 
 #include "dicxx/key.hpp"
 #include "functoid/fixtures.hpp"
+#include "functoid/position/first.hpp"
+#include "functoid/position/second.hpp"
 
 namespace {
 
@@ -30,6 +32,11 @@ static_assert(type_id<int>().hash() == type_id<Port>().hash());
 static_assert(type_id<fixtures::Logger>().name() == "fixtures::Logger");
 static_assert(type_id<std::string>().name() == "std::string");
 static_assert(type_id<std::vector<std::string>>().name().starts_with("std::vector<std::string"));
+
+// Two closures that print alike and stand at the same line and column of two files are two types,
+// also for the compiler: the file is part of what tells types apart during constant evaluation.
+static_assert(type_id<decltype(position::first)>().name() == type_id<decltype(position::other)>().name());
+static_assert(type_id<decltype(position::first)>() != type_id<decltype(position::other)>());
 
 static_assert(key_of<int>() == key_of<Port>());
 static_assert(key_of<int>() != key_of<int>("retries"));
