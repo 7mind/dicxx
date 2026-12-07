@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <exception>
 #include <expected>
-#include <format>
 #include <memory>
 #include <meta>
 #include <new>
@@ -332,7 +331,9 @@ template <class R> consteval bool check_result() {
     return true;
 }
 
-// describe_error renders the error of a std::expected result.
+// describe_error renders the error of a std::expected result: a text as it is, a standard error
+// by its message, a class by its to_string(), an enumeration by its enumerator, a number by its
+// digits. An error of any other type is described by the name of the type.
 template <class E> std::string describe_error(const E& error) {
     if constexpr (std::convertible_to<const E&, std::string_view>) {
         return std::string(std::string_view(error));
@@ -340,8 +341,20 @@ template <class E> std::string describe_error(const E& error) {
         return error.message();
     } else if constexpr (std::derived_from<E, std::exception>) {
         return error.what();
-    } else if constexpr (std::formattable<E, char>) {
-        return std::format("{}", error);
+    } else if constexpr (requires {
+                             { error.to_string() } -> std::convertible_to<std::string>;
+                         }) {
+        return error.to_string();
+    } else if constexpr (std::is_enum_v<E>) {
+        const std::string_view name = enumerator_name(error);
+        if (name.empty()) {
+            return std::string(type_name<E>()) + "(" + std::to_string(std::to_underlying(error)) + ")";
+        }
+        return std::string(type_name<E>()) + "::" + std::string(name);
+    } else if constexpr (std::same_as<E, bool>) {
+        return error ? "true" : "false";
+    } else if constexpr (std::is_arithmetic_v<E>) {
+        return std::to_string(error);
     } else {
         return std::string("an error of type ") + std::string(type_name<E>());
     }

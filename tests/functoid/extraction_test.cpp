@@ -294,6 +294,27 @@ TEST(errors_of_other_types_are_described) {
     CHECK(!numbered.ok());
     CHECK_EQ(numbered.failure().message, "42");
 
+    // an enumeration is described by the enumerator, and by the number when there is none
+    auto coded = functoid([](int which) -> std::expected<int, fixtures::LoadError> {
+        return std::unexpected(static_cast<fixtures::LoadError>(which));
+    });
+    int which = 1;
+    Called enumerated(coded, {&which});
+    CHECK(!enumerated.ok());
+    CHECK_EQ(enumerated.failure().message, "fixtures::LoadError::not_readable");
+    which = 7;
+    Called unknown(coded, {&which});
+    CHECK_EQ(unknown.failure().message, "fixtures::LoadError(7)");
+
+    auto flagged = functoid([]() -> std::expected<int, bool> { return std::unexpected(false); });
+    Called flag(flagged, {});
+    CHECK_EQ(flag.failure().message, "false");
+
+    // a class says for itself what it means
+    auto telling = functoid([]() -> std::expected<int, fixtures::Refusal> { return std::unexpected(fixtures::Refusal{3}); });
+    Called told(telling, {});
+    CHECK_EQ(told.failure().message, "refused at step 3");
+
     struct Opaque {
         std::unique_ptr<int> detail;
     };

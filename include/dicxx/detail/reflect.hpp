@@ -20,6 +20,36 @@ template <class... Ts> struct TypeList {
     static constexpr std::size_t size = sizeof...(Ts);
 };
 
+// Enumerators lists the enumerators of an enumeration: their values and their identifiers.
+template <class E> struct Enumerators {
+    std::span<const E> values;
+    std::span<const char* const> names;
+};
+
+template <class E> consteval Enumerators<E> describe_enumerators() {
+    std::vector<E> values;
+    std::vector<const char*> names;
+    for (std::meta::info enumerator : std::meta::enumerators_of(^^E)) {
+        values.push_back(std::meta::extract<E>(enumerator));
+        names.push_back(std::define_static_string(std::meta::identifier_of(enumerator)));
+    }
+    return Enumerators<E>{std::define_static_array(values), std::define_static_array(names)};
+}
+
+template <class E> inline constexpr Enumerators<E> enumerators = describe_enumerators<E>();
+
+// enumerator_name returns the identifier of the first enumerator that has the value, or the empty
+// text when the value is that of none.
+template <class E> constexpr std::string_view enumerator_name(E value) {
+    const Enumerators<E>& all = enumerators<E>;
+    for (std::size_t i = 0; i < all.values.size(); ++i) {
+        if (all.values[i] == value) {
+            return std::string_view(all.names[i]);
+        }
+    }
+    return std::string_view();
+}
+
 // name_annotation returns the text of the dicxx::named annotation of an entity, or the empty text.
 //
 // The absence of a name is not a null pointer: code that runs during constant evaluation must not

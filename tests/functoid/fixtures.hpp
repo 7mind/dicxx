@@ -84,6 +84,14 @@ inline std::expected<Config, std::string> load_config(int port) {
     return Config{port};
 }
 
+// errors that are neither texts nor standard error types
+enum class LoadError { not_found, not_readable };
+
+struct Refusal {
+    int step;
+    std::string to_string() const { return "refused at step " + std::to_string(step); }
+};
+
 struct Outer {
     static long twice(long x) { return 2 * x; }
 };
