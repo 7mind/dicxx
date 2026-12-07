@@ -22,6 +22,10 @@ enum class [[=dicxx::named("scene")]] Scene { managed, provided };
 // is printed.
 enum class [[=dicxx::named("repo")]] Staging { prod, dummy, staging };
 
+// Tier is an axis whose enumerators have values that are not their positions; one of them has a
+// name of its own.
+enum class Tier { free = 1, paid [[=dicxx::named("premium")]] = 5 };
+
 // constructed counts what the constructors and functions of the application made. Verification and
 // planning make nothing.
 inline int constructed = 0;

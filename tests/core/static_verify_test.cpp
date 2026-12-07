@@ -177,6 +177,53 @@ struct Holes {
     }
 };
 
+// The number exists in the dummy assembly only. One exclusion leaves a part of prod permitted.
+struct ForbiddenInPart {
+    static constexpr Module build() { return module(make<int>().tagged(Repo::dummy).from_value(1)); }
+    static constexpr Verification verification() {
+        return Verification().roots<int>().exclude(Repo::prod, World::real);
+    }
+    static constexpr bool ok = false;
+    static constexpr std::string expected(const Module&) {
+        return "verification failed: 1 failure, 0 unused bindings\n"
+               "\n"
+               "missing binding: int\n"
+               "    under: repo:prod\n"
+               "    counterexample: repo:prod, world:mock";
+    }
+};
+
+// Two exclusions forbid all of prod only together: neither covers it alone.
+struct ForbiddenOnlyTogether {
+    static constexpr Module build() { return ForbiddenInPart::build(); }
+    static constexpr Verification verification() {
+        return ForbiddenInPart::verification().exclude(Repo::prod, World::mock);
+    }
+    static constexpr bool ok = true;
+    static constexpr std::string expected(const Module&) { return passed(3); }
+};
+
+// The choices of an axis are the enumerators by position, under the names they declare.
+struct SparseEnumeration {
+    static constexpr Module build() { return module(make<int>().tagged(app::Tier::free).from_value(1)); }
+    static constexpr Verification verification() { return Verification().roots<int>(); }
+    static constexpr bool ok = false;
+    static constexpr std::string expected(const Module&) {
+        return "verification failed: 1 failure, 0 unused bindings\n"
+               "\n"
+               "missing binding: int\n"
+               "    under: Tier:premium\n"
+               "    counterexample: Tier:premium";
+    }
+};
+
+struct SparseEnumerationExcluded {
+    static constexpr Module build() { return SparseEnumeration::build(); }
+    static constexpr Verification verification() { return SparseEnumeration::verification().exclude(app::Tier::paid); }
+    static constexpr bool ok = true;
+    static constexpr std::string expected(const Module&) { return passed(2); }
+};
+
 // x needs y under prod only, y always needs x.
 struct Cycle {
     static constexpr Module build() {
@@ -629,6 +676,32 @@ consteval bool the_unused_binding_is_the_default() {
 }
 static_assert(the_unused_binding_is_the_default());
 
+// Verification concerns complete activations. Planning the same module under an activation that
+// leaves an axis open fails where every completion succeeds: whether an element is in the set
+// depends on the open axis.
+consteval bool an_open_axis_fails_planning_and_not_verification() {
+    const Module module = SetOfNotes::build();
+    const auto planned = plan(module, Activation{}, roots<int>());
+    if (!verify(module, SetOfNotes::verification()).ok() || planned.has_value() || planned.error().issues.empty()) {
+        return false;
+    }
+    for (const Issue& issue : planned.error().issues) {
+        if (issue.kind != IssueKind::unset_axis) {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(an_open_axis_fails_planning_and_not_verification());
+
+// OPEN: the key of a set of texts renders as "dicxx::Set<std::string >". The name of a type is what
+// the compiler prints, with the spelling of std::string that a program uses; the compiler prints a
+// space between two closing brackets, and the replacement leaves it there. Whether such names are
+// to be normalised is not settled, so the scenarios above use a set of notes.
+#if 0
+static_assert(key_of<Set<std::string>>().to_string() == "dicxx::Set<std::string>");
+#endif
+
 // A Verification is a value: every member function returns a new one and leaves its receiver as
 // it was.
 constexpr bool a_verification_is_a_value() {
@@ -767,7 +840,8 @@ static_assert(ends_with(hole, ")\n"
 // Instantiating the checks of the scenarios also asserts their static reports.
 TEST(the_static_reports_equal_the_reports_at_run_time) {
     app::constructed = 0;
-    check_all<Missing, Excluded, OneChoiceExcluded, Provided, AnotherRoot, RootWithoutBinding, Conflict, Holes, Cycle,
+    check_all<Missing, Excluded, OneChoiceExcluded, Provided, AnotherRoot, RootWithoutBinding, Conflict, Holes,
+              ForbiddenInPart, ForbiddenOnlyTogether, SparseEnumeration, SparseEnumerationExcluded, Cycle,
               CycleExcluded, Unused, UnusedAllowed, OnlyModified, ModifiedWhereNothingMakes,
               ModifiedWhereNothingMakesExcluded, ModifiedUnderOneChoice, SetOfNotes, SetOfNotesExcluded,
               ElementNeedsDatabase, Served, LocalNotDeclared, HoleAroundTheSubcontext, HoleAroundTheSubcontextProvided,
