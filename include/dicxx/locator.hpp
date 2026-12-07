@@ -270,11 +270,13 @@ class Locator {
 
 namespace detail {
 
-// SubcontextCore is a subcontext of one locator: what a Subcontext<T> component refers to.
+// SubcontextCore is a subcontext of one locator: what a Subcontext<T> component refers to. It owns
+// nothing, so that it can be read as long as the locator exists, also after the locator was closed:
+// the key and the plan are those of the step in the plan that the locator keeps.
 struct SubcontextCore {
     const SubcontextData* definition;
-    Key key;
-    Plan plan;
+    const Key* key;
+    const Plan* plan;
     const LocatorState* parent;
 };
 
@@ -369,10 +371,10 @@ struct Executor {
             at = binding;
             void* component = nullptr;
             if (const SubcontextData* sub = subcontext_of(binding); sub != nullptr) {
-                // a subcontext of this locator: its runs are children of it
+                // a subcontext of this locator: its runs are children of it; the step is one of
+                // state.plan()
                 auto* core = ::new (state.allocate(sizeof(SubcontextCore), alignof(SubcontextCore)))
-                    SubcontextCore{sub, step.key, *step.subplan, &state};
-                state.own(core, [](void* object) { std::destroy_at(static_cast<SubcontextCore*>(object)); });
+                    SubcontextCore{sub, &step.key, &*step.subplan, &state};
                 component = sub->create(state, core);
             } else {
                 component = call(state, binding, nullptr, failure);

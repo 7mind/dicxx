@@ -80,7 +80,7 @@ template <component_type T> class Subcontext {
             }
             presets.push_back(detail::Executor::Preset{given.key, given.component});
         }
-        for (const Step& step : core_->plan.steps()) {
+        for (const Step& step : core_->plan->steps()) {
             if (step.kind != StepKind::local) {
                 continue;
             }
@@ -92,7 +92,7 @@ template <component_type T> class Subcontext {
                 return Result(std::unexpected(refused("the local dependency " + step.key.to_string() + " is not given")));
             }
         }
-        auto produced = detail::Executor::execute(core_->plan, core_->parent, presets);
+        auto produced = detail::Executor::execute(*core_->plan, core_->parent, presets);
         if (!produced.has_value()) {
             return Result(std::unexpected(RunError{std::move(produced.error())}));
         }
@@ -116,7 +116,7 @@ template <component_type T> class Subcontext {
 
   private:
     RunError refused(std::string why) const {
-        return RunError{Failure{core_->key.to_string() + ": " + std::move(why), {}, {}}};
+        return RunError{Failure{core_->key->to_string() + ": " + std::move(why), {}, {}}};
     }
 
     const detail::SubcontextCore* core_;
