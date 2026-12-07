@@ -116,6 +116,40 @@ TEST(an_axis_is_an_enumeration_and_its_choices_are_the_enumerators) {
                           "the default Choice is not a choice of any axis");
 }
 
+// Not a test of module_test.go: a condition with more than two choices of one axis, and what Gore
+// reports for it at revision 742f5dd. Every choice is compared with the choice that its axis had
+// before it, so a pair is reported once.
+TEST(the_choices_of_one_axis_are_compared_one_after_the_other) {
+    const auto reported = [](const auto&... choices) {
+        std::vector<std::string> messages;
+        for (const DefinitionError& error : module(make<int>().tagged(choices...).from_value(1)).validate()) {
+            messages.push_back(error.message);
+        }
+        return joined(messages, "; ");
+    };
+    const std::string prod_and_dummy = "two choices of the axis \"repo\": \"prod\" and \"dummy\"";
+    CHECK_EQ(reported(RepoAgain::prod, RepoAgain::dummy, RepoAgain::dummy), prod_and_dummy);
+    CHECK_EQ(reported(RepoAgain::prod, RepoAgain::prod, RepoAgain::dummy), prod_and_dummy);
+    CHECK_EQ(reported(RepoAgain::prod, RepoAgain::dummy, RepoAgain::prod),
+             prod_and_dummy + "; two choices of the axis \"repo\": \"dummy\" and \"prod\"");
+    CHECK_EQ(reported(RepoAgain::prod, RepoAgain::dummy, RepoAgain::staging),
+             prod_and_dummy + "; two choices of the axis \"repo\": \"dummy\" and \"staging\"");
+    // a value that is no choice is reported and is not what the next choice is compared with
+    CHECK_EQ(reported(RepoAgain::prod, no_choice_of<RepoAgain>(), RepoAgain::dummy),
+             "a value that is not an enumerator was given as a choice of the axis \"repo\"; " + prod_and_dummy);
+    CHECK_EQ(reported(RepoAgain::prod, Choice(), RepoAgain::dummy, World::mock, World::real),
+             "the default Choice is not a choice of any axis; " + prod_and_dummy +
+                 "; two choices of the axis \"world\": \"mock\" and \"real\"");
+    CHECK_EQ(reported(Choice(), Choice()),
+             "the default Choice is not a choice of any axis; the default Choice is not a choice of any axis");
+
+    // an activation is judged in the same way
+    const auto refused = plan(module(make<int>().from_value(1)),
+                              Activation{RepoAgain::prod, RepoAgain::dummy, RepoAgain::dummy}, roots<int>());
+    REQUIRE(!refused.has_value());
+    CHECK_EQ(refused.error().to_string(), "invalid activation repo:dummy, repo:dummy, repo:prod: " + prod_and_dummy);
+}
+
 // TestAxesAreIdentifiedByName of module_test.go. An axis is identified by its enumeration here, so
 // what Gore accepts, two declarations of one axis with the same choices, cannot be told apart from
 // what it refuses: two enumerations with one name are a definition error, reported once.
