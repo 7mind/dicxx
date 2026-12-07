@@ -13,9 +13,11 @@
 #include "support/testing.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <format>
 #include <initializer_list>
+#include <random>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -678,6 +680,233 @@ TEST(a_plan_refuses_faulty_input) {
 
     // a root without a type, which the typed ways to name a root never give, is refused
     CHECK(!Injector().plan(good, Activation(), {Key()}).has_value());
+    CHECK_EQ(wiring::constructors_run, 0);
+}
+
+// Not a test of planner_test.go. A choice can be made from an axis and an index, and the index
+// may be one that the axis has no choice for: a condition, an activation or an exclusion with such
+// a choice is reported, and planning and verification answer for every combination.
+TEST(a_choice_made_by_index_is_judged_wherever_it_is_used) {
+    const Choice world = World::real;
+    const std::int32_t choices = static_cast<std::int32_t>(world.choice_names().size());
+    constexpr std::int32_t margin = 2;
+    const auto inside = [&](std::int32_t index) { return index >= 0 && index < choices; };
+    for (std::int32_t tag = -margin; tag < choices + margin; ++tag) {
+        const Module m = module(make<int>().tagged(world.with_index(tag)).from_value(1));
+        for (std::int32_t chosen = -margin; chosen < choices + margin; ++chosen) {
+            const auto planned = plan(m, Activation{world.with_index(chosen)}, roots<int>());
+            const std::string what = std::format("a binding under the index {}, planned under the index {}", tag, chosen);
+            if (!inside(tag)) {
+                expect(!planned.has_value() && planned.error().definition_errors.size() == 1, what, std::source_location::current());
+            } else if (!inside(chosen)) {
+                expect(!planned.has_value() && planned.error().activation_errors.size() == 1, what, std::source_location::current());
+            } else if (tag != chosen) {
+                expect(!planned.has_value() && planned.error().issues.size() == 1 &&
+                           planned.error().issues[0].kind == IssueKind::missing_binding,
+                       what, std::source_location::current());
+            } else {
+                expect(planned.has_value() && planned->steps().size() == 1, what, std::source_location::current());
+            }
+        }
+        for (std::int32_t excluded = -margin; excluded < choices + margin; ++excluded) {
+            const Report report = verify(m, Verification().roots<int>().exclude(world.with_index(excluded)));
+            const std::string what = std::format("a binding under the index {}, verified without the index {}", tag, excluded);
+            if (!inside(tag)) {
+                expect(!report.ran() && report.invalid_definitions.size() == 1, what, std::source_location::current());
+            } else if (!inside(excluded)) {
+                expect(!report.ran() && report.invalid_options.size() == 1, what, std::source_location::current());
+            } else {
+                // the only binding applies under one choice: every other choice must be excluded
+                expect(report.ran() && report.ok() == (excluded != tag), what, std::source_location::current());
+            }
+        }
+    }
+}
+
+// Not a test of planner_test.go. Planning and verification answer for whatever the DSL accepts: a
+// plan, a report, or the reasons why there is none. The modules are random: valid and faulty
+// definitions, keys bound in two ways, subcontexts, overrides, and choices that are none in
+// conditions, activations and exclusions. An exception fails the case, as would the access to an
+// answer of the solver that is not there.
+TEST(planning_and_verification_answer_for_whatever_the_dsl_accepts) {
+    constexpr std::uint32_t seed = 7;
+    constexpr int rounds = 2000;
+    constexpr std::uint32_t names = 4;
+    constexpr std::uint32_t often = 4;
+    constexpr std::uint32_t rarely = 40;
+    constexpr int deepest_subcontext = 2;
+    constexpr std::int32_t margin = 3;
+    constexpr std::size_t beyond_the_parameters = 2;
+
+    std::mt19937 random(seed);
+    const auto below = [&](std::uint32_t bound) { return static_cast<std::uint32_t>(random() % bound); };
+    const auto one_in = [&](std::uint32_t n) { return below(n) == 0; };
+    // RepoAgain and Repo share a name: together they are a definition error
+    const std::vector<Choice> axes{P::p0, Q::q0, R::r0, RepoAgain::prod, Repo::prod};
+    constexpr std::size_t plain_axes = 3;
+    const auto choice_of = [&](const Choice& axis) {
+        return axis.with_index(static_cast<std::int32_t>(below(static_cast<std::uint32_t>(axis.choice_names().size()))));
+    };
+    const auto odd_choice = [&]() -> Choice {
+        switch (below(3)) {
+        case 0:
+            return Choice();
+        case 1:
+            return choice_of(axes[plain_axes + below(static_cast<std::uint32_t>(axes.size() - plain_axes))]);
+        default:
+            return axes[below(plain_axes)].with_index(static_cast<std::int32_t>(below(2 * margin)) - margin);
+        }
+    };
+    // at most one choice of an axis, now and then the same choice twice, rarely anything
+    const auto condition = [&] {
+        std::vector<Choice> out;
+        for (std::size_t axis = 0; axis < plain_axes; ++axis) {
+            if (one_in(often)) {
+                out.push_back(choice_of(axes[axis]));
+                if (one_in(often)) {
+                    out.push_back(out.back());
+                }
+            }
+        }
+        if (one_in(rarely)) {
+            out.push_back(odd_choice());
+        }
+        return out;
+    };
+    const auto name = [&] { return "k" + std::to_string(below(names)); };
+    const auto needs = [&] {
+        std::vector<Key> out;
+        for (std::uint32_t left = below(3); left > 0; --left) {
+            out.push_back(one_in(often) ? str_set(name()) : str(name()));
+        }
+        return out;
+    };
+    const auto tagged_with = [](const auto& definition, const std::vector<Choice>& choices) {
+        auto out = definition;
+        for (const Choice& choice : choices) {
+            out = out.tagged(choice);
+        }
+        return out;
+    };
+    const auto definitions = [&](this const auto& self, int depth) -> Module {
+        Module m;
+        for (std::uint32_t left = below(2 * often) + 1; left > 0; --left) {
+            const std::string key = name();
+            switch (below(10)) {
+            case 0:
+            case 1:
+            case 2:
+                m = module(m, tagged_with(make<std::string>().named(key), condition())
+                                  .from(functoid<&wiring::never>().add_dependencies(needs())));
+                break;
+            case 3:
+            case 4:
+                m = module(m, tagged_with(modify<std::string>().named(key), condition())
+                                  .by(functoid<&wiring::keep>().add_dependencies(needs())));
+                break;
+            case 5:
+            case 6:
+                m = module(m, tagged_with(many<std::string>().named(key).add(functoid<&wiring::never>().add_dependencies(needs())),
+                                          condition())
+                                  .add_value("element"));
+                break;
+            case 7:
+                // an alias, rarely of its own key; an annotation, rarely of a parameter that is not there
+                m = module(m, tagged_with(make<std::string>().named(key).from<&wiring::from_one>(), condition())
+                                  .annotate_arg(one_in(rarely) ? beyond_the_parameters : 0, name())
+                                  .aliased<std::string>(one_in(rarely) ? key : key + "-alias"));
+                break;
+            case 8:
+                if (one_in(often)) {
+                    // the key of a set, bound as a single component as well
+                    m = module(m, make<Set<std::string>>().named(key).from_value(Set<std::string>()));
+                } else {
+                    m = m.overridden_by(self(depth + 1));
+                }
+                break;
+            default:
+                if (depth < deepest_subcontext) {
+                    const Module inner = self(depth + 1);
+                    SubcontextDsl<std::string> sub = make_subcontext<std::string>(inner).named(key);
+                    if (one_in(2)) {
+                        sub = sub.local<std::string>(name());
+                    }
+                    if (one_in(often)) {
+                        sub = sub.extract_with(functoid<&wiring::from_one>().annotate_arg(0, name()));
+                    }
+                    m = module(m, tagged_with(sub, condition()));
+                }
+                break;
+            }
+        }
+        return m;
+    };
+
+    int planned_count = 0;
+    int issue_count = 0;
+    int faulty_definitions = 0;
+    int unusable_activations = 0;
+    int verified = 0;
+    int refuted = 0;
+    for (int round = 0; round < rounds; ++round) {
+        const Module m = definitions(0);
+        const bool valid = m.validate().empty();
+        // mostly what the module binds, now and then what it may not bind
+        std::vector<Key> wanted;
+        for (std::uint32_t left = below(2) + 1; left > 0; --left) {
+            if (m.empty() || one_in(often)) {
+                wanted.push_back(one_in(often) ? str_set(name()) : str(name()));
+            } else {
+                wanted.push_back(m.bindings()[below(static_cast<std::uint32_t>(m.size()))].key());
+            }
+        }
+        const auto planned = Injector().plan(m, Activation(condition()), wanted);
+        if (planned.has_value()) {
+            ++planned_count;
+            REQUIRE(valid);
+            REQUIRE(!planned->to_string().empty() && !planned->dot().empty());
+        } else {
+            const PlanningError& error = planned.error();
+            const int filled = (error.definition_errors.empty() ? 0 : 1) + (error.activation_errors.empty() ? 0 : 1) +
+                               (error.issues.empty() ? 0 : 1);
+            REQUIRE_EQ(filled, 1);
+            REQUIRE(valid || !error.definition_errors.empty());
+            REQUIRE(!error.to_string().empty());
+            faulty_definitions += error.definition_errors.empty() ? 0 : 1;
+            unusable_activations += error.activation_errors.empty() ? 0 : 1;
+            issue_count += error.issues.empty() ? 0 : 1;
+        }
+
+        Verification verification;
+        for (const Key& root : wanted) {
+            verification = verification.root(root);
+        }
+        for (std::uint32_t left = below(3); left > 0; --left) {
+            const std::vector<Choice> excluded = condition();
+            if (excluded.size() == 1) {
+                verification = verification.exclude(excluded[0]);
+            } else if (excluded.size() == 2) {
+                verification = verification.exclude(excluded[0], excluded[1]);
+            } else if (one_in(rarely)) {
+                verification = verification.exclude();
+            }
+        }
+        if (one_in(rarely)) {
+            verification = verification.budget(static_cast<int>(below(rarely)) - 1);
+        }
+        const Report report = verify(m, verification);
+        REQUIRE(valid || !report.invalid_definitions.empty());
+        REQUIRE(!report.to_string().empty());
+        verified += report.ok() ? 1 : 0;
+        refuted += report.ran() && !report.failures.empty() ? 1 : 0;
+    }
+    // every kind of answer was given, so the modules are of every kind
+    CHECK(planned_count > 0);
+    CHECK(issue_count > 0);
+    CHECK(faulty_definitions > 0);
+    CHECK(unusable_activations > 0);
+    CHECK(verified > 0);
+    CHECK(refuted > 0);
     CHECK_EQ(wiring::constructors_run, 0);
 }
 
