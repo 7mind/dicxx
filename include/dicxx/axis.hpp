@@ -88,6 +88,21 @@ template <class E> consteval bool usable_axis() {
     return true;
 }
 
+// separates reports whether a character separates axes and choices in what is printed and read,
+// "axis:choice, axis:choice": a colon, a comma, or whitespace.
+constexpr bool separates(char c) {
+    return c == ':' || c == ',' || c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
+}
+
+// plain_names reports whether the names of E as an axis can be told apart in what is printed:
+// neither the name of the axis nor the name of a choice has a character that separates. An
+// identifier never has one; a name that dicxx::named gives can.
+template <class E> consteval bool plain_names() {
+    const AxisDescriptor& descriptor = axis_descriptor<E>;
+    const auto plain = [](std::string_view name) { return std::ranges::none_of(name, separates); };
+    return plain(descriptor.name) && std::ranges::all_of(descriptor.choices, plain);
+}
+
 }  // namespace detail
 
 // axis is satisfied by the types that can be axes: enumerations.
@@ -108,6 +123,9 @@ class Choice {
         static_assert(detail::usable_axis<E>(),
                       "dicxx: an enumeration that serves as an axis needs at least one enumerator, and its "
                       "enumerators need different values and different names");
+        static_assert(detail::plain_names<E>(),
+                      "dicxx: the name of an axis and the names of its choices must not contain ':', ',' or "
+                      "whitespace: choices are printed as \"axis:choice, axis:choice\"");
         const std::span<const E> values = detail::axis_values<E>;
         for (std::size_t i = 0; i < values.size(); ++i) {
             if (values[i] == value) {
