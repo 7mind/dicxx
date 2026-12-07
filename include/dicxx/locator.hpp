@@ -256,10 +256,17 @@ class Locator {
 
     // keys returns the keys of the components this locator made, in the order of their
     // construction. What it takes from its parent is not listed.
-    const std::vector<Key>& keys() const noexcept { return state_->made_keys(); }
+    const std::vector<Key>& keys() const noexcept {
+        static const std::vector<Key> none;
+        return state_ == nullptr ? none : state_->made_keys();
+    }
 
-    // plan returns the plan the locator was produced from.
-    const Plan& plan() const noexcept { return state_->plan(); }
+    // plan returns the plan the locator was produced from; the empty plan for a locator that was
+    // moved from.
+    const Plan& plan() const noexcept {
+        static const Plan none;
+        return state_ == nullptr ? none : state_->plan();
+    }
 
     // close ends the life of every component the locator made, in the reverse order of
     // construction, and returns what was thrown on the way: every destructor and every release
