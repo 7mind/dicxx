@@ -74,6 +74,10 @@ const Module m = module(make<int>().tagged(OneValueTwice::first).from_value(1));
 #elif defined(MISUSE_AXIS_WITH_ONE_NAME_TWICE)
 // TestFaultyAxisDeclarationsAreReportedOncePerAxis, "lists the choice twice"
 const Module m = module(make<int>().tagged(OneNameTwice::first).from_value(1));
+#elif defined(MISUSE_AXIS_WITH_NO_CHOICE_LEFT)
+// every enumerator is kept out of the choices
+enum class NothingLeft { first [[=dicxx::no_choice]], second [[=dicxx::no_choice]] };
+const Module m = module(make<int>().tagged(NothingLeft::first).from_value(1));
 #elif defined(MISUSE_AXIS_WITHOUT_A_NAME)
 // TestFaultyAxisDeclarationsAreReportedOncePerAxis, "an axis needs a name"
 enum class [[=dicxx::named("")]] NoName { only };

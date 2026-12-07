@@ -23,7 +23,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <expected>
 #include <meta>
+#include <optional>
 #include <source_location>
 #include <span>
 #include <string>
@@ -54,10 +56,18 @@ consteval const char* declared_name(std::meta::info entity) {
     return annotated[0] != '\0' ? annotated : std::define_static_string(std::meta::identifier_of(entity));
 }
 
+// is_choice reports whether an enumerator is a choice of its axis: every one is, unless it is
+// annotated with dicxx::no_choice.
+consteval bool is_choice(std::meta::info enumerator) {
+    return std::meta::annotations_of_with_type(enumerator, ^^::dicxx::no_choice_t).empty();
+}
+
 template <class E> consteval AxisDescriptor describe_axis() {
     std::vector<const char*> choices;
     for (std::meta::info enumerator : std::meta::enumerators_of(^^E)) {
-        choices.push_back(declared_name(enumerator));
+        if (is_choice(enumerator)) {
+            choices.push_back(declared_name(enumerator));
+        }
     }
     return AxisDescriptor{declared_name(^^E), std::define_static_array(choices), std::meta::source_location_of(^^E)};
 }
@@ -70,18 +80,23 @@ inline constexpr AxisDescriptor no_axis_descriptor{"", {}, {}};
 
 struct ChoiceAccess;
 
-template <class E> consteval std::span<const E> enumerator_values() {
+// enumerator_values lists the values of the enumerators that are choices, or of those that are
+// not.
+template <class E> consteval std::span<const E> enumerator_values(bool choices) {
     std::vector<E> values;
     for (std::meta::info enumerator : std::meta::enumerators_of(^^E)) {
-        values.push_back(std::meta::extract<E>(enumerator));
+        if (is_choice(enumerator) == choices) {
+            values.push_back(std::meta::extract<E>(enumerator));
+        }
     }
     return std::define_static_array(values);
 }
 
-template <class E> inline constexpr std::span<const E> axis_values = enumerator_values<E>();
+template <class E> inline constexpr std::span<const E> axis_values = enumerator_values<E>(true);
+template <class E> inline constexpr std::span<const E> excluded_values = enumerator_values<E>(false);
 
-// usable_axis reports whether the enumerators of E can serve as choices: there is at least one,
-// their values differ, and so do their names.
+// usable_axis reports whether the enumerators of E can serve as choices: at least one is a choice,
+// and the choices have different values and different names.
 template <class E> consteval bool usable_axis() {
     const std::span<const E> values = axis_values<E>;
     const AxisDescriptor& descriptor = axis_descriptor<E>;
@@ -124,6 +139,8 @@ class Choice {
   public:
     // not_a_choice is the index of a value that is not an enumerator of its axis.
     static constexpr std::int32_t not_a_choice = -1;
+    // excluded_choice is the index of an enumerator that dicxx::no_choice keeps out of the axis.
+    static constexpr std::int32_t excluded_choice = -2;
 
     constexpr Choice() noexcept = default;
 
@@ -131,8 +148,8 @@ class Choice {
     // read as they should.
     template <axis E> constexpr Choice(E value) noexcept : axis_(type_id<E>()), descriptor_(&detail::axis_descriptor<E>) {
         static_assert(detail::usable_axis<E>(),
-                      "dicxx: an enumeration that serves as an axis needs at least one enumerator, and its "
-                      "enumerators need different values and different names");
+                      "dicxx: an enumeration that serves as an axis needs at least one enumerator that is a choice, "
+                      "and its choices need different values and different names");
         static_assert(detail::plain_names<E>(),
                       "dicxx: the name of an axis and the names of its choices must not contain ':', ',' or "
                       "whitespace: choices are printed as \"axis:choice, axis:choice\"");
@@ -142,13 +159,16 @@ class Choice {
                 index_ = static_cast<std::int32_t>(i);
             }
         }
+        if (index_ == not_a_choice && std::ranges::contains(detail::excluded_values<E>, value)) {
+            index_ = excluded_choice;
+        }
     }
 
     // axis returns the identity of the axis: the enumeration.
     constexpr TypeId axis() const noexcept { return axis_; }
     // index is the position of the choice among the choices of its axis, or not_a_choice.
     constexpr std::int32_t index() const noexcept { return index_; }
-    constexpr bool valid() const noexcept { return static_cast<bool>(axis_) && index_ != not_a_choice; }
+    constexpr bool valid() const noexcept { return static_cast<bool>(axis_) && index_ >= 0; }
 
     constexpr std::string_view axis_name() const noexcept { return std::string_view(descriptor_->name); }
     // axis_origin is where the enumeration of the axis is declared: what a report about the axis
@@ -231,7 +251,9 @@ constexpr std::vector<std::string> check_choices(const std::vector<Choice>& choi
             continue;
         }
         if (!c.valid()) {
-            defects.push_back("a value that is not an enumerator was given as a choice of the axis \"" + text(c.axis_name()) + "\"");
+            defects.push_back((c.index() == Choice::excluded_choice ? std::string("an enumerator that is marked dicxx::no_choice")
+                                                                    : std::string("a value that is not an enumerator")) +
+                              " was given as a choice of the axis \"" + text(c.axis_name()) + "\"");
             continue;
         }
         // against the choice that the axis had so far: the latest one before this
@@ -261,6 +283,40 @@ constexpr std::vector<Choice> unique_choices(const std::vector<Choice>& choices)
 }
 
 }  // namespace detail
+
+// Axis<E> names an enumeration as an axis, for code that would rather say so than rely on the
+// conversion of an enumerator to its choice:
+//
+//     inline constexpr dicxx::Axis<Repo> repo;
+//
+//     make<Repository>().tagged(repo.is(Repo::prod)).from<Postgres>()
+//
+// repo.is(Repo::prod) and Repo::prod are the same choice.
+template <axis E> struct Axis {
+    constexpr Choice is(E value) const noexcept { return Choice(value); }
+
+    constexpr std::string_view name() const noexcept { return std::string_view(detail::axis_descriptor<E>.name); }
+    // choice_names lists the names of the choices in the order of the enumerators.
+    constexpr std::span<const char* const> choice_names() const noexcept { return detail::axis_descriptor<E>.choices; }
+    // choices lists the choices in the order of the enumerators.
+    constexpr std::vector<Choice> choices() const {
+        std::vector<Choice> out;
+        for (E value : detail::axis_values<E>) {
+            out.push_back(Choice(value));
+        }
+        return out;
+    }
+    // parse returns the choice with the given name, if the axis has one.
+    constexpr std::optional<Choice> parse(std::string_view choice_name) const {
+        const std::span<const E> values = detail::axis_values<E>;
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            if (std::string_view(choice_names()[i]) == choice_name) {
+                return Choice(values[i]);
+            }
+        }
+        return std::nullopt;
+    }
+};
 
 // Activation selects choices on some or all axes. An axis without a choice stays open: planning
 // under such a partial activation succeeds as long as no decision depends on the open axis, see
@@ -297,5 +353,83 @@ class Activation {
   private:
     std::vector<Choice> choices_;
 };
+
+namespace detail {
+
+// AxisReader reads the choices of one axis by name, without knowing its enumeration.
+struct AxisReader {
+    std::string_view name;
+    std::span<const char* const> choices;
+    std::optional<Choice> (*parse)(std::string_view choice_name);
+};
+
+template <axis E> constexpr AxisReader reader_of() {
+    return AxisReader{Axis<E>().name(), Axis<E>().choice_names(),
+                      [](std::string_view choice_name) { return Axis<E>().parse(choice_name); }};
+}
+
+constexpr std::string quoted(std::string_view word) { return "\"" + text(word) + "\""; }
+
+// read_activation reads "axis:choice, axis:choice" over the given axes.
+constexpr std::expected<Activation, std::string> read_activation(std::string_view input, const std::vector<AxisReader>& axes) {
+    std::vector<Choice> choices;
+    std::size_t at = 0;
+    while (at < input.size()) {
+        // an item ends at a comma or at whitespace
+        if (separates(input[at]) && input[at] != ':') {
+            ++at;
+            continue;
+        }
+        std::size_t end = at;
+        while (end < input.size() && (!separates(input[end]) || input[end] == ':')) {
+            ++end;
+        }
+        const std::string_view item = input.substr(at, end - at);
+        at = end;
+        const std::size_t colon = std::ranges::find(item, ':') - item.begin();
+        const std::string_view axis_name = item.substr(0, colon);
+        const std::string_view choice_name = colon < item.size() ? item.substr(colon + 1) : std::string_view();
+        if (axis_name.empty() || choice_name.empty() || std::ranges::contains(choice_name, ':')) {
+            return std::unexpected(quoted(item) + " is not of the form axis:choice");
+        }
+        const auto axis = std::ranges::find_if(axes, [&](const AxisReader& reader) { return reader.name == axis_name; });
+        if (axis == axes.end()) {
+            std::vector<std::string> known;
+            for (const AxisReader& reader : axes) {
+                known.push_back(text(reader.name));
+            }
+            return std::unexpected("unknown axis " + quoted(axis_name) + " in " + quoted(item) + ": the axes are " + join(known, ", "));
+        }
+        const std::optional<Choice> choice = axis->parse(choice_name);
+        if (!choice.has_value()) {
+            std::vector<std::string> known;
+            for (const char* name : axis->choices) {
+                known.push_back(text(std::string_view(name)));
+            }
+            return std::unexpected("unknown choice " + quoted(choice_name) + " of the axis " + quoted(axis_name) +
+                                   ": its choices are " + join(known, ", "));
+        }
+        choices.push_back(*choice);
+    }
+    std::vector<std::string> defects = check_choices(choices);
+    if (!defects.empty()) {
+        return std::unexpected(std::move(defects.front()));
+    }
+    return Activation(unique_choices(choices));
+}
+
+}  // namespace detail
+
+// parse_activation reads an activation from text of the form in which activations are printed,
+// "axis:choice, axis:choice", over the axes that are named as template arguments. Items are
+// separated by commas or blanks. This is how a program takes its activation from its command line
+// or its environment:
+//
+//     auto activation = dicxx::parse_activation<Repo, World>(argv[1]);
+//
+// The error says what could not be read and what could have been.
+template <axis... Es> constexpr std::expected<Activation, std::string> parse_activation(std::string_view input) {
+    return detail::read_activation(input, {detail::reader_of<Es>()...});
+}
 
 }  // namespace dicxx

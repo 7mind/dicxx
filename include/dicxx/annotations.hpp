@@ -28,4 +28,11 @@ struct named {
 struct inject_t {};
 inline constexpr inject_t inject{};
 
+// no_choice keeps an enumerator out of the choices of its axis: a counter, a sentinel, or a value
+// that is kept for another purpose.
+//
+//     enum class Mode { test, prod, count [[=dicxx::no_choice]] };
+struct no_choice_t {};
+inline constexpr no_choice_t no_choice{};
+
 }  // namespace dicxx

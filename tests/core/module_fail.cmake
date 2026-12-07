@@ -11,7 +11,7 @@ function(dicxx_core_module_misuse case expect)
 endfunction()
 
 set(dicxx_core_module_unusable_axis
-    "dicxx: an enumeration that serves as an axis needs at least one enumerator, and its enumerators need different values and different names")
+    "dicxx: an enumeration that serves as an axis needs at least one enumerator that is a choice, and its choices need different values and different names")
 
 dicxx_core_module_misuse(NO_IMPLEMENTATION "dicxx: int is not a class: bind it with a value or with a function")
 dicxx_core_module_misuse(NO_IMPLEMENTATION_OF_AN_INTERFACE
@@ -41,6 +41,7 @@ dicxx_core_module_misuse(MODIFICATION_NOT_A_FUNCTION
 dicxx_core_module_misuse(AXIS_WITHOUT_CHOICES "${dicxx_core_module_unusable_axis}")
 dicxx_core_module_misuse(AXIS_WITH_ONE_VALUE_TWICE "${dicxx_core_module_unusable_axis}")
 dicxx_core_module_misuse(AXIS_WITH_ONE_NAME_TWICE "${dicxx_core_module_unusable_axis}")
+dicxx_core_module_misuse(AXIS_WITH_NO_CHOICE_LEFT "${dicxx_core_module_unusable_axis}")
 set(dicxx_core_module_separator_in_a_name
     "dicxx: the name of an axis and the names of its choices must not contain ':', ',' or whitespace")
 dicxx_core_module_misuse(AXIS_NAME_WITH_A_COLON "${dicxx_core_module_separator_in_a_name}")

@@ -4,10 +4,10 @@ plan for shop::Server under the activation repo:dummy, world:mock
   make shop::PaymentGateway := identity(shop::RecordingGateway) -> shop::RecordingGateway& {world:mock} (shop/module.hpp:76)
   set dicxx::Set<shop::HealthCheck>
     + shop::repository_check(shop::OrderRepository) -> shop::HealthCheck (shop/module.hpp:111)
-  make std::basic_ostream<char> := reference() -> std::basic_ostream<char>& (shop/main.cpp:15)
+  make std::basic_ostream<char> := reference() -> std::basic_ostream<char>& (shop/main.cpp:53)
   make shop::Logger := shop::logging()::<lambda(std::ostream&)>(std::basic_ostream<char>) -> shop::Logger (shop/module.hpp:89)
     modify by shop::core()::<lambda(shop::Logger&)>(shop::Logger) -> shop::Logger (shop/module.hpp:104)
-  make shop::FixedClock := value() -> shop::FixedClock (shop/main.cpp:15)
+  make shop::FixedClock := value() -> shop::FixedClock (shop/main.cpp:53)
   make shop::Clock := identity(shop::FixedClock) -> shop::FixedClock& {world:mock} (shop/module.hpp:101)
   make std::function<shop::Receipt(shop::Order, std::string)> := factory of shop::Receipt (*)(const shop::Clock&, shop::Order, std::string)(shop::Clock) -> std::function<shop::Receipt(shop::Order, std::string)> (shop/module.hpp:106)
   make shop::OrderService := shop::OrderService(shop::OrderRepository, shop::PaymentGateway, std::function<shop::Receipt(shop::Order, std::string)>) -> shop::OrderService (shop/module.hpp:107)
