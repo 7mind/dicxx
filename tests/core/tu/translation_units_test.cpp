@@ -37,3 +37,11 @@ TEST(a_type_that_one_unit_only_declares_is_the_same_type_there) {
     // a component made in the unit that defines the type is found in the unit that declares it
     CHECK(use::has_late(definitions::late_module()));
 }
+
+// Found by review: two units that used one enumeration as an axis did not link with
+// AddressSanitizer. The descriptor of an axis held a std::source_location, and GCC 16.2 does not
+// link an inline variable template with one in two units under -fsanitize=address
+// (probes/asan_source_location).
+TEST(an_axis_of_one_unit_is_chosen_in_another) {
+    CHECK_EQ(use::finish_of(definitions::finished_widgets()), "glossy");
+}

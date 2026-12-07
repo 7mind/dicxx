@@ -29,4 +29,10 @@ dicxx::Module late_module() {
     return module(make<shared::Late>().from_value(shared::Late{}));
 }
 
+dicxx::Module finished_widgets() {
+    using namespace dicxx;
+    return module(make<shared::Widget>().tagged(shared::Finish::matte).from_value(shared::Widget{"matte"}),
+                  make<shared::Widget>().tagged(shared::Finish::glossy).from_value(shared::Widget{"glossy"}));
+}
+
 }  // namespace definitions

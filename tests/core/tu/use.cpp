@@ -25,6 +25,12 @@ bool has_late(const dicxx::Module& module) {
     return locator.has_value() && locator->has(key_of<shared::Late>()) && locator->find<shared::Late>() != nullptr;
 }
 
+std::string finish_of(const dicxx::Module& module) {
+    using namespace dicxx;
+    auto ran = Injector().run(module, Activation{shared::Finish::glossy}, [](const shared::Widget& widget) { return widget.made_in; });
+    return ran.has_value() ? *ran : ran.error().to_string();
+}
+
 std::string made_in(const dicxx::Module& module) {
     using namespace dicxx;
     auto ran = Injector().run(module, Activation{}, [](const shared::Gadget& gadget) { return gadget.widget->made_in; });

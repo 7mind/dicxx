@@ -85,4 +85,15 @@ during the work on this port.
   text from `std::define_static_string`; construction from a range of iterators works. The
   library therefore compares what static objects contain, never their addresses, in everything
   that runs during constant evaluation (`probes/static_addresses.cpp` prints which mode the
-  compiler is in, and the build checks it).
+  compiler is in, and the build checks it). Two types are told apart there by throwing a tag of
+  one and catching it as the tag of the other (P3068), which the same probe shows.
+- `std::meta::display_string_of` is no identity of a type, in two ways. Distinct types can print
+  alike (two uses of a template whose default argument is a closure type; `Number<1>` and
+  `Number<1u>`). And one type can print in two ways: GCC prints a specialisation the way a
+  translation unit first wrote it, `Cache<User>` or `Cache<User, Lru>`, so two units of a program
+  have two texts for one type (`tests/core/tu/spelling_test.cpp`).
+- `std::meta::source_location_of` gives the declaration that the translation unit sees: the
+  forward declaration in a unit that has only that.
+- With `-fsanitize=address`, a `std::source_location` inside an inline variable template does not
+  link in two translation units: "defined in discarded section" (`probes/asan_source_location`
+  shows it without the library, and that plain data links).

@@ -182,10 +182,18 @@ one throws a tag of the type, the other reports whether a given function throws 
 type, which it finds out by catching. The language matches the types, exactly; names and positions
 play no part, so two types that print alike are two types to the compiler as well.
 
-The descriptor is an inline variable, and everything in it is the same whatever a translation unit
-sees of the type, so the linker makes it one for all units of a program (`tests/core/tu/` has a
-type that one unit defines and another only declares). The hash is shared by types that print
-alike; it only speeds up lookups.
+The descriptor is an inline variable, so the linker makes it one for all translation units of a
+program: its address and its two functions are the same whatever a unit sees of the type
+(`tests/core/tu/` has a type that one unit defines and another only declares). Its printed name is
+not always the same: GCC prints a specialisation the way a unit first wrote it
+(`tests/core/tu/spelling_test.cpp`). So the hash of a type, which only speeds up lookups, is made
+of the address of the descriptor in a running program, and of the name only during constant
+evaluation, which happens within one unit. The two differ; nothing carries one into the other.
+
+A place in a source file is kept as plain data (`dicxx::Position`: file, line, column) where it
+belongs to a static object: GCC does not link two translation units that have an inline variable
+template with a `std::source_location` under `-fsanitize=address`
+(`probes/asan_source_location`).
 
 ## Errors
 

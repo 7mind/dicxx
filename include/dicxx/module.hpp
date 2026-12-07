@@ -44,7 +44,7 @@ struct DefinitionError {
     Key key;
     // origin is where the binding was defined; for an error that concerns an axis and no binding,
     // where the enumeration of the axis is declared.
-    std::source_location origin;
+    Position origin;
     std::string message;
 
     constexpr std::string to_string() const {

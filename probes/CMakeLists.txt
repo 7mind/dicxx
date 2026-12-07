@@ -39,3 +39,16 @@ dicxx_add_compile_failure_test(
     DEFINITIONS DICXX_PROBE_FAIL
     EXPECT "static assertion failed: missing binding: key1; missing binding: key2; "
 )
+
+# A defect of the compiler that the library works around (dicxx::Position): with
+# -fsanitize=address a std::source_location in an inline variable template does not link in two
+# translation units. The first test passes while the defect is there; the second shows that the
+# same program links when the place is kept as plain data.
+set(dicxx_asan_probe ${CMAKE_CURRENT_SOURCE_DIR}/asan_source_location)
+add_test(NAME probe.asan_source_location.defect
+    COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -fsanitize=address ${dicxx_asan_probe}/one.cpp ${dicxx_asan_probe}/two.cpp
+            -o ${CMAKE_CURRENT_BINARY_DIR}/asan_source_location_defect)
+set_tests_properties(probe.asan_source_location.defect PROPERTIES PASS_REGULAR_EXPRESSION "defined in discarded section")
+add_test(NAME probe.asan_source_location.plain_data
+    COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -fsanitize=address -DPROBE_PLAIN_DATA ${dicxx_asan_probe}/one.cpp
+            ${dicxx_asan_probe}/two.cpp -o ${CMAKE_CURRENT_BINARY_DIR}/asan_source_location_plain)

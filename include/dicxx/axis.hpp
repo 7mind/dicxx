@@ -36,6 +36,7 @@
 #include "dicxx/annotations.hpp"
 #include "dicxx/detail/reflect.hpp"
 #include "dicxx/detail/text.hpp"
+#include "dicxx/position.hpp"
 #include "dicxx/type_id.hpp"
 
 namespace dicxx {
@@ -48,7 +49,7 @@ struct AxisDescriptor {
     // the names of the choices in the order of the enumerators
     std::span<const char* const> choices;
     // where the enumeration is declared
-    std::source_location declared;
+    Position declared;
 };
 
 consteval const char* declared_name(std::meta::info entity) {
@@ -69,7 +70,10 @@ template <class E> consteval AxisDescriptor describe_axis() {
             choices.push_back(declared_name(enumerator));
         }
     }
-    return AxisDescriptor{declared_name(^^E), std::define_static_array(choices), std::meta::source_location_of(^^E)};
+    // the place as plain data: see Position for why no std::source_location is kept here
+    const std::source_location where = std::meta::source_location_of(^^E);
+    return AxisDescriptor{declared_name(^^E), std::define_static_array(choices),
+                          Position(std::define_static_string(std::string_view(where.file_name())), where.line(), where.column())};
 }
 
 template <class E> inline constexpr AxisDescriptor axis_descriptor = describe_axis<E>();
@@ -173,7 +177,7 @@ class Choice {
     constexpr std::string_view axis_name() const noexcept { return std::string_view(descriptor_->name); }
     // axis_origin is where the enumeration of the axis is declared: what a report about the axis
     // itself points at.
-    constexpr const std::source_location& axis_origin() const noexcept { return descriptor_->declared; }
+    constexpr const Position& axis_origin() const noexcept { return descriptor_->declared; }
     // choice_names lists the names of all choices of the axis, in the order of the enumerators.
     constexpr std::span<const char* const> choice_names() const noexcept { return descriptor_->choices; }
     constexpr std::string_view name() const noexcept {

@@ -25,6 +25,9 @@ struct LocalType {
     std::string name;
 };
 
+// An axis that both units use: one tags a binding with it, the other chooses.
+enum class Finish { matte, glossy };
+
 // Declared here and defined in definitions.cpp only: use.cpp knows the name and nothing else.
 struct Late;
 
@@ -45,6 +48,8 @@ shared::LocalType local();
 // about shared::Late, which this unit defines
 shared::Hashes late_hashes();
 dicxx::Module late_module();
+// a module whose Widget depends on the axis shared::Finish
+dicxx::Module finished_widgets();
 }  // namespace definitions
 
 // defined in use.cpp
@@ -56,6 +61,8 @@ shared::LocalType local();
 shared::Hashes late_hashes();
 // has_late plans and produces the Late of a module and reports whether the locator has it.
 bool has_late(const dicxx::Module& module);
+// finish_of plans the Widget of a module under the glossy finish and returns where it was made.
+std::string finish_of(const dicxx::Module& module);
 // made_in plans and produces the Gadget of a module and returns where its Widget was made.
 std::string made_in(const dicxx::Module& module);
 }  // namespace use

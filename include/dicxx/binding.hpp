@@ -295,7 +295,7 @@ template <class K, class X> struct InstallModified {
 };
 
 // describe_origin renders a position with the last two elements of the path, as "dir/file.cpp:12".
-constexpr std::string describe_origin(const std::source_location& origin) {
+constexpr std::string describe_origin(const Position& origin) {
     const char* file = origin.file_name();
     std::size_t size = 0;
     while (file[size] != '\0') {

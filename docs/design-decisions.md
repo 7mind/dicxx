@@ -43,8 +43,8 @@ a reference count that is atomic only at run time, and text helpers.
 outlive the evaluation that made it. `verify_static` therefore returns the verdict and the rendered
 report (promoted to static storage with `std::define_static_string`), and `plan_static` returns the
 plan as static tables of keys and binding ordinals, which `StaticPlan::thaw` joins with the module
-at run time. A module of another shape is refused by a hash of what planning reads from every
-binding.
+at run time. A module of another shape is refused: the plan keeps what planning reads from every
+binding, as numbers, names and types, and the types are compared as types.
 
 **Addresses of static objects are not compared during constant evaluation.** With
 `-fsanitize=undefined` GCC does not accept such comparisons as constant expressions, not even with
@@ -59,8 +59,14 @@ to tell them apart (`template <class T, class Tag = decltype([] {})> struct Stro
 and a `static_assert` then passed a module that lacked a binding. And the position of a class is
 another one in a translation unit that sees only its forward declaration, so two units computed
 two descriptions of one type, which is a violation of the one-definition rule with visible
-consequences. What a descriptor holds now is the same in every unit: the printed name, a hash of
-it, and two functions. The price is that the library needs exceptions: it cannot be built with
+consequences. A descriptor now holds the printed name, a hash of it, and two functions. The
+functions and the address of the descriptor are the same in every unit. The name is not: GCC
+prints a specialisation the way a unit first wrote it, with or without an argument that has a
+default, and each unit may have its own text folded into its code. The check of the first
+correction found exactly that, with a component that one unit made and another did not find. So
+nothing but messages depends on the name in a running program: the hash of a type is made of the
+address of its descriptor there, and of the name only during constant evaluation, which happens
+within one unit. The price is that the library needs exceptions: it cannot be built with
 `-fno-exceptions`, which it could not before either, because provisioning catches what
 constructors throw.
 
