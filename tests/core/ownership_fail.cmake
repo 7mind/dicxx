@@ -18,6 +18,9 @@ dicxx_ownership_misuse(UNRELATED_ALIAS
     "a provider that produces misuse::Diesel& cannot make the component misuse::Wheel")
 dicxx_ownership_misuse(RELEASE_OF_ANOTHER_TYPE
     "from_resource takes a function that returns a value and a function that releases it")
+# the function of a run returns a reference to a component, which ends with the run
+dicxx_ownership_misuse(RUN_RETURNS_A_REFERENCE
+    "a function that is run with components returns nothing or a value that can be moved")
 
 # the control: the same file compiles when the use is correct
 add_executable(ownership_misuse_control ${CMAKE_CURRENT_LIST_DIR}/fail/ownership_misuse.cpp)
