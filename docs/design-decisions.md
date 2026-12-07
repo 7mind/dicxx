@@ -49,9 +49,22 @@ binding.
 **Addresses of static objects are not compared during constant evaluation.** With
 `-fsanitize=undefined` GCC does not accept such comparisons as constant expressions, not even with
 `nullptr`, for objects that the linker merges (`probes/static_addresses.cpp`). The identity of a
-type is therefore a text during constant evaluation and an address at run time. The cost: two types
-that print alike and are declared at the same line and column are one type to a `static_assert`.
-Macros that declare several types on one line can produce that.
+type is therefore a text during constant evaluation and an address at run time. The text is the
+printed name of the type with the file, line and column of the declarations it involves. The cost:
+two types that print alike and are declared at one position are one type to a `static_assert`. It
+takes a macro that expands to two closures to produce that.
+
+Rejected: the address during constant evaluation where the compiler accepts it, and the text
+otherwise. A program would then mean one thing in an ordinary build and another under the
+sanitizer that is supposed to check it.
+
+**The cost of constant evaluation is designed for.** GCC counts every operation of a constant
+evaluation, also inside `std::string` and `std::vector`, and stops at a limit. A definition passes
+through several values on its way into a module; they share their texts and lists instead of
+copying them: a provider is a counted reference to its description, the name of a key is a shared
+text and holds nothing when it is empty. That took the cost of a binding from about 150,000 counted
+operations to about 50,000 ([compiler-support.md](compiler-support.md) has the measurements and
+what they mean for the size of a module).
 
 ## Reflection
 
@@ -85,8 +98,11 @@ than once among the parameters. `examples/shop/shop.hpp` does not include the li
 and nothing else. `functoid<&f>()` and `make<T>().from<&f>()` take the function as a constant, read
 its declaration, and render it by its name in plans and reports.
 
-**Member functions and generic closures are refused.** A provider is called without an object, and
-a call operator template has no parameters to read. Both fail to compile with a message.
+**A member function is refused, and a generic closure needs its signature.** A provider is called
+without an object. A call operator template has no parameters to read:
+`functoid<long(const Config&, int)>(callable)` declares them. The same form selects one of several
+call operators, and `constructor_with<T, Ps...>()` names a constructor by its parameter types when
+the rule does not choose one. [reflection.md](reflection.md) has the cases.
 
 ## Components and ownership
 
@@ -141,6 +157,21 @@ axis cannot be taken for those of another, and a misspelt choice does not compil
 axis is the identifier of the enumeration, or its `[[=dicxx::named("...")]]`. Two enumerations with
 one axis name are a definition error.
 
+An enumerator converts to its choice, so that `tagged(Repo::prod)` reads as it should;
+`dicxx::Axis<Repo>` gives the explicit spelling `repo.is(Repo::prod)` for code that prefers it, and
+both are the same choice. Not every enumerator has to be a choice: `[[=dicxx::no_choice]]` keeps a
+counter or a sentinel out of the axis, and out of what is verified. A value that is no enumerator,
+and an enumerator that is no choice, are definition errors where they are used. Two enumerators
+with one value make the enumeration unusable as an axis (a compile error): an alias would be a
+second name for a choice, and what is printed and read by name would be ambiguous.
+
+`parse_activation<Repo, World>(text)` reads `"repo:prod, world:mock"`, the form in which
+activations are printed: the activation of a program comes from its command line or its
+environment, and the names of axes and choices are the stable, external ones.
+
+Rejected: predicates as conditions. A condition that is a function cannot be enumerated, so the
+space could not be verified.
+
 **Overrides are by key**, as in Gore and upstream: `overridden_by` replaces every binding of a key,
 whatever its tags; elements and modifications accumulate.
 
@@ -172,11 +203,17 @@ stacks.
 **An unbound key is a planning error**, unless a parent locator has it or the caller declares it
 provided. **Cycles are errors.** Both as in Gore.
 
-**Exact verification, with a budget.** The verdict is that of planning under every permitted
+**Exact verification, with budgets.** The verdict is that of planning under every permitted
 complete activation, found without enumerating them. A module on which the number of partial
-activations explodes exhausts the budget and gives an incomplete report, which is not a success.
-During constant evaluation the compiler's own limits (`-fconstexpr-ops-limit`,
-`-fconstexpr-loop-limit`) apply as well.
+activations explodes exhausts the budget and gives an incomplete report, which is not a success;
+the search for an activation that the exclusions permit has a budget of its own. During constant
+evaluation the compiler's own limit (`-fconstexpr-ops-limit`) applies as well, and exceeding it
+stops the compilation.
+
+**Nothing left to verify is not a success.** Exclusions that forbid every activation make the
+report vacuous, and `ok()` false. Gore passes such a verification; this is one of the three places
+where the port differs from it ([activation-semantics.md](activation-semantics.md), "Differences
+from Gore").
 
 ## Subcontexts and factories
 
@@ -194,7 +231,15 @@ belongs to its caller.
 ## Not ported
 
 From Gore: roles, the command-line parser and the launcher; `Annotated` values on bindings; the
-context of a provisioning call, cleanup timeouts and cancellation between steps.
+context of a provisioning call, cleanup timeouts and cancellation between steps. What a launcher
+needs from the core is there: an activation read from text (`parse_activation`), roots taken from
+the parameters of a function (`Injector::run`), and verification per set of roots.
+
+Not written: execution specialised for a static plan. `plan_static` computes a plan inside the
+compiler, and at run time it is joined with the module and executed by the ordinary executor, with
+its table of components and its indirect calls. Generating the construction code of one plan as
+one function would remove both; nothing in the design prevents it, and nothing was measured that
+would show what it gains.
 
 From Scala distage, as in Gore: weak references in sets, auto-sets, `Roots.Everything`, locator
 privacy, integration checks, by-name parameters, automatic implementations of interfaces, effect
@@ -202,14 +247,17 @@ types, configuration binding, plugins and the testkit. Cycle proxies will not be
 
 ## Known limits
 
-- One compiler: GCC 16.2 with `-std=c++26 -freflection`. No other compiler was tried.
-- Compile time. A translation unit that includes the library costs about 2 s more than one that
-  includes the same standard headers; the shop example, whose eight assemblies are verified in a
-  `static_assert`, compiles its module header in about 5 s. Single measurements on one machine.
+- One compiler: GCC 16.2 with `-std=c++26 -freflection`. The solver alone also compiles as C++23
+  with GCC 13.3. [compiler-support.md](compiler-support.md) has the matrix.
+- Compile time. Including the library costs about 1.2 s per translation unit beyond the standard
+  headers it needs. Verifying a module in a `static_assert` costs constant evaluation: about
+  130,000 counted operations per component of a simple module, which under GCC's default limit
+  bounds a module at some 240 components per `static_assert`.
 - Type identity during constant evaluation is a text (see above).
 - The same type in two shared libraries built with hidden visibility may get two identities at run
-  time. This was not tried.
+  time. This was not tried; identity across shared libraries is not a goal.
 - Provisioning is sequential.
-- The arena of a locator does not return memory before the locator ends.
+- The memory of a locator is returned when the locator is destroyed, not when it is closed.
 - Verification can need a number of partial activations that is exponential in the number of axes
   on adversarial modules; the budget makes that visible and does not solve it.
+- Lifetimes that the library cannot check are listed in [ownership.md](ownership.md).

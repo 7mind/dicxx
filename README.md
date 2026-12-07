@@ -142,25 +142,37 @@ a `static_assert`, the same report is the compiler's error message, and the prog
 
 `examples/shop` is a larger application: three axes, sets, a modification, assisted injection, a
 subcontext per request, and settings that its surroundings supply. Its eight assemblies are
-verified by the compiler, and its tests run three of them.
+verified by the compiler, its tests run three of them, and the program chooses one from its command
+line when it starts:
+
+```sh
+example_shop                                        # the assembly of a unit test
+example_shop "repo:prod world:real scene:managed"   # production, in a directory of its own
+example_shop "repo:nope"                            # unknown choice "nope" of the axis "repo": its choices are prod, dummy
+```
 
 ## What there is
 
 - **Functoids.** `dicxx::Functoid<T>` is a function together with the list of what it needs. It is
   read by reflection from a free function, a closure, a constructor or an aggregate, of any arity,
-  and calls it directly. Functoids compose: `map`, `map2`, `zip`, `ap`, `flat_ap`.
+  and calls it directly. Where there is nothing to read (a generic lambda, an overloaded call
+  operator, a class with several constructors) the signature is declared. Functoids compose: `map`,
+  `map2`, `zip`, `ap`, `flat_ap`.
 - **Ordinary classes.** A constructor needs no macro, no base class and no registration, and the
   code of an application need not include the library. A dependency is named with
   `[[=dicxx::named("primary")]]` on the parameter, or from outside on the binding.
 - **Axes and activations.** An axis is an enumeration; a choice is an enumerator. Bindings are
-  selected by strict inclusion of their tags, as in distage.
+  selected by strict inclusion of their tags, as in distage. An activation is a value of the
+  running program, built from enumerators or read from text (`parse_activation`).
 - **Modules.** `make<T>()`, sets with `many<T>()`, modifications with `modify<T>()`, overriding,
   composition. A module is an immutable value that a `constexpr` function builds.
 - **Planning.** `plan(module, activation, roots)` gives an inspectable `Plan` or every reason why
   there is none, each with the path from a root.
 - **Verification.** `verify` answers exactly whether planning succeeds under every permitted
   activation, with a counterexample for each failure and a list of bindings that can never be
-  selected. It does not enumerate the activations.
+  selected. It does not enumerate the activations, its work is bounded by budgets, and a
+  verification that proved nothing (a budget exhausted, or nothing left to verify) is not a
+  success.
 - **The same inside the compiler.** `verify_static` and `plan_static` are those two functions
   evaluated during constant evaluation: one implementation, two times at which it runs.
 - **Ownership by RAII.** A locator owns its components and destroys them in the reverse order of
@@ -175,8 +187,9 @@ verified by the compiler, and its tests run three of them.
 ## Using it
 
 The library is header-only and needs GCC 16 with `-std=c++26 -freflection`
-([docs/upstream-reference.md](docs/upstream-reference.md) has the toolchain and the language
-facilities it relies on).
+([docs/compiler-support.md](docs/compiler-support.md) says what was tried with which compiler, and
+what verification inside the compiler costs). The solver alone, `dicxx/solver/`, is C++23 and
+needs no reflection.
 
 ```cmake
 add_subdirectory(dicxx)
@@ -193,10 +206,18 @@ target_link_libraries(app PRIVATE dicxx::dicxx)
   verification proves, and how the agreement with distage and with Gore is checked.
 - [docs/architecture.md](docs/architecture.md): the phases, the headers, how a definition becomes a
   component.
+- [docs/ownership.md](docs/ownership.md): what a parameter receives, what a provider may return,
+  when a component is constructed and destroyed, and what the library does not guarantee.
+- [docs/reflection.md](docs/reflection.md): what is read from declarations, how a constructor is
+  chosen, and where reflection ends.
 - [docs/design-decisions.md](docs/design-decisions.md): what was decided and rejected, what is not
   ported, and the known limits.
+- [docs/compiler-support.md](docs/compiler-support.md): compilers, flags, build configurations, the
+  limits of constant evaluation.
 - [docs/upstream-reference.md](docs/upstream-reference.md): the revisions of the references, the
-  compiler, and what the probes showed about it.
+  language proposals, and what the probes showed about the compiler.
+- [docs/implementation-report.md](docs/implementation-report.md): what is done, what is not, and
+  what is known to be weak.
 
 ## Licence
 
@@ -210,7 +231,9 @@ adapted from: Gore (MIT) and izumi (BSD 2-Clause).
 ```sh
 cmake --preset default && cmake --build --preset default && ctest --preset default
 cmake --preset sanitize && cmake --build --preset sanitize && ctest --preset sanitize
+cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan
 ```
 
-The second preset builds everything with AddressSanitizer and UndefinedBehaviorSanitizer.
+`default` is an optimised build; `sanitize` builds everything with AddressSanitizer and
+UndefinedBehaviorSanitizer, `tsan` with ThreadSanitizer; `debug` and `release` exist too.
 `nix build` builds and tests the library the way a consumer of the flake gets it.

@@ -131,12 +131,24 @@ activation" are different properties and neither implies the other. The verifier
 
 Verification answers one question without constructing anything: does planning the roots succeed
 under **every permitted complete activation**? The activations are all combinations of the
-enumerators of the axes that the bindings and the exclusions mention. An **exclusion** is a
+choices of the axes that the bindings and the exclusions mention; the choices of an axis are the
+enumerators of its enumeration, except those annotated `dicxx::no_choice`. An **exclusion** is a
 conjunction of choices; a complete activation that has all the choices of some exclusion is not
-permitted.
+permitted. Excluding `{repo:dummy, scene:managed}` forbids the activations that have both and
+none that has one of them.
 
 The verdict is exact: it is the verdict of planning under each permitted complete activation in
-turn.
+turn. It is one of four:
+
+| Verdict | Meaning | `Report::ok()` |
+| --- | --- | --- |
+| verified | planning succeeds under every permitted complete activation, and no binding is unused (or unused bindings are allowed) | true |
+| failed | some permitted complete activation makes planning fail, or a binding is never selected although it could be | false |
+| incomplete | a budget was exhausted; nothing is proved | false |
+| vacuous | the exclusions forbid every complete activation; nothing was verified | false |
+
+A module or options that are faulty in themselves give no verdict: the report lists the definition
+errors and did not run.
 
 ### Method
 
@@ -160,8 +172,18 @@ first under the partial activations that reach them, refining as before; a key m
 current path closes a cycle under the activation at hand.
 
 The work is counted in pairs of a key and a partial activation. A module can be built on which
-their number explodes, so there is a budget; when it is exhausted the verdict is **incomplete**,
-which is not a success.
+their number explodes, so there is a budget (`Verification::budget`, 4,000,000 pairs unless
+given); when it is exhausted the verdict is **incomplete**, which is not a success.
+
+The search for a permitted completion is the other place where work can explode: whether a set of
+exclusions leaves anything of a region is a satisfiability question. It branches only on the axes
+of exclusions that can still forbid part of the region, and it has a budget of its own
+(`Verification::search_budget`, 4,000,000 steps unless given). When that is exhausted the verdict
+is incomplete too, and the report says which budget it was. The search inside the walk over
+cycles is bounded by the budget of pairs.
+
+Exclusions that forbid every complete activation leave nothing that could fail. The verdict is
+then **vacuous**: a verification that verified nothing is not reported as a success.
 
 ### What is reported
 
@@ -227,7 +249,7 @@ questions use a partial activation). `tests/solver/corpus_test.cpp` replays them
 | | Cases |
 | --- | --- |
 | same verdict, same definition per key, same modifications, same set members, same unbound keys | 52,885 |
-| upstream refuses for the module-wide reason of difference 1 below, this port plans | 3,574 |
+| upstream refuses for the module-wide reason of difference 1 from Scala distage below, this port plans | 3,574 |
 | any other difference | 0 |
 
 These are the numbers that Gore's own replay gives. The modules have up to 10 keys and 4 axes of
@@ -235,6 +257,13 @@ These are the numbers that Gore's own replay gives. The modules have up to 10 ke
 corpus says nothing about cycles, subcontexts, exclusions or verification. In the 3,574 cases it
 cannot show whether upstream would also have failed for a reason this port agrees with; the
 refusal hides it.
+
+`tests/core/corpus_api_test.cpp` replays the same 56,459 questions through the public interface:
+every model becomes a `Module` built with `make`, `many` and `modify`, with enumerations as axes,
+and is planned by the planner. The counts are the same (52,885 and 3,574, no other difference),
+no plan differs from the answer of the solver, the order of steps is checked, and a counter in
+every provider shows that planning and verification call none. The same program verifies each of
+the 4,000 modules and compares the report with planning under every complete activation.
 
 **Gore.** `tests/gore/corpus/gore-solver-742f5dd.txt.gz` holds what Gore's solver answers on 2,403
 generated problems: 28,827 solutions (planning under the empty activation, under complete and
@@ -245,7 +274,8 @@ examined. The problems come from the generators of Gore's own tests and have wha
 distage lacks: cycles, exclusions, provided keys and fallbacks. `tests/gore/replay_test.cpp` asks
 `dicxx::solver` the same questions and compares field by field; there is no difference.
 `tools/record-gore/record.sh` records the corpus again from a checkout of Gore and reproduces the
-file byte for byte.
+file byte for byte. One field is not Gore's: whether a verdict is vacuous (see "Differences from
+Gore" below); the replay computes what it must be by trying every complete activation.
 
 **Transcribed tests.** `tests/solver/solve_test.cpp` and `tests/solver/verify_test.cpp` are Gore's
 `solve_test.go` and `verify_test.go`, with the expectations that Gore transcribed from upstream's
@@ -266,6 +296,21 @@ budget is exhausted, when the verdict is already incomplete. A further change, t
 independently, survived both corpora and Gore's tests: swapping fallback and provided in "Unbound
 keys". No recorded problem has a key with both; `a_fallback_comes_before_what_the_outside_provides`
 now holds the order. The changes are not part of the test suite.
+
+## Differences from Gore
+
+Where Gore deliberately differs from Scala distage, this port follows Gore (the table of the next
+section). It differs from Gore in what verification says about itself:
+
+| | Gore | Here | Reason |
+| --- | --- | --- | --- |
+| 1 | Exclusions that forbid every activation: verification passes | The verdict is vacuous, and `ok()` is false | A verification that verified nothing must not look like one that did |
+| 2 | The search for a permitted completion is unbounded | It has a budget; exhausting it gives an incomplete verdict | No work without a bound |
+| 3 | The choices of an axis are listed when the axis is declared | The enumerators of an enumeration, without those annotated `dicxx::no_choice` | The language closes the list |
+
+In everything else the solver gives Gore's answers, field by field; see "Conformance". The replay
+of Gore's recorded verdicts holds the first difference to an enumeration of all complete
+activations: 310 of the 4,803 recorded verdicts are vacuous here.
 
 ## Differences from Scala distage
 

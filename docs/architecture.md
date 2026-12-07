@@ -47,13 +47,14 @@ What holds, and where it is checked:
 | Property | Enforced by | Checked by |
 | --- | --- | --- |
 | A module describes a family of graphs and is immutable | every step of the DSL and every composition builds new values | `tests/core/module_test.cpp` |
-| Planning and verification run no constructor | they read `Provider::params()`; a provider is called only by the executor | planning and verification inside `static_assert`: `examples/shop/module.hpp`, `tests/core/verify_static_test.cpp` |
+| Planning and verification run no constructor | they read `Provider::params()`; a provider is called only by the executor | a count of provider calls that stays at zero over 56,459 plannings and 4,000 verifications (`tests/core/corpus_api_test.cpp`) and over the random modules of `tests/core/verify_test.cpp`; planning and verification inside `static_assert`: `examples/shop/module.hpp`, `tests/core/static_verify_test.cpp` |
 | Only what the roots need is planned and made | the solver walks from the roots | `tests/core/planner_test.cpp`, `examples/shop/shop_test.cpp` |
 | Dependencies are known before anything runs | a functoid cannot ask for a component while it runs: there is no locator parameter | by construction |
 | Conditions are data | tags are enumerators, not predicates | `Binding::tags()` |
 | A plan can be executed many times, each time with its own components | the executor builds a new locator | `tests/core/produce_test.cpp` |
-| What was constructed is destroyed, in reverse order, also after a failure | the locator records every component as soon as it exists | `tests/core/produce_test.cpp`, under AddressSanitizer |
+| What was constructed is destroyed, in reverse order, also after a failure | the locator records every component as soon as it exists | `tests/core/produce_test.cpp`, `tests/core/ownership_test.cpp`, under AddressSanitizer |
 | Constructors do not depend on the library | functoids are read from ordinary declarations | `examples/shop/shop.hpp` does not include it |
+| One program holds many assemblies and chooses at startup | the activation is a value of the running program; the space is verified before | `examples/shop/main.cpp` takes it from the command line |
 
 ## Headers
 
@@ -61,13 +62,14 @@ What holds, and where it is checked:
 include/dicxx/
   dicxx.hpp                 everything
   type_id.hpp key.hpp       TypeId: the identity of a type as a value; Key: a type and a name
-  annotations.hpp           named, inject: annotations for parameters, members and constructors
+  annotations.hpp           named, inject, no_choice: annotations for parameters, members,
+                            constructors and enumerators
   provider.hpp              Provider: parameters, result type, an erased call; how parameters
                             receive components and how results become components
-  functoid.hpp              Functoid<X>: extraction by reflection, combinators
+  functoid.hpp              Functoid<X>: extraction by reflection, explicit signatures, combinators
   factory.hpp               assisted injection
   resource.hpp set.hpp      Resource<T>, Set<T>
-  axis.hpp                  axes as enumerations, Choice, Activation
+  axis.hpp                  axes as enumerations, Choice, Axis<E>, Activation, parse_activation
   binding.hpp module.hpp    Binding, Module, the definitions make, many, modify
   subcontext.hpp            make_subcontext, Subcontext<T>
   planner.hpp plan.hpp      translation to the solver and back, plan(), Plan, Issue, PlanningError
@@ -76,7 +78,7 @@ include/dicxx/
   locator.hpp injector.hpp  the executor, Locator, Injector, the errors of provisioning
   solver/                   problem.hpp solve.hpp verify.hpp: the semantics on integers
   detail/                   reference counting, a hash table and text helpers that work during
-                            constant evaluation; the reflection queries
+                            constant evaluation; the reflection queries; what AddressSanitizer is told
 ```
 
 `dicxx::solver` knows nothing about C++ types, constructors or modules. A problem has keys and
@@ -92,9 +94,10 @@ undecided condition is not decided but reported as the axis to split on.
 
 ## From a definition to a component
 
-1. A step of the DSL (`make<T>()`, `.tagged(...)`, `.from(...)`) copies a draft, changes the copy
-   and seals it into a `Binding`: a reference-counted, immutable definition. Its address is the
-   identity of the definition.
+1. A step of the DSL (`make<T>()`, `.tagged(...)`, `.from(...)`) takes a draft, changes it and
+   seals it into a `Binding`: a reference-counted, immutable definition. Its address is the
+   identity of the definition. The steps share what they do not change: during constant evaluation
+   every copy of a text or a list counts against the limits of the compiler.
 2. `module(...)` and `overridden_by` build new lists of those bindings.
 3. `CompiledModule` numbers the keys, the axes and the bindings. The module of a subcontext becomes
    a **scope**: its keys are numbered separately, and a key that it does not bind falls back to
@@ -123,6 +126,10 @@ reflection.
 | a closure or function object | `functoid(callable)` | the same, from its one call operator |
 | a pointer to a function | `functoid(pointer)` | parameter types (the declaration is not known) |
 | a class | `constructor<T>()` | the constructor to use, its parameters and annotations; for an aggregate, its data members |
+| a class, with the constructor named | `constructor_with<T, Ps...>()` | the names of the parameters, when a constructor is declared with exactly these types |
+| a generic or overloaded callable | `functoid<R(Ps...)>(callable)` | nothing: the signature is declared |
+
+[reflection.md](reflection.md) has the rule for constructors and the cases where reflection ends.
 
 The combinators (`map`, `map2`, `zip`, `ap`, `flat_ap`, `add_dependency`, `annotate_arg`,
 `annotate_type`) build new functoids whose parameters are those of their operands. There is no
@@ -154,7 +161,7 @@ A result says how the component comes to exist:
 
 The binding adapts the result to the type of its key: the same type, a base class of it (the
 pointer is adjusted, also under multiple inheritance), or a type implicitly constructible from it.
-Anything else does not compile.
+Anything else does not compile. [ownership.md](ownership.md) is the specification of lifetimes.
 
 A locator allocates components from an arena of chunks; a chunk is never moved, so a component
 keeps its address when later components are constructed. Components are destroyed in the reverse
@@ -171,8 +178,10 @@ At run time two `TypeId` are equal when the pointers are. During constant evalua
 compared instead: GCC does not accept a comparison of the addresses of two such objects as a
 constant expression when it must not assume that addresses are not null, which
 `-fsanitize=undefined` implies (`probes/static_addresses.cpp`). The identity text is the printed
-name with the position of the declaration of every class and enumeration in it, because two
-closure types of one function print alike.
+name with the position (file, line and column) of the declaration of every class and enumeration
+in it, because two closure types of one function print alike. The static descriptor is an inline
+variable, so the linker makes it one for all translation units of a program
+(`tests/core/tu/`).
 
 ## Errors
 
@@ -186,8 +195,12 @@ Errors are values. Nothing in the library throws, with one exception that is a p
 | `PlanningError` | `plan`, `Injector::plan`, `Injector::run` | every `Issue`: kind, key, path from a root, bindings concerned |
 | `ProvisioningError` | `Injector::produce`, `Injector::run`, `Subcontext::run` | key, binding, cause, errors of the cleanup |
 | `ReleaseError` | `Locator::close` | the key whose release failed |
-| `RunError` | `Injector::run`, `Subcontext::run` | one of the above, or the error that the function returned |
+| `RunError` | `Injector::run`, `Subcontext::run` | one of the above, or the error that the function returned, and what the release of the components threw |
 | `StaticReport`, `StaticPlan` | `verify_static`, `plan_static` | the rendered report or error, as the message of a `static_assert` |
+
+A `Report` has four verdicts and only one of them is a success: verified; failed, with
+counterexamples; incomplete, when a budget was exhausted; vacuous, when the exclusions forbid every
+activation. Faulty definitions or options make it a report that did not run.
 
 An exception that a constructor throws during provisioning is caught: everything constructed so far
 is destroyed, and the exception becomes the cause of a `ProvisioningError`. An exception of the
@@ -200,16 +213,22 @@ Modules, bindings, plans and injectors are immutable values with atomic referenc
 shared between threads. A locator does not change after `produce` returned it; reading it needs no
 lock. Provisioning itself is sequential: the steps of a plan run one after another on the calling
 thread. A subcontext may be run from several threads at once; every run has a locator of its own.
+The configuration `tsan` runs the suite under ThreadSanitizer.
 
 ## Tests
 
 | Kind | What | Where |
 | --- | --- | --- |
 | Compile probes | every language facility the library relies on, one program each | `probes/` |
-| Recorded corpus of distage | the answers of distage-core 1.2.25, replayed against the solver | `tests/solver/` |
-| Recorded corpus of Gore | the answers of Gore's solver on generated problems, field by field | `tests/gore/`, `tools/record-gore` |
+| Recorded corpus of distage | the answers of distage-core 1.2.25, replayed against the solver and through the public API | `tests/solver/corpus_test.cpp`, `tests/core/corpus_api_test.cpp` |
+| Recorded corpus of Gore | the answers of Gore's solver on generated problems, field by field | `tests/gore/`, `tools/record-gore/` |
 | Transcribed tests | Gore's tests of the solver, of definitions, planning, provisioning, verification and subcontexts | `tests/solver/`, `tests/core/` |
-| Oracle | the verifier against planning under every activation, on random problems | `tests/solver/` |
-| Constant evaluation | planning and verification inside `static_assert`; diagnostics that must appear | `tests/core/`, `tests/functoid/`, `*_fail.cmake` |
-| Ownership | immovable types, base-pointer adjustment, stable addresses, reverse destruction, rollback, under AddressSanitizer and UndefinedBehaviorSanitizer | `tests/core/produce_test.cpp`, preset `sanitize` |
+| Oracle | the verifier against planning under every permitted activation, on random problems and on random modules | `tests/solver/verify_test.cpp`, `tests/core/verify_test.cpp` |
+| Constant evaluation | planning and verification inside `static_assert`, compared with the running program | `tests/solver/constexpr_test.cpp`, `tests/core/static_verify_test.cpp`, `tests/core/static_plan_test.cpp`, `tests/functoid/compile_time_test.cpp` |
+| Diagnostics | programs that must not compile, and the words the compiler must print | `tests/*/fail/`, `tests/core/*_fail.cmake`, `tests/core/*_misuse.cmake` |
+| Ownership | immovable types, base-pointer adjustment under multiple and virtual inheritance, stable addresses, reverse destruction, a failure at every provider call | `tests/core/produce_test.cpp`, `tests/core/ownership_test.cpp`, `tests/core/virtual_inheritance_test.cpp`, `tests/core/sanitizer_test.cpp` |
+| Negative controls | a failing check, a use after close under AddressSanitizer, a data race under ThreadSanitizer: each must be reported | `tests/support/`, `tests/core/fail/use_after_close.cpp` |
+| Several translation units | one identity per type across the units of a program | `tests/core/tu/` |
+| The solver alone | compiled as C++23, without reflection | `tests/solver/standalone.cpp` |
+| Documents | the code that the documents show, compiled and run; the quickstart as quoted in the README | `tests/core/docs_examples_test.cpp`, `examples/CMakeLists.txt` |
 | Examples | the quickstart and the shop under each of its assemblies, with their recorded output | `examples/` |
