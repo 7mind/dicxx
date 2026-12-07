@@ -122,7 +122,7 @@ a test that does not end in time (in the verifier of the solver).
 
 The entries that are expected to survive were also tried against every test of the preset `sanitize`
 (`--preset sanitize`): they survive there too. The one entry that needs ThreadSanitizer depends on
-what two threads do at the same time; it was tried ten times and noticed every time.
+what two threads do at the same time; it was tried eleven times and noticed every time.
 
 ### The gaps of the first list
 
