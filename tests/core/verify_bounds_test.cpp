@@ -89,3 +89,25 @@ TEST(a_search_that_is_cut_short_is_an_incomplete_verification) {
     REQUIRE_EQ(refused.invalid_options.size(), std::size_t{1});
     CHECK_EQ(refused.invalid_options[0], "the search budget must be positive, got 0");
 }
+
+TEST(an_exclusion_is_given_as_arguments_or_as_a_list) {
+    // a combination that is known only when the program runs, as when it is read from text
+    const std::vector<Choice> combination{Choice(Mode::prod), Choice(Region::us)};
+    const Report listed = verify(app(), everything().exclude(combination).allow_unused());
+    const Report written = verify(app(), everything().exclude(Mode::prod, Region::us).allow_unused());
+    CHECK_EQ(listed.to_string(), written.to_string());
+    CHECK_EQ(listed.examined, written.examined);
+    CHECK(listed.ok());
+    // an empty list forbids nothing in particular and is refused, like an exclusion without choices
+    const Report empty = verify(app(), everything().exclude(std::vector<Choice>{}));
+    CHECK(!empty.ran());
+    CHECK(!verify(app(), everything().exclude()).ran());
+}
+
+// the same during constant evaluation
+constexpr bool listed_exclusions_at_compile_time() {
+    const std::vector<Choice> one{Choice(Mode::test)};
+    const std::vector<Choice> other{Choice(Mode::prod)};
+    return verify(app(), everything().exclude(one).exclude(other)).vacuous;
+}
+static_assert(listed_exclusions_at_compile_time());

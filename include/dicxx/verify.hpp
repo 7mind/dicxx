@@ -49,6 +49,13 @@ class Verification {
         out.exclusions_.push_back(std::vector<Choice>{Choice(choices)...});
         return out;
     }
+    // The same for a combination that is given as a list: one that was read from text, for
+    // example.
+    constexpr Verification exclude(std::vector<Choice> choices) const {
+        Verification out = *this;
+        out.exclusions_.push_back(std::move(choices));
+        return out;
+    }
 
     // provided names keys that the surroundings will supply when the module is used, in addition
     // to what the parent locator of the injector has. A provided key that nothing binds is not
