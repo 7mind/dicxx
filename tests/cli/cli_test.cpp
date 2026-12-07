@@ -469,6 +469,22 @@ TEST(parser_def_mistakes) {
           Strings{"the long name \"a\\n\\\"b\" of an option must not contain '=' or a space"});
 }
 
+// What a message quotes is shown as Go's %q shows it: a message stays one line whatever a command
+// line holds.
+TEST(quoting) {
+    using cli::detail::quote;
+    static_assert(quote("plain") == "\"plain\"");
+    CHECK_EQ(quote(""), "\"\"");
+    CHECK_EQ(quote("a \"b\" \\ c"), "\"a \\\"b\\\" \\\\ c\"");
+    CHECK_EQ(quote("line\nbreak\ttab\r"), "\"line\\nbreak\\ttab\\r\"");
+    CHECK_EQ(quote(std::string_view("\x01\x7f", 2)), "\"\\x01\\x7f\"");
+    // text beyond ASCII is kept when it is well-formed UTF-8, and a stray byte is written out
+    CHECK_EQ(quote("gr\xc3\xbc\xc3\x9f dich"), "\"gr\xc3\xbc\xc3\x9f dich\"");
+    CHECK_EQ(quote("\xe2\x82\xac"), "\"\xe2\x82\xac\"");
+    CHECK_EQ(quote("a\xff" "b"), "\"a\\xffb\"");
+    CHECK_EQ(quote("cut \xc3"), "\"cut \\xc3\"");
+}
+
 TEST(check) {
     const cli::ParserDef def =
         cli::options(cli::arg("listen", "l", "address", "<addr>"), cli::flag("verbose", "v", "more output"));
