@@ -351,11 +351,13 @@ std::string upstream_view(const conformance::Model& model, const Built& built, c
 //   - modifications and elements are in the order of their definition;
 //   - a step depends on the keys that the model gives the binds of the step as dependencies;
 //   - every step comes after the steps it depends on, and among the steps that could come next,
-//     one that comes from outside is taken, else the one whose binding the module defines first.
+//     one that comes from outside is taken, of several the one whose key the module mentions
+//     first, else the one whose binding the module defines first.
 //
-// Which of several steps from outside comes first is not held: no rule says it.
+// The translation of the model numbers the keys in the order of their first mention.
 std::optional<std::string> order_defect(const conformance::Model& model, const Built& built,
-                                        const dicxx::Activation& activation, const dicxx::Plan& plan) {
+                                        const conformance::Translation& tr, const dicxx::Activation& activation,
+                                        const dicxx::Plan& plan) {
     if (plan.activation() != activation || plan.roots() != built.roots) {
         return "the plan does not name the activation and the roots it was made for";
     }
@@ -366,15 +368,22 @@ std::optional<std::string> order_defect(const conformance::Model& model, const B
                std::ranges::adjacent_find(bindings) == bindings.end();
     };
     const std::vector<dicxx::Step>& steps = plan.steps();
-    // rank is what decides between the steps that could come next
+    // Rank decides between the steps that could come next. What the module makes has the place of
+    // its binding in the module. What comes from outside precedes all of that and has the number
+    // of its key.
+    using Rank = std::pair<std::ptrdiff_t, solver::Index>;
     constexpr std::ptrdiff_t from_outside = -1;
-    std::vector<std::ptrdiff_t> rank;
+    constexpr solver::Index made_here = 0;
+    std::vector<Rank> rank;
     for (const dicxx::Step& step : steps) {
         const std::string name = step.key.to_string();
         std::vector<dicxx::Binding> used;
         switch (step.kind) {
         case dicxx::StepKind::import:
-            rank.push_back(from_outside);
+            if (tr.find_key(step.key.name) == solver::none) {
+                return "the model does not mention the imported " + name;
+            }
+            rank.emplace_back(from_outside, tr.find_key(step.key.name));
             break;
         case dicxx::StepKind::set:
             if (!step.binding.has_value() || step.binding->kind() != dicxx::BindingKind::set ||
@@ -382,14 +391,14 @@ std::optional<std::string> order_defect(const conformance::Model& model, const B
                 return "the binding of the set step " + name + " is not a declaration of the set";
             }
             // a set is defined where its key is first bound
-            rank.push_back(std::ranges::find(defined, step.key, &dicxx::Binding::key) - defined.begin());
+            rank.emplace_back(std::ranges::find(defined, step.key, &dicxx::Binding::key) - defined.begin(), made_here);
             used = step.elements;
             break;
         case dicxx::StepKind::make:
             if (!step.binding.has_value()) {
                 return "the make step " + name + " has no binding";
             }
-            rank.push_back(place(*step.binding));
+            rank.emplace_back(place(*step.binding), made_here);
             used.push_back(*step.binding);
             used.insert(used.end(), step.modifications.begin(), step.modifications.end());
             break;
@@ -435,9 +444,12 @@ std::optional<std::string> order_defect(const conformance::Model& model, const B
         }
         for (std::size_t later = at + 1; later < steps.size(); ++later) {
             if (rank[later] < rank[at] && could_come(steps[later])) {
-                return "the step of " + steps[at].key.to_string() + " comes before the step of " +
-                       steps[later].key.to_string() + ", which could come there and " +
-                       (rank[later] == from_outside ? "comes from outside" : "is defined first");
+                std::string_view why = "is defined first";
+                if (rank[later].first == from_outside) {
+                    why = rank[at].first == from_outside ? "is mentioned first" : "comes from outside";
+                }
+                return std::format("the step of {} comes before the step of {}, which could come there and {}",
+                                   steps[at].key.to_string(), steps[later].key.to_string(), why);
             }
         }
     }
@@ -665,7 +677,7 @@ TEST(corpus_through_the_public_api) {
         std::string got(words::refused);
         if (planned) {
             got = upstream_view(model, built, *planned);
-            if (const std::optional<std::string> defect = order_defect(model, built, activation, *planned)) {
+            if (const std::optional<std::string> defect = order_defect(model, built, tr, activation, *planned)) {
                 differs(out_of_order, *defect + "\n" + planned->to_string());
             }
         } else if (!only_issues(planned.error())) {
