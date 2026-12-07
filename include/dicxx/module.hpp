@@ -42,7 +42,8 @@ namespace dicxx {
 struct DefinitionError {
     // key is the key of the binding at fault; it has no type when the error concerns no binding.
     Key key;
-    // origin is where the binding was defined.
+    // origin is where the binding was defined; for an error that concerns an axis and no binding,
+    // where the enumeration of the axis is declared.
     std::source_location origin;
     std::string message;
 
@@ -74,15 +75,18 @@ namespace detail {
 // printed and read, which is a definition error.
 class AxisSpace {
   public:
-    // add registers the axes of the given choices; origin and key say where a clash is reported.
-    constexpr void add(const std::vector<Choice>& choices, const Key& key, const std::source_location& origin) {
+    // add registers the axes of the given choices. A clash of names is a fact about two
+    // enumerations and not about what brought the second one: it is reported without a key, at the
+    // declaration of the enumeration that comes second. The key and the position of what brings
+    // the choices are not used.
+    constexpr void add(const std::vector<Choice>& choices, const Key&, const std::source_location&) {
         for (const Choice& c : choices) {
             if (!c.axis() || index_of(c.axis()) != none) {
                 continue;
             }
             for (const Choice& known : axes_) {
                 if (known.axis_name() == c.axis_name()) {
-                    errors_.push_back(DefinitionError{key, origin,
+                    errors_.push_back(DefinitionError{Key(), c.axis_origin(),
                                                       "the axis name \"" + text(c.axis_name()) +
                                                           "\" is used by two enumerations: " + text(known.axis().name()) +
                                                           " and " + text(c.axis().name())});
@@ -278,6 +282,15 @@ struct SubcontextData final : Counted {
     constexpr SubcontextData(const SubcontextData& other)
         : Counted(), module(other.module), locals(other.locals), result(other.result), extract(other.extract),
           create(other.create) {}
+    // The definition is assigned; the count of references belongs to the object and stays.
+    constexpr SubcontextData& operator=(const SubcontextData& other) {
+        module = other.module;
+        locals = other.locals;
+        result = other.result;
+        extract = other.extract;
+        create = other.create;
+        return *this;
+    }
 
     // roots are the keys that a run needs in the end.
     constexpr std::vector<Key> roots() const {
@@ -767,7 +780,12 @@ template <component_type K> class ModifyDsl {
     constexpr explicit ModifyDsl(std::source_location origin)
         : draft_(detail::draft_of(key_of<K>(), BindingKind::modify, origin)) {}
 
-    std::vector<Binding> definitions() const = delete("a modification needs its function: call by(...)");
+    // A modification without its function is not a definition yet: this does not compile, and says
+    // so. A deleted function would not: the constraint of module() fails before its reason is named.
+    constexpr std::vector<Binding> definitions() const {
+        static_assert(false, "dicxx: a modification needs its function: call by(...)");
+        return {};
+    }
 
     constexpr ModifyDsl named(std::string_view name) const {
         ModifyDsl out = *this;

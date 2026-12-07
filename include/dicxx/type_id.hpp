@@ -31,10 +31,15 @@ constexpr void replace_all(std::string& text, std::string_view what, std::string
     }
 }
 
-// type_name is the name of a type for people: what the compiler prints for it, with the spelling
-// of the standard string types that a program uses.
+// type_name is the name of a type for people: what the compiler prints for it, with the closing
+// brackets of nested templates together, as they are written, and with the spelling of the
+// standard string types that a program uses.
 template <class T> consteval std::string_view type_name() {
     std::string name = text(std::meta::display_string_of(^^T));
+    // one pass leaves every other space of "> > >"
+    while (name.find("> >") != std::string::npos) {
+        replace_all(name, "> >", ">>");
+    }
     replace_all(name, "std::__cxx11::basic_string<char>", "std::string");
     replace_all(name, "std::basic_string_view<char>", "std::string_view");
     replace_all(name, "__cxx11::", "");

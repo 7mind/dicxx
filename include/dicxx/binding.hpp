@@ -325,6 +325,19 @@ struct BindingData final : Counted {
     constexpr BindingData(const BindingData& other)
         : Counted(), key(other.key), kind(other.kind), tags(other.tags), provider(other.provider), install(other.install),
           set(other.set), origin(other.origin), defects(other.defects), subcontext(other.subcontext) {}
+    // The definition is assigned; the count of references belongs to the object and stays.
+    constexpr BindingData& operator=(const BindingData& other) {
+        key = other.key;
+        kind = other.kind;
+        tags = other.tags;
+        provider = other.provider;
+        install = other.install;
+        set = other.set;
+        origin = other.origin;
+        defects = other.defects;
+        subcontext = other.subcontext;
+        return *this;
+    }
 };
 
 }  // namespace detail
