@@ -105,6 +105,18 @@ TEST(an_activation_is_read_from_text) {
     CHECK_EQ(locator->get<Store>().kind, "file");
 }
 
+// An activation may come from a file that has one choice on a line. Every kind of whitespace ends
+// an item, not only the blank: which is why no name of an axis or of a choice may contain any.
+TEST(an_activation_is_read_from_several_lines) {
+    const Activation wanted{Repo::dummy, Mode::prod};
+    for (std::string_view text : {"repo:fake\nMode:prod\n", "repo:fake\r\nMode:prod\r\n", "\trepo:fake\tMode:prod",
+                                  "repo:fake\vMode:prod", "repo:fake\fMode:prod", "\n\nrepo:fake,\n\tMode:prod\n\n"}) {
+        CHECK_EQ(error_of(text), "parsed: " + wanted.to_string());
+    }
+    // the word for the empty activation may stand on a line of its own as well
+    CHECK_EQ(error_of("\n(empty)\r\n"), "parsed: (empty)");
+}
+
 TEST(what_cannot_be_read_is_said_with_what_could_be) {
     CHECK_EQ(error_of("world:real"), "unknown axis \"world\" in \"world:real\": the axes are repo, Mode");
     CHECK_EQ(error_of("repo:dummy"), "unknown choice \"dummy\" of the axis \"repo\": its choices are prod, fake");

@@ -309,6 +309,30 @@ TEST(an_extractor_that_throws_fails_the_run_and_nothing_is_left) {
     CHECK_EQ(journal.lines.back(), "-kitchen");
 }
 
+// What an extractor threw is kept in the failure, as it is for every provider: the caller of the
+// run can throw it again, and so tell one kind of failure from another.
+TEST(what_an_extractor_threw_can_be_thrown_again) {
+    const Module app =
+        module(make_subcontext<Tray>(module()).extract_with([]() -> Tray { throw std::out_of_range("no cups"); }));
+    auto locator = Injector().produce(plan(app, Activation{}, roots<Subcontext<Tray>>()).value());
+    REQUIRE(locator.has_value());
+    const auto ran = locator->get<Subcontext<Tray>>().run([](Tray&) {});
+    REQUIRE(!ran.has_value());
+    const ProvisioningError* failed = std::get_if<ProvisioningError>(&ran.error().cause);
+    REQUIRE(failed != nullptr);
+    CHECK(failed->key == key_of<Tray>());
+    CHECK_EQ(failed->cause.message, "no cups");
+    REQUIRE(failed->cause.exception != nullptr);
+    bool thrown_again = false;
+    try {
+        std::rethrow_exception(failed->cause.exception);
+    } catch (const std::out_of_range& thrown) {
+        thrown_again = std::string(thrown.what()) == "no cups";
+    } catch (...) {
+    }
+    CHECK(thrown_again);
+}
+
 TEST(a_failed_extractor_comes_back_with_what_the_releases_threw) {
     const Module app = module(
         make_subcontext<Tray>(module(make<Leaky>())).extract_with([](Leaky&) -> std::expected<Tray, std::string> {

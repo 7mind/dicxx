@@ -410,6 +410,26 @@ TEST(sets_and_modifications_in_plans) {
     CHECK_EQ(wiring::constructors_run, 0);
 }
 
+// No Go test. A set may be declared more than once: by every definition that names it, with
+// elements or without. Its step carries the declaration that the module defines first, as every
+// other choice among equals in a plan goes to the earlier definition.
+TEST(the_step_of_a_set_carries_its_first_declaration) {
+    const Module m = module(many<std::string>().named("set"),
+                            bind("k", {}),
+                            many<std::string>().named("set").add_value("a"));
+    // the declaration, the string, the second declaration and its element
+    REQUIRE_EQ(m.bindings().size(), std::size_t{4});
+    const Plan p = must_plan(m, Activation(), {str_set("set")});
+    const Step* set = p.step(str_set("set"));
+    REQUIRE(set != nullptr);
+    REQUIRE(set->binding.has_value());
+    CHECK(*set->binding == m.bindings()[0]);
+    CHECK(*set->binding != m.bindings()[2]);
+    REQUIRE_EQ(set->elements.size(), std::size_t{1});
+    CHECK(set->elements[0] == m.bindings()[3]);
+    CHECK_EQ(wiring::constructors_run, 0);
+}
+
 // TestImports of planner_test.go. What Gore's test supplies through a hook of the injector is a
 // parent locator here.
 TEST(a_plan_imports_what_the_parent_locator_has) {

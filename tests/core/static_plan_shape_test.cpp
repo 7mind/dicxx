@@ -205,6 +205,37 @@ constexpr Module counter_per_job() { return counters(true); }
 constexpr StaticPlan counter_per_job_plan = plan_static(counter_per_job, {}, roots<Runner>());
 static_assert(counter_per_job_plan.ok(), counter_per_job_plan.message());
 
+// --- what a provider takes and what it produces ---
+
+struct Width {
+    int value = 3;
+};
+struct Height {
+    int value = 4;
+};
+struct Area {
+    int value = 0;
+};
+
+// One place in the file for the binding of the area, whatever provides it: two modules that this
+// function builds differ in the signature of one provider and in nothing else.
+template <class Provide> constexpr Module measured(Provide provide) {
+    return module(make<Width>().from_value(Width{}), make<Height>().from_value(Height{}), make<Area>().from(provide));
+}
+constexpr Module area_of_width() {
+    return measured([](const Width& w) { return Area{w.value * w.value}; });
+}
+// as many parameters, of another component
+constexpr Module area_of_height() {
+    return measured([](const Height& h) { return Area{h.value * h.value}; });
+}
+// the same parameters, and the area comes in another form
+constexpr Module area_by_pointer() {
+    return measured([](const Width& w) { return std::make_unique<Area>(w.value * w.value); });
+}
+constexpr StaticPlan area_of_width_plan = plan_static(area_of_width, {}, roots<Area>());
+static_assert(area_of_width_plan.ok(), area_of_width_plan.message());
+
 // --- a name with a NUL in it ---
 
 struct Port {
@@ -291,6 +322,20 @@ TEST(a_binding_in_another_scope_is_another_module) {
     const auto own = counter_per_job_plan.thaw(counter_per_job());
     REQUIRE(own.has_value());
     CHECK_EQ(own->to_string(), plan(counter_per_job(), {}, roots<Runner>()).value().to_string());
+}
+
+// The signature of a provider belongs to the shape by itself, apart from the place of the binding
+// in its file. A module whose binding at the same place takes another component, or produces its
+// component in another form, is another module: the plan was not made for it.
+TEST(a_provider_of_another_signature_at_the_same_place_is_another_module) {
+    const auto planned = plan(area_of_width(), {}, roots<Area>());
+    const auto thawed = area_of_width_plan.thaw(area_of_width());
+    REQUIRE(planned.has_value());
+    REQUIRE(thawed.has_value());
+    CHECK_EQ(thawed->to_string(), planned->to_string());
+    // the plan makes the width before the area, and this module needs the height
+    CHECK(!area_of_width_plan.thaw(area_of_height()).has_value());
+    CHECK(!area_of_width_plan.thaw(area_by_pointer()).has_value());
 }
 
 TEST(a_name_keeps_all_its_characters) {
