@@ -493,18 +493,36 @@ std::string described(const conformance::Model& model, const std::vector<PlainIs
     return lines.empty() ? "\n  nothing" : lines;
 }
 
+// plain puts an issue that the library reports in the terms of the model.
+PlainIssue plain(const conformance::Model& model, const Built& built, const dicxx::Issue& issue) {
+    std::vector<std::size_t> binds;
+    for (const dicxx::Binding& binding : issue.bindings) {
+        binds.push_back(bind_position(model, built, binding));
+    }
+    return PlainIssue{issue.kind, issue.key, issue.path, std::move(binds), issue.axis, issue.cycle};
+}
+
 // reported_issues returns the issues of a refusal of the planner, in their order.
 std::vector<PlainIssue> reported_issues(const conformance::Model& model, const Built& built,
-                                  const dicxx::PlanningError& refusal) {
+                                        const dicxx::PlanningError& refusal) {
     std::vector<PlainIssue> issues;
     for (const dicxx::Issue& issue : refusal.issues) {
-        std::vector<std::size_t> binds;
-        for (const dicxx::Binding& binding : issue.bindings) {
-            binds.push_back(bind_position(model, built, binding));
-        }
-        issues.push_back(PlainIssue{issue.kind, issue.key, issue.path, std::move(binds), issue.axis, issue.cycle});
+        issues.push_back(plain(model, built, issue));
     }
     return issues;
+}
+
+// defect_name names what an issue is about, under whatever activation it shows and whatever leads
+// to it: the kind, the key and the binds concerned. The binds of a missing binding are left out:
+// they are those that need the key on the path taken, which differs between activations.
+std::string defect_name(const conformance::Model& model, const PlainIssue& issue) {
+    std::string name = std::format("{} of {}", dicxx::to_string(issue.kind), issue.key.to_string());
+    if (issue.kind != dicxx::IssueKind::missing_binding) {
+        for (std::size_t bind : issue.binds) {
+            name += " " + model.binds.at(bind).id;
+        }
+    }
+    return name;
 }
 
 // expected_issues returns the issues that planning owes for a solution of the solver, in their
@@ -614,11 +632,18 @@ bool in_the_corpus(const conformance::Model& model, const conformance::Activatio
     });
 }
 
-// same_choices reports whether two activations have the same choices, in any order.
-bool same_choices(const dicxx::Activation& a, const dicxx::Activation& b) {
-    auto in_b = [&](const dicxx::Choice& choice) { return std::ranges::contains(b.choices(), choice); };
-    return a.choices().size() == b.choices().size() && std::ranges::all_of(a.choices(), in_b);
+// has_all reports whether an activation has every one of the given choices.
+bool has_all(const dicxx::Activation& activation, const std::vector<dicxx::Choice>& choices) {
+    auto chosen = [&](const dicxx::Choice& choice) { return std::ranges::contains(activation.choices(), choice); };
+    return std::ranges::all_of(choices, chosen);
 }
+
+// Outcome is what planning under one complete activation shows: the names of the defects, none
+// for a plan.
+struct Outcome {
+    dicxx::Activation activation;
+    std::vector<std::string> defects;
+};
 
 bool same_issue(const dicxx::Issue& a, const dicxx::Issue& b) {
     return a.kind == b.kind && a.key == b.key && a.path == b.path && a.bindings == b.bindings && a.axis == b.axis &&
@@ -817,8 +842,8 @@ TEST(planning_without_surroundings_gives_the_answer_of_the_solver) {
 // its roots and the report is compared with planning under every complete activation.
 //
 //   - the report has failures exactly if some plan fails, and it is ok only if none fails;
-//   - every counterexample is a complete activation and agrees with the partial activation of its
-//     failure, and planning under it reports the issue of the failure;
+//   - every counterexample is a complete activation, and planning under it reports the issue of
+//     the failure;
 //   - no binding reported as unused is in any plan;
 //   - neither verification nor planning runs a provider.
 //
@@ -826,8 +851,11 @@ TEST(planning_without_surroundings_gives_the_answer_of_the_solver) {
 // A key that the module binds under some activations only is not: where no binding of it applies
 // it is missing, which upstream, for which everything can be imported, does not report.
 //
-// Not in Gore's test: planning itself is compared with the solver under every complete activation,
-// with the provided keys imported.
+// Not in Gore's test. Planning itself is compared with the solver under every complete activation,
+// with the provided keys imported. And, as tests/core/verify_test.cpp has it for random modules:
+// the failures of a report are the defects that planning shows somewhere, each once; planning
+// fails in the way of a failure under every complete activation that agrees with the partial
+// activation of the failure; no binding reported as unused is named in a failure.
 TEST(verification_of_the_corpus_agrees_with_planning) {
     const conformance::Corpus& c = corpus();
     int ok = 0;
@@ -868,17 +896,17 @@ TEST(verification_of_the_corpus_agrees_with_planning) {
         // Planning with the surroundings of the verification: the internal entry again, because no
         // public one takes a list of provided keys.
         const dicxx::detail::Outside outside{&provided, nullptr, nullptr};
-        bool fails = false;
-        std::vector<dicxx::Activation> complete;
+        std::vector<Outcome> outcomes;
+        std::vector<std::string> shown_defects;
         std::vector<dicxx::Binding> in_plans;
         for (const conformance::Activation& named : conformance::activations(full, false)) {
             ++activations;
             beyond_the_corpus += in_the_corpus(model, named) ? 0 : 1;
-            complete.push_back(activation_of(full, named));
+            Outcome& outcome = outcomes.emplace_back(activation_of(full, named), std::vector<std::string>());
             const solver::Solution sol = solved(full, *tr, solver_activation(full, *tr, named));
             const std::vector<PlainIssue> expected = expected_issues(full, *tr, sol, provided_names);
             const std::expected<dicxx::Plan, dicxx::PlanningError> planned =
-                dicxx::detail::make_plan(built.module, complete.back(), built.roots, outside);
+                dicxx::detail::make_plan(built.module, outcome.activation, built.roots, outside);
             if (!planned) {
                 if (!only_issues(planned.error())) {
                     fail("planning under " + named.to_string() + " was refused: " + planned.error().to_string());
@@ -888,7 +916,12 @@ TEST(verification_of_the_corpus_agrees_with_planning) {
                     fail("under " + named.to_string() + " the planner reports" + described(model, reported) +
                          "\nand the solver finds" + described(model, expected));
                 }
-                fails = true;
+                for (const PlainIssue& issue : reported) {
+                    outcome.defects.push_back(defect_name(model, issue));
+                    if (!contains(shown_defects, outcome.defects.back())) {
+                        shown_defects.push_back(outcome.defects.back());
+                    }
+                }
                 continue;
             }
             if (!expected.empty()) {
@@ -899,7 +932,7 @@ TEST(verification_of_the_corpus_agrees_with_planning) {
             const std::string want = conformance::upstream_view(full, *tr, sol);
             if (got != want) {
                 fail(std::format("under {} the planner and the solver disagree\n  planner: {}\n  solver:  {}",
-                                   named.to_string(), got, want));
+                                 named.to_string(), got, want));
             }
             for (const dicxx::Step& step : planned->steps()) {
                 if (step.kind == dicxx::StepKind::make) {
@@ -909,9 +942,10 @@ TEST(verification_of_the_corpus_agrees_with_planning) {
                 in_plans.insert(in_plans.end(), step.elements.begin(), step.elements.end());
             }
         }
+        const bool fails = !shown_defects.empty();
         if (report.failures.empty() == fails) {
             fail(std::format("{} failures reported, planning {}", report.failures.size(),
-                               fails ? "fails somewhere" : "never fails"));
+                             fails ? "fails somewhere" : "never fails"));
         }
         if (report.ok() && fails) {
             fail("the report is ok and planning fails somewhere");
@@ -919,18 +953,24 @@ TEST(verification_of_the_corpus_agrees_with_planning) {
         ok += report.ok() ? 1 : 0;
         failing += fails ? 1 : 0;
 
+        std::vector<std::string> reported_defects;
         for (const dicxx::VerificationFailure& failure : report.failures) {
             ++counterexamples;
-            const dicxx::Activation& example = failure.counterexample;
-            auto is_the_example = [&](const dicxx::Activation& one) { return same_choices(one, example); };
-            if (std::ranges::none_of(complete, is_the_example)) {
-                fail("the counterexample " + example.to_string() + " is not a complete activation");
+            const std::string defect = defect_name(model, plain(model, built, failure.issue));
+            if (contains(reported_defects, defect)) {
+                fail("the report has two failures for: " + defect);
             }
-            auto in_the_example = [&](const dicxx::Choice& choice) {
-                return std::ranges::contains(example.choices(), choice);
+            reported_defects.push_back(defect);
+            if (failure.regions < 1) {
+                fail("a failure without a region: " + defect);
+            }
+            const dicxx::Activation& example = failure.counterexample;
+            auto is_the_example = [&](const Outcome& outcome) {
+                return outcome.activation.choices().size() == example.choices().size() &&
+                       has_all(outcome.activation, example.choices());
             };
-            if (!std::ranges::all_of(failure.under.choices(), in_the_example)) {
-                fail("the counterexample " + example.to_string() + " does not agree with " + failure.under.to_string());
+            if (std::ranges::none_of(outcomes, is_the_example)) {
+                fail("the counterexample " + example.to_string() + " is not a complete activation");
             }
             const std::expected<dicxx::Plan, dicxx::PlanningError> planned =
                 dicxx::detail::make_plan(built.module, example, built.roots, outside);
@@ -940,8 +980,23 @@ TEST(verification_of_the_corpus_agrees_with_planning) {
             auto is_the_issue = [&](const dicxx::Issue& issue) { return same_issue(issue, failure.issue); };
             if (std::ranges::none_of(planned.error().issues, is_the_issue)) {
                 fail("under " + example.to_string() + " planning reports\n" + planned.error().to_string() +
-                       "\nand not\n" + failure.to_string());
+                     "\nand not\n" + failure.to_string());
             }
+            if (!has_all(example, failure.under.choices())) {
+                fail("the counterexample " + example.to_string() + " does not agree with " + failure.under.to_string());
+            }
+            for (const Outcome& outcome : outcomes) {
+                if (has_all(outcome.activation, failure.under.choices()) && !contains(outcome.defects, defect)) {
+                    fail("planning under " + outcome.activation.to_string() + ", which agrees with " +
+                         failure.under.to_string() + ", does not show: " + defect);
+                }
+            }
+        }
+        std::ranges::sort(reported_defects);
+        std::ranges::sort(shown_defects);
+        if (reported_defects != shown_defects) {
+            fail("the report has failures for\n  " + join(reported_defects, "\n  ") + "\nand planning shows\n  " +
+                 join(shown_defects, "\n  "));
         }
         for (const dicxx::Binding& binding : report.unused) {
             ++unused;
@@ -950,6 +1005,12 @@ TEST(verification_of_the_corpus_agrees_with_planning) {
             }
             if (std::ranges::contains(in_plans, binding)) {
                 fail(binding.to_string() + " is reported as unused and is part of a plan");
+            }
+            auto names_it = [&](const dicxx::VerificationFailure& failure) {
+                return std::ranges::contains(failure.issue.bindings, binding);
+            };
+            if (std::ranges::any_of(report.failures, names_it)) {
+                fail(binding.to_string() + " is reported as unused and is named in a failure");
             }
         }
     }
