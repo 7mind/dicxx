@@ -31,6 +31,7 @@ if(DICXX_BUILD_TESTS)
     add_subdirectory(tests)
     add_subdirectory(examples)
 endif()
+add_subdirectory(benchmarks)  # empty unless DICXX_BUILD_BENCHMARKS is set: the option is declared there, OFF
 
 include(GNUInstallDirs)
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
