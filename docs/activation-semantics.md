@@ -214,6 +214,59 @@ it sees. Gore recorded its answers and those of the upstream planner for four sm
 This port, like Gore, reports the first two modules as failures with a counterexample and passes
 the other two.
 
+## Conformance
+
+The solver is held to its references by recordings, which the tests replay; nothing below needs
+a JVM, Go or the network when the tests run.
+
+**Scala distage.** `tests/solver/corpus/distage-1.2.25.txt.gz` is Gore's conformance corpus,
+unchanged: 56,459 questions and the answers of `io.7mind.izumi:distage-core_2.13:1.2.25`, for
+4,000 random modules, each planned under every partial activation of its axes (39,184 of the
+questions use a partial activation). `tests/solver/corpus_test.cpp` replays them:
+
+| | Cases |
+| --- | --- |
+| same verdict, same definition per key, same modifications, same set members, same unbound keys | 52,885 |
+| upstream refuses for the module-wide reason of difference 1 below, this port plans | 3,574 |
+| any other difference | 0 |
+
+These are the numbers that Gore's own replay gives. The modules have up to 10 keys and 4 axes of
+2 or 3 choices; they contain definitions, set elements and modifications, and no cycles. The
+corpus says nothing about cycles, subcontexts, exclusions or verification. In the 3,574 cases it
+cannot show whether upstream would also have failed for a reason this port agrees with; the
+refusal hides it.
+
+**Gore.** `tests/gore/corpus/gore-solver-742f5dd.txt.gz` holds what Gore's solver answers on 2,403
+generated problems: 28,827 solutions (planning under the empty activation, under complete and
+under partial ones) and 4,803 verdicts of verification, with every field of every answer: the
+status and the definition of every key, modifications, members, the order, the issues, the
+findings with their counterexamples, what is reached, used and unused, and the number of pairs
+examined. The problems come from the generators of Gore's own tests and have what the corpus of
+distage lacks: cycles, exclusions, provided keys and fallbacks. `tests/gore/replay_test.cpp` asks
+`dicxx::solver` the same questions and compares field by field; there is no difference.
+`tools/record-gore/record.sh` records the corpus again from a checkout of Gore and reproduces the
+file byte for byte.
+
+**Transcribed tests.** `tests/solver/solve_test.cpp` and `tests/solver/verify_test.cpp` are Gore's
+`solve_test.go` and `verify_test.go`, with the expectations that Gore transcribed from upstream's
+`AxisTest` and `PlanVerifierTest` (`tests/solver/upstream_expectations.hpp`).
+`verify_agrees_with_exhaustive_planning` compares the verifier with planning under every permitted
+complete activation on 40,000 random problems per run, with cycles, exclusions, provided keys and
+fallbacks; `completions_preserve_a_successful_plan` checks the two facts of "Partial activations".
+
+**The compiler.** `tests/solver/constexpr_test.cpp` asserts planning and verification inside
+`static_assert`, and compares the answers that the compiler gives with those of the running
+program for the hand-written cases.
+
+**Deliberate defects.** 65 single changes of the solver, among them Gore's own list of solver
+mutants, were run against the replay of Gore's answers while the port was made: 61 change an
+answer and were noticed. Three of the others make the solver accept an invalid problem, which the
+corpus does not contain; the transcribed tests notice them. One changes bookkeeping after the
+budget is exhausted, when the verdict is already incomplete. A further change, tried
+independently, survived both corpora and Gore's tests: swapping fallback and provided in "Unbound
+keys". No recorded problem has a key with both; `a_fallback_comes_before_what_the_outside_provides`
+now holds the order. The changes are not part of the test suite.
+
 ## Differences from Scala distage
 
 They are Gore's, and this port keeps them:
