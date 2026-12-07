@@ -93,27 +93,56 @@ using ProviderCall = bool (*)(const detail::ProviderState* state, const Invocati
 // only be noticed when a provider is put together (an annotation of a parameter that does not
 // exist) does not throw: it is kept in defects() and reported when the module that uses the
 // provider is validated.
+namespace detail {
+
+// ProviderData is what a Provider says. It is immutable and shared by the copies of the provider:
+// a definition passes through several steps and several values on its way into a module, and
+// during constant evaluation every copy of a text or a list counts against the limits of the
+// compiler.
+struct ProviderData final : Counted {
+    std::vector<Param> params;
+    TypeId result;
+    std::string name;
+    std::source_location origin;
+    ProviderCall call = nullptr;
+    Rc<ProviderState> state;
+    std::vector<std::string> defects;
+
+    constexpr ProviderData(std::vector<Param> p, TypeId r, std::string n, std::source_location o, ProviderCall c,
+                           Rc<ProviderState> s)
+        : params(std::move(p)), result(r), name(std::move(n)), origin(o), call(c), state(std::move(s)) {}
+    // A copy is another object with a count of its own.
+    constexpr ProviderData(const ProviderData& other)
+        : Counted(), params(other.params), result(other.result), name(other.name), origin(other.origin), call(other.call),
+          state(other.state), defects(other.defects) {}
+    constexpr ProviderData(ProviderData&& other) noexcept
+        : Counted(), params(std::move(other.params)), result(other.result), name(std::move(other.name)),
+          origin(other.origin), call(other.call), state(std::move(other.state)), defects(std::move(other.defects)) {}
+};
+
+}  // namespace detail
+
 class Provider {
   public:
     constexpr Provider(std::vector<Param> params, TypeId result, std::string name, std::source_location origin,
                        ProviderCall call, detail::Rc<detail::ProviderState> state)
-        : params_(std::move(params)), result_(result), name_(std::move(name)), origin_(origin), call_(call),
-          state_(std::move(state)) {}
+        : data_(detail::Rc<detail::ProviderData>::make(std::move(params), result, std::move(name), origin, call,
+                                                       std::move(state))) {}
 
     // params returns the parameters in order.
-    constexpr const std::vector<Param>& params() const noexcept { return params_; }
+    constexpr const std::vector<Param>& params() const noexcept { return data_->params; }
     // result returns the produced type as declared: a value type, a reference, a smart pointer.
-    constexpr TypeId result() const noexcept { return result_; }
+    constexpr TypeId result() const noexcept { return data_->result; }
     // name describes the underlying function, for plans and error messages.
-    constexpr std::string_view name() const noexcept { return name_; }
+    constexpr std::string_view name() const noexcept { return data_->name; }
     // origin is where the provider was made.
-    constexpr const std::source_location& origin() const noexcept { return origin_; }
-    constexpr const std::vector<std::string>& defects() const noexcept { return defects_; }
+    constexpr const std::source_location& origin() const noexcept { return data_->origin; }
+    constexpr const std::vector<std::string>& defects() const noexcept { return data_->defects; }
 
     // dependencies returns the keys the provider needs, each once, in order of first occurrence.
     constexpr std::vector<Key> dependencies() const {
         std::vector<Key> out;
-        for (const Param& p : params_) {
+        for (const Param& p : data_->params) {
             bool seen = false;
             for (const Key& k : out) {
                 seen = seen || k == p.key;
@@ -128,71 +157,74 @@ class Provider {
     // to_string renders the provider as "name(parameters) -> result"; an unused parameter has a
     // "+" before its key.
     constexpr std::string to_string() const {
-        std::string out = name_;
+        const std::vector<Param>& params = data_->params;
+        std::string out = data_->name;
         out += '(';
-        for (std::size_t i = 0; i < params_.size(); ++i) {
+        for (std::size_t i = 0; i < params.size(); ++i) {
             if (i > 0) {
                 out += ", ";
             }
-            if (params_[i].kind == ParamKind::unused) {
+            if (params[i].kind == ParamKind::unused) {
                 out += '+';
             }
-            out += params_[i].key.to_string();
+            out += params[i].key.to_string();
         }
         out += ") -> ";
-        out += detail::text(result_.name());
+        out += detail::text(data_->result.name());
         return out;
     }
 
     // invoke runs the computation; see ProviderCall.
-    bool invoke(const Invocation& invocation, void* result) const { return call_(state_.get(), invocation, result); }
+    bool invoke(const Invocation& invocation, void* result) const {
+        return data_->call(data_->state.get(), invocation, result);
+    }
 
-    constexpr ProviderCall call() const noexcept { return call_; }
-    constexpr const detail::Rc<detail::ProviderState>& state() const noexcept { return state_; }
+    constexpr ProviderCall call() const noexcept { return data_->call; }
+    constexpr const detail::Rc<detail::ProviderState>& state() const noexcept { return data_->state; }
 
     // with_dependencies declares further dependencies. They are constructed before the provider
     // runs and are not passed to it.
     constexpr Provider with_dependencies(const std::vector<Key>& keys) const {
-        Provider out = *this;
+        detail::ProviderData out(*data_);
         for (const Key& key : keys) {
-            out.params_.push_back(Param{key, ParamKind::unused});
+            out.params.push_back(Param{key, ParamKind::unused});
         }
-        return out;
+        return Provider(std::move(out));
     }
 
     // with_argument_name makes the parameter at a position depend on a named component.
     constexpr Provider with_argument_name(std::size_t index, std::string_view argument_name) const {
-        Provider out = *this;
-        if (index >= params_.size()) {
-            out.defects_.push_back(name_ + " has no parameter " + detail::decimal(index) + " (it has " +
-                                   detail::decimal(params_.size()) + ")");
+        const std::vector<Param>& params = data_->params;
+        detail::ProviderData out(*data_);
+        if (index >= params.size()) {
+            out.defects.push_back(data_->name + " has no parameter " + detail::decimal(index) + " (it has " +
+                                  detail::decimal(params.size()) + ")");
         } else if (argument_name.empty()) {
-            out.defects_.push_back("a dependency name must not be empty");
-        } else if (params_[index].kind == ParamKind::unused) {
-            out.defects_.push_back("parameter " + detail::decimal(index) + " of " + name_ +
-                                   " is an added dependency: name its key instead");
+            out.defects.push_back("a dependency name must not be empty");
+        } else if (params[index].kind == ParamKind::unused) {
+            out.defects.push_back("parameter " + detail::decimal(index) + " of " + data_->name +
+                                  " is an added dependency: name its key instead");
         } else {
-            out.params_[index].key = params_[index].key.named(argument_name);
+            out.params[index].key = params[index].key.named(argument_name);
         }
-        return out;
+        return Provider(std::move(out));
     }
 
     // with_type_name makes the single unnamed parameter of a type depend on a named component. It
     // is a defect if no parameter or more than one has that type.
     constexpr Provider with_type_name(TypeId type, std::string_view argument_name) const {
+        const std::vector<Param>& params = data_->params;
         std::size_t hits = 0;
         std::size_t at = 0;
-        for (std::size_t i = 0; i < params_.size(); ++i) {
-            if (params_[i].kind == ParamKind::dependency && params_[i].key.type == type && params_[i].key.name.empty()) {
+        for (std::size_t i = 0; i < params.size(); ++i) {
+            if (params[i].kind == ParamKind::dependency && params[i].key.type == type && params[i].key.name.empty()) {
                 ++hits;
                 at = i;
             }
         }
         if (hits != 1) {
-            Provider out = *this;
-            out.defects_.push_back(name_ + " has " + detail::decimal(hits) + " unnamed parameters of type " +
-                                   detail::text(type.name()) + ", expected exactly one: annotate by position");
-            return out;
+            return with_defect(data_->name + " has " + detail::decimal(hits) + " unnamed parameters of type " +
+                               detail::text(type.name()) + ", expected exactly one: annotate by position");
         }
         return with_argument_name(at, argument_name);
     }
@@ -200,25 +232,22 @@ class Provider {
     // with_params replaces the parameters by others of the same number; the computation still
     // receives one argument per position.
     constexpr Provider with_params(std::vector<Param> params) const {
-        Provider out = *this;
-        out.params_ = std::move(params);
-        return out;
+        detail::ProviderData out(*data_);
+        out.params = std::move(params);
+        return Provider(std::move(out));
     }
 
     constexpr Provider with_defect(std::string defect) const {
-        Provider out = *this;
-        out.defects_.push_back(std::move(defect));
-        return out;
+        detail::ProviderData out(*data_);
+        out.defects.push_back(std::move(defect));
+        return Provider(std::move(out));
     }
 
   private:
-    std::vector<Param> params_;
-    TypeId result_;
-    std::string name_;
-    std::source_location origin_;
-    ProviderCall call_;
-    detail::Rc<detail::ProviderState> state_;
-    std::vector<std::string> defects_;
+    constexpr explicit Provider(detail::ProviderData&& data)
+        : data_(detail::Rc<detail::ProviderData>::make(std::move(data))) {}
+
+    detail::Rc<detail::ProviderData> data_;
 };
 
 namespace detail {
