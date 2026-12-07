@@ -29,6 +29,7 @@ if(DICXX_BUILD_TESTS)
     enable_testing()
     add_subdirectory(probes)
     add_subdirectory(tests)
+    add_subdirectory(examples)
 endif()
 
 include(GNUInstallDirs)
