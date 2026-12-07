@@ -7,8 +7,8 @@ dicxx_add_test(test_solver_model model_test.cpp)
 dicxx_add_test(test_solver_solve solve_test.cpp)
 
 dicxx_add_test(test_solver_verify verify_test.cpp)
-if(DICXX_SANITIZE)
-    # the largest problem of the scale test is left to the optimised build
+if(DICXX_SANITIZE OR DICXX_TSAN)
+    # the largest problem of the scale test is left to the builds without a sanitizer
     target_compile_definitions(test_solver_verify PRIVATE DICXX_TEST_SANITIZED)
 endif()
 
@@ -31,3 +31,11 @@ dicxx_add_compile_failure_test(
     DEFINITIONS DICXX_SOLVER_TEST_FAILING_ASSERTION
     EXPECT "static assertion failed: the module does not verify: missing binding of K under x0:v0,x1:v0; "
 )
+
+# The solver alone: compiled as C++23, without -freflection and without the rest of the library.
+# The target does not link dicxx::dicxx, which would bring both.
+add_executable(solver_standalone standalone.cpp)
+target_include_directories(solver_standalone PRIVATE ${PROJECT_SOURCE_DIR}/include)
+set_target_properties(solver_standalone PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+target_link_libraries(solver_standalone PRIVATE dicxx_warnings)
+add_test(NAME solver.standalone COMMAND solver_standalone)

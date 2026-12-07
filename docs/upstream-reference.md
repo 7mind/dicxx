@@ -15,7 +15,8 @@ is built with, and the revisions of the language proposals it relies on.
 Gore is unreleased at that revision. Where Gore deliberately differs from Scala distage, this port
 follows Gore; Gore's `docs/activation-semantics.md` lists those differences.
 
-izumi is distributed under the BSD 2-Clause licence and Gore under the MIT licence.
+izumi is distributed under the BSD 2-Clause licence and Gore under the MIT licence; dicxx is under
+the MIT licence too. `NOTICE.md` has the texts and says what was adapted.
 
 ## Toolchain
 
@@ -28,7 +29,8 @@ izumi is distributed under the BSD 2-Clause licence and Gore under the MIT licen
 The library needs `-std=c++26 -freflection`. `-std=c++26` alone does not enable reflection in
 GCC 16: without `-freflection` the header `<meta>` is empty and `^^` is not an operator.
 
-No other compiler has been tried.
+[compiler-support.md](compiler-support.md) says which compilers were tried with which part of the
+library, and what the limits of constant evaluation mean for the size of a module.
 
 ## Language facilities
 
@@ -41,13 +43,13 @@ the tests; the probe, not the table, is the evidence that the facility works her
 | --- | --- | --- | --- | --- | --- |
 | Reflection | [P2996R13](https://wg21.link/P2996R13) | 16, with `-freflection` | `__cpp_impl_reflection` 202603 | type names and identity, constructors, data members, enumerators | `basic_reflection.cpp`, `constructors.cpp` |
 | Function parameter reflection | [P3096R12](https://wg21.link/P3096R12) | 16 | part of the above | the dependencies of a provider: arity, parameter types and names | `function_parameters.cpp` |
-| Annotations for reflection | [P3394R4](https://wg21.link/P3394R4) | 16 | part of the above | named dependencies, the choice of a constructor, names of axes | `annotations.cpp` |
-| Expansion statements | [P1306R5](https://wg21.link/P1306R5) | 16 | `__cpp_expansion_statements` 202506 | code per member, per parameter, per step | `expansion_statements.cpp` |
+| Annotations for reflection | [P3394R4](https://wg21.link/P3394R4) | 16 | part of the above | named dependencies, the choice of a constructor, names of axes and choices, enumerators that are no choices | `annotations.cpp`, `parameter_annotations.cpp` |
+| Expansion statements | [P1306R5](https://wg21.link/P1306R5) | 16 | `__cpp_expansion_statements` 202506 | nothing in the library: the call of a provider is a pack expansion over a list of types that `std::meta::substitute` makes. The probe shows that the facility works, for code that prefers it | `expansion_statements.cpp` |
 | `define_static_string`, `define_static_array` | [P3491R3](https://wg21.link/P3491R3) | 16 | `__cpp_lib_define_static` 202506 | names and tables that leave constant evaluation | `static_storage.cpp` |
 | Miscellaneous reflection cleanup | [P3795R2](https://wg21.link/P3795R2) | 16 without `apply_result`, `is_applicable_type`, `is_nothrow_applicable_type`; complete in 17 | `__cpp_impl_reflection` 202603 | nothing that 16 lacks | none |
 | User-generated `static_assert` messages | [P2741R3](https://wg21.link/P2741R3) | 14 | `__cpp_static_assert` 202306 | the report of a failed compile-time verification | `static_assert_message.cpp` |
-| `constexpr` exceptions | [P3068R5](https://wg21.link/P3068R5) | 16 | `__cpp_constexpr_exceptions` 202411 | errors of reflection metafunctions | `constant_evaluation.cpp` |
-| `constexpr` cast from `void*` | [P2738R1](https://wg21.link/P2738R1) | 14 | `__cpp_constexpr` 202406 | erased values during constant evaluation | `constant_evaluation.cpp` |
+| `constexpr` exceptions | [P3068R5](https://wg21.link/P3068R5) | 16 | `__cpp_constexpr_exceptions` 202411 | the identity of a type during constant evaluation: a type throws a tag and recognises its own by catching it. Also: a metafunction that fails, or an annotation that is refused, stops the compilation with its message | `constant_evaluation.cpp`, `static_addresses.cpp` |
+| `constexpr` cast from `void*` | [P2738R1](https://wg21.link/P2738R1) | 14 | `__cpp_constexpr` 202406 | nothing during constant evaluation: components are erased only at run time. The probe shows that the facility works | `constant_evaluation.cpp` |
 | `if consteval` | [P1938R3](https://wg21.link/P1938R3) | 12 | `__cpp_if_consteval` 202106 | one reference count and one type identity for run time and for constant evaluation | `constant_evaluation.cpp`, `static_addresses.cpp` |
 
 The standard library facilities that must work during constant evaluation (`std::vector`,
@@ -83,4 +85,21 @@ during the work on this port.
   text from `std::define_static_string`; construction from a range of iterators works. The
   library therefore compares what static objects contain, never their addresses, in everything
   that runs during constant evaluation (`probes/static_addresses.cpp` prints which mode the
-  compiler is in, and the build checks it).
+  compiler is in, and the build checks it). Two types are told apart there by throwing a tag of
+  one and catching it as the tag of the other (P3068), which the same probe shows.
+- `std::meta::display_string_of` is no identity of a type, in two ways. Distinct types can print
+  alike (two uses of a template whose default argument is a closure type; `Number<1>` and
+  `Number<1u>`). And one type can print in two ways: GCC prints a specialisation the way a
+  translation unit first wrote it, `Cache<User>` or `Cache<User, Lru>`, so two units of a program
+  have two texts for one type (`tests/core/tu/spelling_test.cpp`).
+- `std::meta::source_location_of` gives the declaration that the translation unit sees: the
+  forward declaration in a unit that has only that.
+- With `-fsanitize=address`, a `std::source_location` inside an inline variable template does not
+  link in two translation units: "defined in discarded section" (`probes/asan_source_location`
+  shows it without the library, and that plain data links).
+- A `const` local variable of an aggregate type that holds a short `std::string` is refused
+  during constant evaluation: "modifying a const object". Without the `const`, or with the value
+  returned from a function, the same code is accepted (`probes/const_aggregate_string.cpp`).
+- At `-O3`, assigning one `std::move_only_function` to another draws `-Wmaybe-uninitialized` from
+  inside the standard library; constructing instead of assigning does not. The release
+  configuration and the nix build compile at `-O3` with warnings as errors.

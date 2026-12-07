@@ -23,6 +23,11 @@ namespace dicxx::solver {
 // before it gives up, unless the options say otherwise.
 inline constexpr int default_budget = 4'000'000;
 
+// default_search_budget is the number of steps that the searches for a permitted complete
+// activation may take together, unless the options say otherwise. Such a search branches only
+// where an exclusion can still forbid part of a region, so that most verifications spend none.
+inline constexpr int default_search_budget = 4'000'000;
+
 // VerifyOptions configures `verify`.
 struct VerifyOptions {
     // excluded lists forbidden conjunctions of axis points. A complete activation that has all the
@@ -31,6 +36,10 @@ struct VerifyOptions {
     // budget bounds the pairs of a key and a partial activation that are examined; 0 means
     // default_budget.
     int budget = 0;
+    // search_budget bounds the branching steps of the searches for a permitted complete
+    // activation; 0 means default_search_budget. Whether exclusions leave anything of a region is
+    // a question that can take exponential work when many of them must be weighed together.
+    int search_budget = 0;
     // keep_all_findings also records every finding as it is made, before duplicates are dropped,
     // in Verdict::all.
     bool keep_all_findings = false;
@@ -64,15 +73,20 @@ struct Verdict {
     // satisfies the tags of the binding. A binding whose tags the exclusions forbid altogether is
     // not listed. unused is empty when the verdict is incomplete.
     std::vector<Index> unused;
-    // incomplete is set when the budget was exhausted. The absence of findings then proves nothing.
+    // incomplete is set when a budget was exhausted. The absence of findings then proves nothing.
     bool incomplete = false;
+    // search_exhausted tells which budget it was: that of the searches for a permitted activation.
+    bool search_exhausted = false;
+    // vacuous is set when the exclusions permit no complete activation at all: nothing was
+    // verified, and the absence of findings says nothing about the module.
+    bool vacuous = false;
     // examined counts the pairs of a key and a partial activation that were examined.
     int examined = 0;
     // all holds every finding in the order it was made; only with VerifyOptions::keep_all_findings.
     std::vector<Finding> all;
 
-    // ok reports whether verification finished and found no failure.
-    constexpr bool ok() const { return !incomplete && findings.empty(); }
+    // ok reports whether verification finished, had something to verify, and found no failure.
+    constexpr bool ok() const { return !incomplete && !vacuous && findings.empty(); }
 
     constexpr bool operator==(const Verdict&) const = default;
 };
@@ -111,7 +125,9 @@ constexpr Issue cycle_issue(const std::vector<Index>& keys, std::size_t from) {
 class Verifier {
   public:
     constexpr Verifier(const Compiled& c, const VerifyOptions& o)
-        : c_(c), o_(o), budget_(o.budget == 0 ? default_budget : o.budget), keys_(static_cast<std::size_t>(c.problem().keys)) {
+        : c_(c), o_(o), budget_(o.budget == 0 ? default_budget : o.budget),
+          search_budget_(o.search_budget == 0 ? default_search_budget : o.search_budget),
+          keys_(static_cast<std::size_t>(c.problem().keys)) {
         v_.reached.assign(keys_, false);
         v_.used.assign(c.problem().bindings.size(), false);
         reach_.resize(keys_);
@@ -130,6 +146,9 @@ class Verifier {
         const Problem& p = c_.problem();
         order();
         const Activation empty(p.axes.size(), unset);
+        // Exclusions that leave no activation leave nothing to verify. The walk below then
+        // concludes nothing, as it must; the verdict says why.
+        v_.vacuous = !permitted(empty).has_value() && !search_exhausted_;
         for (Index root : p.roots) {
             add(root, empty);
         }
@@ -165,6 +184,10 @@ class Verifier {
                 if (permitted(cube)) {
                     v_.unused.push_back(static_cast<Index>(i));
                 }
+            }
+            // the search for a permitted activation can exhaust its budget here as well
+            if (stopped_) {
+                v_.unused.clear();
             }
         }
         return std::move(v_);
@@ -282,8 +305,15 @@ class Verifier {
         return false;
     }
 
-    // permitted finds a complete activation inside the cube that no exclusion forbids.
-    constexpr std::optional<Activation> permitted(const Activation& cube) const {
+    // permitted finds a complete activation inside the cube that no exclusion forbids. When the
+    // search budget runs out it finds none and the verdict becomes incomplete: whoever asked
+    // concludes nothing from the absence, and nothing is concluded from the verdict.
+    constexpr std::optional<Activation> permitted(const Activation& cube) {
+        // Only its own budget ends a search. The budget of pairs does not: a pair that was paid
+        // for is examined to the end, as in Gore.
+        if (search_exhausted_) {
+            return std::nullopt;
+        }
         for (const std::vector<Point>& conjunction : o_.excluded) {
             Evaluation ev = eval(conjunction, cube);
             if (ev.state == State::satisfied) {
@@ -293,6 +323,14 @@ class Verifier {
                 // The conjunction can still forbid completions of the cube. That several
                 // conjunctions forbid all of them together is found only by deciding their axes.
                 for (Index choice = 0; choice < c_.choices(ev.axis); ++choice) {
+                    if (searched_ >= search_budget_) {
+                        search_exhausted_ = true;
+                        stopped_ = true;
+                        v_.incomplete = true;
+                        v_.search_exhausted = true;
+                        return std::nullopt;
+                    }
+                    ++searched_;
                     if (auto full = permitted(with(cube, ev.axis, choice))) {
                         return full;
                     }
@@ -576,6 +614,10 @@ class Verifier {
     const Compiled& c_;
     const VerifyOptions& o_;
     int budget_;
+    int search_budget_;
+    // searched_ counts the branching steps of the searches for a permitted activation
+    int searched_ = 0;
+    bool search_exhausted_ = false;
     std::size_t keys_;
     Verdict v_;
     // reach_ holds, per key, the partial activations under which the key is reached, as an
@@ -621,6 +663,9 @@ constexpr std::expected<Verdict, std::string> verify(const Compiled& c, const Ve
     }
     if (options.budget < 0) {
         return std::unexpected(std::string("the budget is negative"));
+    }
+    if (options.search_budget < 0) {
+        return std::unexpected(std::string("the search budget is negative"));
     }
     return detail::Verifier(c, options).run();
 }

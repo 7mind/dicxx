@@ -20,6 +20,36 @@ template <class... Ts> struct TypeList {
     static constexpr std::size_t size = sizeof...(Ts);
 };
 
+// Enumerators lists the enumerators of an enumeration: their values and their identifiers.
+template <class E> struct Enumerators {
+    std::span<const E> values;
+    std::span<const char* const> names;
+};
+
+template <class E> consteval Enumerators<E> describe_enumerators() {
+    std::vector<E> values;
+    std::vector<const char*> names;
+    for (std::meta::info enumerator : std::meta::enumerators_of(^^E)) {
+        values.push_back(std::meta::extract<E>(enumerator));
+        names.push_back(std::define_static_string(std::meta::identifier_of(enumerator)));
+    }
+    return Enumerators<E>{std::define_static_array(values), std::define_static_array(names)};
+}
+
+template <class E> inline constexpr Enumerators<E> enumerators = describe_enumerators<E>();
+
+// enumerator_name returns the identifier of the first enumerator that has the value, or the empty
+// text when the value is that of none.
+template <class E> constexpr std::string_view enumerator_name(E value) {
+    const Enumerators<E>& all = enumerators<E>;
+    for (std::size_t i = 0; i < all.values.size(); ++i) {
+        if (all.values[i] == value) {
+            return std::string_view(all.names[i]);
+        }
+    }
+    return std::string_view();
+}
+
 // name_annotation returns the text of the dicxx::named annotation of an entity, or the empty text.
 //
 // The absence of a name is not a null pointer: code that runs during constant evaluation must not
@@ -162,6 +192,39 @@ consteval ConstructionChoice choose_construction(std::meta::info type) {
         return {Construction::no_public_constructor, std::meta::info{}};
     }
     return {Construction::several_constructors, std::meta::info{}};
+}
+
+// constructor_taking returns the public constructor of a class that is declared with exactly the
+// given parameter types, or the null reflection when there is none.
+// adjusted_parameter is the type of a parameter as it is in the type of a function: a parameter
+// declared const int is one of type int, an array is a pointer and a function is a pointer to it.
+// A reference stays what it is.
+consteval std::meta::info adjusted_parameter(std::meta::info type) {
+    type = std::meta::dealias(type);
+    return std::meta::is_reference_type(type) ? type : std::meta::decay(type);
+}
+
+consteval std::meta::info constructor_taking(std::meta::info type, std::vector<std::meta::info> parameters) {
+    for (std::meta::info& parameter : parameters) {
+        parameter = adjusted_parameter(parameter);
+    }
+    for (std::meta::info member : std::meta::members_of(type, std::meta::access_context::unchecked())) {
+        if (!std::meta::is_constructor(member) || std::meta::is_deleted(member) || !std::meta::is_public(member)) {
+            continue;
+        }
+        const std::vector<std::meta::info> declared = std::meta::parameters_of(member);
+        if (declared.size() != parameters.size()) {
+            continue;
+        }
+        bool same = true;
+        for (std::size_t i = 0; i < declared.size(); ++i) {
+            same = same && adjusted_parameter(std::meta::type_of(declared[i])) == parameters[i];
+        }
+        if (same) {
+            return member;
+        }
+    }
+    return std::meta::info{};
 }
 
 // qualified_name_of names a function with the namespaces and classes around it.

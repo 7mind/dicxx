@@ -243,6 +243,30 @@ TEST(annotate_type_names_the_only_parameter_of_a_type) {
     CHECK(f.provider().defects().empty());
 }
 
+// add takes two ints, one of which its declaration names "rhs": every unnamed one is named on
+// request, and the one that has a name keeps it.
+TEST(annotate_all_names_every_unnamed_parameter_of_a_type) {
+    auto f = functoid<&fixtures::add>().annotate_all<int>("operand");
+    CHECK(keys_of(f.provider()) ==
+          std::vector<Key>({key_of<int>("operand"), key_of<int>("rhs"), key_of<fixtures::Logger>()}));
+    CHECK(f.provider().defects().empty());
+
+    auto both = functoid(&fixtures::add).annotate_all<int>("operand");
+    CHECK(keys_of(both.provider()) ==
+          std::vector<Key>({key_of<int>("operand"), key_of<int>("operand"), key_of<fixtures::Logger>()}));
+    // both arguments are the one named component
+    int operand = 20;
+    fixtures::Logger log;
+    Called called(both, {&operand, &operand, &log});
+    REQUIRE(called.ok());
+    CHECK_EQ(called.value(), 40 + static_cast<int>(log.prefix.size()));
+
+    // a type that no unnamed parameter takes
+    auto none = functoid(&fixtures::add).annotate_all<fixtures::Config>("x");
+    REQUIRE_EQ(none.provider().defects().size(), std::size_t{1});
+    CHECK(none.provider().defects()[0].ends_with("has no unnamed parameter of type fixtures::Config"));
+}
+
 TEST(a_wrong_annotation_is_a_defect_of_the_functoid_and_changes_nothing) {
     auto base = functoid(&fixtures::add);
 

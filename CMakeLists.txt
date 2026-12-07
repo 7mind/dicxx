@@ -23,13 +23,19 @@ target_compile_options(dicxx INTERFACE -freflection)
 
 option(DICXX_BUILD_TESTS "Build the compile probes, the tests and the examples" ${PROJECT_IS_TOP_LEVEL})
 option(DICXX_SANITIZE "Build tests with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(DICXX_TSAN "Build tests with ThreadSanitizer" OFF)
+if(DICXX_SANITIZE AND DICXX_TSAN)
+    message(FATAL_ERROR "AddressSanitizer and ThreadSanitizer cannot be combined: choose DICXX_SANITIZE or DICXX_TSAN")
+endif()
 
 if(DICXX_BUILD_TESTS)
     include(cmake/DicxxTesting.cmake)
     enable_testing()
     add_subdirectory(probes)
     add_subdirectory(tests)
+    add_subdirectory(examples)
 endif()
+add_subdirectory(benchmarks)  # empty unless DICXX_BUILD_BENCHMARKS is set: the option is declared there, OFF
 
 include(GNUInstallDirs)
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})

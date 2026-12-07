@@ -1,6 +1,8 @@
 // The annotations (P3394) that the library reads from the declarations of an application.
 #pragma once
 
+#include "dicxx/version.hpp"
+
 #include <meta>
 #include <string_view>
 
@@ -27,5 +29,12 @@ struct named {
 //     [[=dicxx::inject]] Server(Config& config, Logger& log);
 struct inject_t {};
 inline constexpr inject_t inject{};
+
+// no_choice keeps an enumerator out of the choices of its axis: a counter, a sentinel, or a value
+// that is kept for another purpose.
+//
+//     enum class Mode { test, prod, count [[=dicxx::no_choice]] };
+struct no_choice_t {};
+inline constexpr no_choice_t no_choice{};
 
 }  // namespace dicxx
