@@ -261,6 +261,20 @@ template <class... Parts> consteval std::string_view diagnostic(const Parts&... 
     return std::string_view(std::define_static_string(out), out.size());
 }
 
+// type_names lists the names of types, separated by commas.
+template <class... Ts> consteval std::string_view type_names() {
+    std::string out;
+    // unused when there are no types
+    [[maybe_unused]] auto add = [&](std::string_view name) {
+        if (!out.empty()) {
+            out += ", ";
+        }
+        out += name;
+    };
+    (add(type_name<Ts>()), ...);
+    return std::string_view(std::define_static_string(out), out.size());
+}
+
 // ---- parameters ----
 
 // A parameter says how the computation accesses a component: T& and const T& by reference, T* and

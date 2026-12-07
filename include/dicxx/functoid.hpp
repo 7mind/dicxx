@@ -57,6 +57,36 @@ struct ObjectCall<Callable, TypeList<Ps...>, std::index_sequence<Is...>> {
     }
 };
 
+// SignatureCall calls a callable with the parameter types of a declared signature and produces the
+// declared result.
+template <class Callable, class Result, class Params, class Indices> struct SignatureCall;
+template <class Callable, class Result, class... Ps, std::size_t... Is>
+struct SignatureCall<Callable, Result, TypeList<Ps...>, std::index_sequence<Is...>> {
+    static bool call(const ProviderState* state, const Invocation& invocation, void* result) {
+        const Callable& callable = static_cast<const StateOf<Callable>*>(state)->value;
+        return emplace_result(invocation, result, [&]() -> Result {
+            return callable(pass_argument<Ps>(invocation.arguments[Is])...);
+        });
+    }
+};
+
+template <class Signature> struct SignatureTraits {
+    static constexpr bool is_signature = false;
+};
+template <class R, class... Ps> struct SignatureTraits<R(Ps...)> {
+    static constexpr bool is_signature = true;
+    using Result = R;
+    using Params = TypeList<Ps...>;
+    template <class Callable>
+    static constexpr bool callable_with = requires(const Callable& callable, void* component) {
+        { callable(pass_argument<Ps>(component)...) } -> std::convertible_to<R>;
+    };
+};
+template <class R, class... Ps> struct SignatureTraits<R(Ps...) noexcept> : SignatureTraits<R(Ps...)> {};
+
+template <class T, class... Ps>
+inline constexpr bool constructible_with = requires(void* component) { T(pass_argument<Ps>(component)...); };
+
 template <class T, bool Aggregate, class Params, class Indices> struct ConstructCall;
 template <class T, bool Aggregate, class... Ps, std::size_t... Is>
 struct ConstructCall<T, Aggregate, TypeList<Ps...>, std::index_sequence<Is...>> {
@@ -378,6 +408,7 @@ template <auto Function> constexpr auto functoid(std::source_location origin = s
 // The callable is kept in the functoid and called through a const reference: one functoid may be
 // run many times, from several threads.
 template <class Callable>
+    requires(!std::is_function_v<Callable>)
 constexpr auto functoid(Callable callable, std::source_location origin = std::source_location::current()) {
     if constexpr (detail::IsFunctoid<Callable>::value) {
         return callable;
@@ -450,6 +481,58 @@ template <class T> constexpr Functoid<T> constructor(std::source_location origin
     } else {
         static_assert(false, detail::construction_defect<T>());
     }
+}
+
+// constructor_with<T, Ps...>() makes a functoid that constructs a T in place by the call
+// T(Ps...), for a class that reflection cannot choose a constructor of, or to choose another one.
+// The parameter types mean what they mean in a constructor: Logger& and const Logger& receive the
+// component Logger, int a copy of the component int.
+//
+// When T declares a constructor with exactly these parameter types, the names of its parameters
+// (dicxx::named) are read. Otherwise the call still goes where overload resolution sends it, as
+// in any C++ expression, and there are no names: annotate_arg gives them.
+template <class T, class... Ps>
+constexpr Functoid<T> constructor_with(std::source_location origin = std::source_location::current()) {
+    using Params = detail::TypeList<Ps...>;
+    static_assert(std::is_class_v<T> && !std::is_abstract_v<T>,
+                  detail::diagnostic(detail::type_name<T>(), " is not a class that can be constructed"));
+    static_assert(detail::check_parameters(Params{}));
+    static_assert(detail::constructible_with<T, Ps...>,
+                  detail::diagnostic(detail::type_name<T>(), " has no constructor that can be called with (",
+                                     detail::type_names<Ps...>(), ")"));
+    static constexpr std::meta::info declared = detail::constructor_taking(^^T, {^^Ps...});
+    std::span<const char* const> names = detail::no_names<sizeof...(Ps)>();
+    if constexpr (declared != std::meta::info{}) {
+        names = detail::parameter_names_of(declared);
+    }
+    return Functoid<T>(Provider(detail::describe_parameters(Params{}, names), type_id<T>(),
+                                detail::text(detail::type_name<T>()), origin,
+                                &detail::ConstructCall<T, false, Params, detail::indices_t<Params>>::call, {}));
+}
+
+// functoid<R(Ps...)>(callable) makes a functoid from a callable whose parameters cannot be read:
+// a generic lambda, or a function object with several call operators. The callable is called with
+// arguments of the types Ps, and what it returns becomes an R. There is no declaration to read
+// names from: annotate_arg gives them.
+template <class Signature, class Callable>
+    requires detail::SignatureTraits<Signature>::is_signature
+constexpr auto functoid(Callable callable, std::source_location origin = std::source_location::current()) {
+    using Traits = detail::SignatureTraits<Signature>;
+    using Params = typename Traits::Params;
+    using Result = typename Traits::Result;
+    static_assert(std::is_class_v<Callable>,
+                  detail::diagnostic("functoid<Signature>(callable) takes a closure or a function object; ",
+                                     detail::type_name<Callable>(), " is none of them"));
+    static_assert(detail::check_parameters(Params{}));
+    static_assert(detail::check_result<Result>());
+    static_assert(Traits::template callable_with<Callable>,
+                  detail::diagnostic(detail::type_name<Callable>(), " cannot be called as ", detail::type_name<Signature>(),
+                                     ": through a const reference, with these arguments, giving this result"));
+    using X = detail::produced_t<Result>;
+    return Functoid<X>(Provider(detail::describe_parameters(Params{}, detail::no_names<Params::size>()), type_id<X>(),
+                                detail::text(detail::type_name<Callable>()), origin,
+                                &detail::SignatureCall<Callable, Result, Params, detail::indices_t<Params>>::call,
+                                detail::Rc<detail::StateOf<Callable>>::make(std::move(callable))));
 }
 
 // pure is the functoid that needs nothing and produces a copy of the value on every run.

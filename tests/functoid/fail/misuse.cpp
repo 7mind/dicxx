@@ -73,6 +73,20 @@ struct Service {
 auto f = dicxx::functoid<&Service::run>();
 #elif defined(MISUSE_NOT_A_FUNCTION)
 auto f = dicxx::functoid<42>();
+#elif defined(MISUSE_NO_SUCH_CONSTRUCTOR)
+auto f = dicxx::constructor_with<TwoConstructors, int, int, int>();
+#elif defined(MISUSE_SIGNATURE_NOT_CALLABLE)
+auto f = dicxx::functoid<int(Component&)>([](const auto& text) { return text.size(); });
+#elif defined(MISUSE_SIGNATURE_OF_A_NUMBER)
+auto f = dicxx::functoid<int(int)>(42);
+#elif defined(MISUSE_AMBIGUOUS_CONSTRUCTOR_CALL)
+// The annotated constructor takes its component by value, another one by reference: the call with
+// a copy fits both, and C++ refuses to choose. The library must not choose either.
+struct Ambiguous {
+    [[=dicxx::inject]] explicit Ambiguous(Component) {}
+    explicit Ambiguous(const Component&) {}
+};
+auto f = dicxx::constructor<Ambiguous>();
 #elif defined(MISUSE_NONE)
 auto f = dicxx::functoid([](Component& c) { return c.value; });
 #else

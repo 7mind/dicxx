@@ -194,6 +194,31 @@ consteval ConstructionChoice choose_construction(std::meta::info type) {
     return {Construction::several_constructors, std::meta::info{}};
 }
 
+// constructor_taking returns the public constructor of a class that is declared with exactly the
+// given parameter types, or the null reflection when there is none.
+consteval std::meta::info constructor_taking(std::meta::info type, std::vector<std::meta::info> parameters) {
+    for (std::meta::info& parameter : parameters) {
+        parameter = std::meta::dealias(parameter);
+    }
+    for (std::meta::info member : std::meta::members_of(type, std::meta::access_context::unchecked())) {
+        if (!std::meta::is_constructor(member) || std::meta::is_deleted(member) || !std::meta::is_public(member)) {
+            continue;
+        }
+        const std::vector<std::meta::info> declared = std::meta::parameters_of(member);
+        if (declared.size() != parameters.size()) {
+            continue;
+        }
+        bool same = true;
+        for (std::size_t i = 0; i < declared.size(); ++i) {
+            same = same && std::meta::dealias(std::meta::type_of(declared[i])) == parameters[i];
+        }
+        if (same) {
+            return member;
+        }
+    }
+    return std::meta::info{};
+}
+
 // qualified_name_of names a function with the namespaces and classes around it.
 consteval const char* qualified_name_of(std::meta::info entity) {
     std::string out = text(std::meta::has_identifier(entity) ? std::meta::identifier_of(entity)
