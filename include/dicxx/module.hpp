@@ -776,7 +776,12 @@ template <component_type K> class ModifyDsl {
     constexpr explicit ModifyDsl(std::source_location origin)
         : draft_(detail::draft_of(key_of<K>(), BindingKind::modify, origin)) {}
 
-    std::vector<Binding> definitions() const = delete("a modification needs its function: call by(...)");
+    // A modification without its function is not a definition yet: this does not compile, and says
+    // so. A deleted function would not: the constraint of module() fails before its reason is named.
+    constexpr std::vector<Binding> definitions() const {
+        static_assert(false, "dicxx: a modification needs its function: call by(...)");
+        return {};
+    }
 
     constexpr ModifyDsl named(std::string_view name) const {
         ModifyDsl out = *this;
