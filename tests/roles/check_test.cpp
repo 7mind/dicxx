@@ -94,6 +94,10 @@ static_assert(roles::check_static(app, roles::CheckConfig{.options = Verificatio
 static_assert(roles::check_static(app(), roles::CheckConfig{.roles = "ping"}).ok);
 // what cannot be understood is not a success
 static_assert(!roles::check_static(app, roles::CheckConfig{.roles = "nope"}).ok);
+static_assert(!roles::check_static(app, roles::CheckConfig{.roles = "* ping"}).ok);
+constexpr StaticReport misunderstood =
+    roles::check_static(app, roles::CheckConfig{.exclude_activations = " mode:test | repo:prod"});
+static_assert(!misunderstood.ok);
 static_assert(!roles::check_static(app, roles::CheckConfig{.exclude_activations = "repo:prod | repo:dummy"}).ok);
 
 }  // namespace wired
@@ -275,6 +279,10 @@ TEST(the_static_check_is_the_check) {
     CHECK(contains(message, "missing binding: wired::Dsn") || contains(message, "::wired::Dsn"));
     CHECK(contains(message, "under: repo:prod"));
     CHECK(contains(message, "counterexample: repo:prod"));
+    // a configuration that cannot be understood is refused by the compiler in the same words
+    CHECK_EQ(std::string(wired::misunderstood.message),
+             "verification did not run:\n    the excluded activation \"mode:test\": unknown axis \"mode\"; the "
+             "application has repo:(prod|dummy)");
 }
 
 // What is verified is the union of the selected roles: the report of a selection has the failures

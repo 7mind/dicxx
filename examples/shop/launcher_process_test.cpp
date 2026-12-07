@@ -12,6 +12,7 @@
 #include <chrono>
 #include <csignal>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -148,7 +149,7 @@ class Program {
             }
             // poll ignores an entry whose descriptor is negative
             pollfd waited[2] = {{out_from_, POLLIN, 0}, {log_from_, POLLIN, 0}};
-            const int ready = ::poll(waited, 2, static_cast<int>(left.count()));
+            const int ready = ::poll(waited, std::size(waited), static_cast<int>(left.count()));
             if (ready < 0 && errno == EINTR) {
                 continue;
             }

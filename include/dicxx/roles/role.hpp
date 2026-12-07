@@ -391,7 +391,8 @@ constexpr Role service(Descriptor descriptor, std::source_location origin = std:
 //     }
 //
 // A role is identified by its name. Two declarations of one name for one key are one role, and
-// the first of them counts; two components under one name are a mistake that every launch reports.
+// the first of them counts; two components under one name, and one component under two names, are
+// mistakes that every launch reports.
 class Roles {
   public:
     constexpr Roles() = default;
@@ -457,16 +458,29 @@ constexpr Discovered discover(const Roles& roles) {
         }
         const auto first = std::ranges::find_if(
             out.declared, [&](const Role& known) { return known.descriptor().id == role.descriptor().id; });
-        if (first == out.declared.end()) {
-            out.declared.push_back(role);
-        } else if (first->key() != role.key()) {
-            // Two components under one name would both be launched by it, or one of them silently
-            // not at all.
-            out.mistakes.push_back("role name clash: " + quote(role.descriptor().id) + " is declared by " +
-                                   first->key().to_string() + " at " + describe_origin(first->origin()) + " and by " +
-                                   role.key().to_string() + " at " + describe_origin(role.origin()) +
-                                   "; every role needs a name of its own");
+        if (first != out.declared.end()) {
+            if (first->key() != role.key()) {
+                // Two components under one name would both be launched by it, or one of them
+                // silently not at all.
+                out.mistakes.push_back("role name clash: " + quote(role.descriptor().id) + " is declared by " +
+                                       first->key().to_string() + " at " + describe_origin(first->origin()) +
+                                       " and by " + role.key().to_string() + " at " + describe_origin(role.origin()) +
+                                       "; every role needs a name of its own");
+            }
+            continue;
         }
+        const auto same =
+            std::ranges::find_if(out.declared, [&](const Role& known) { return known.key() == role.key(); });
+        if (same != out.declared.end()) {
+            // One component under two names would be started twice by a launch that names both.
+            out.mistakes.push_back("the component " + role.key().to_string() + " is declared as the role " +
+                                   quote(same->descriptor().id) + " at " + describe_origin(same->origin()) +
+                                   " and as the role " + quote(role.descriptor().id) + " at " +
+                                   describe_origin(role.origin()) +
+                                   "; every role needs a component of its own, with a name if they are of one type");
+            continue;
+        }
+        out.declared.push_back(role);
     }
     // sorted by name: the positions are sorted, so that no role is moved more than once
     std::vector<std::size_t> order(out.declared.size());

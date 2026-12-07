@@ -149,7 +149,8 @@ constexpr dicxx::roles::App shop() {
 ```
 
 - A role is identified by its name. Two components under one name are a mistake that every launch
-  reports, with the positions of both declarations.
+  reports, with the positions of both declarations; so is one component under two names, which a
+  launch that names both would start twice.
 - The component of a role may be bound under several conditions, like any component. It is one
   role, and the activation decides which binding makes it. A role that is declared twice for the
   same component is one role too.
@@ -482,6 +483,7 @@ not support.
 | Declaring a role | `roles.MakeTask[T](d)` returns the binding of the component, with an annotation that marks it | `roles::task<T>(d)` is a value beside the module; the component is bound in the ordinary way | bindings carry no annotations here, and a value of its own can be read by the compiler |
 | A binding that replaces the binding of a role | the component is no longer a role unless the new binding is declared as one | the role stays a role, whatever binds its component | the declaration is not on the binding |
 | A role without a component | cannot be written | planning reports the missing binding, for the role and for `:all-tasks` or `:all-roles`; the check finds it | the same reason |
+| One component under two names | cannot be written: the role is the binding | a mistake of the declaration, reported by every launch and by the check | a launch that names both would start the component twice |
 | What a role is | the interfaces `Task` and `Service` | the concepts `task_type` and `service_type` | a role derives from nothing |
 | The request to stop, for a role | the `context.Context` that `Start` receives | the component `std::stop_token` | `start` takes the arguments of the role and nothing else; a role that wants the token asks for it like for any component |
 | What a service returns | a `distage.Release`, a function of a context that may be nil | a `roles::Stop`, made from a function that returns nothing or a `std::expected<void, E>`; empty when there is nothing to stop | stopping takes no context: nothing here has one |

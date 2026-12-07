@@ -173,6 +173,27 @@ TEST(role_name_clash) {
     want_events(journal, {"task dummy()"});
 }
 
+// One component under two names would be started twice by a launch that names both; Gore cannot
+// say this, because there the role is the binding. A second component of the type has a name.
+TEST(one_component_is_one_role) {
+    Journal journal;
+    const roles::App twice =
+        app_of(make<Task>().from_value(Task{"t", &journal}), roles::task<Task>(descriptor("daily")),
+               roles::task<Task>(descriptor("weekly")), task_role(journal, "fine"));
+    want_error(twice, {":fine"},
+               {"the component fixtures::Task is declared as the role \"daily\" at roles/roles_test.cpp:",
+                "and as the role \"weekly\" at roles/roles_test.cpp:", "every role needs a component of its own"});
+    CHECK(!twice.check(roles::CheckConfig{}).ran());
+    want_events(journal, {});
+
+    const roles::App named = app_of(make<Task>().named("daily").from_value(Task{"d", &journal}),
+                                    roles::task<Task>(descriptor("daily")).named("daily"),
+                                    make<Task>().named("weekly").from_value(Task{"w", &journal}),
+                                    roles::task<Task>(descriptor("weekly")).named("weekly"));
+    must_run(named, {":weekly", ":daily"});
+    want_events(journal, {"task w()", "task d()"});
+}
+
 TEST(descriptor_mistakes) {
     Journal journal;
     const cli::ParserDef bad = cli::options(cli::flag("x", "", ""), cli::flag("x", "", ""));

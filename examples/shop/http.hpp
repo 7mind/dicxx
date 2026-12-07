@@ -9,6 +9,7 @@
 #include <cstring>
 #include <expected>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -77,6 +78,8 @@ inline constexpr std::size_t largest_message = 1 << 20;
 inline constexpr std::string_view end_of_head = "\r\n\r\n";
 inline constexpr std::string_view end_of_line = "\r\n";
 inline constexpr int decimal = 10;
+// poll waits without a limit when it is given this instead of a number of milliseconds
+inline constexpr int without_limit = -1;
 
 inline Error failed(std::string_view what) { return std::string(what) + ": " + std::strerror(errno); }
 
@@ -351,7 +354,7 @@ class Server {
     void serve() {
         for (;;) {
             pollfd waited[2] = {{listener_.get(), POLLIN, 0}, {wake_read_.get(), POLLIN, 0}};
-            if (::poll(waited, 2, -1) < 0) {
+            if (::poll(waited, std::size(waited), detail::without_limit) < 0) {
                 if (errno == EINTR) {
                     continue;
                 }
