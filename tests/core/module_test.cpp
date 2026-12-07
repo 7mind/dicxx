@@ -1089,6 +1089,8 @@ constexpr bool a_clash_of_axis_names_points_at_the_second_enumeration() {
            errors[0].to_string().ends_with(
                ": the axis name \"repo\" is used by two enumerations: fixtures::Repo and fixtures::RepoAgain");
 }
+
+static_assert(a_clash_of_axis_names_points_at_the_second_enumeration());
 static_assert(first_error(module(many<int>().add_value(1), make<Set<int>>().from_value(Set<int>())).validate())
                   .starts_with("the key is bound as a single component here and as a set at core/module_test.cpp:"));
 static_assert(Activation({Repo::prod, World::mock}).with(Repo::dummy).to_string() == "repo:dummy, world:mock");
