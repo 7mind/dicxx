@@ -816,6 +816,52 @@ TEST(a_module_lists_the_axes_of_its_bindings) {
     const Step* made = planned->step(key_of<int>());
     REQUIRE(made != nullptr);
     CHECK(*made->binding == ok.bindings()[0]);
+    // and an index that the axis has no choice for is reported when it is used
+    const std::int32_t beyond_the_choices = static_cast<std::int32_t>(world.choice_names().size());
+    const auto refused = plan(ok, Activation{world.with_index(beyond_the_choices)}, roots<int>());
+    REQUIRE(!refused.has_value());
+    CHECK_EQ(refused.error().to_string(),
+             "invalid activation world:?: a value that is not an enumerator was given as a choice of the axis \"world\"");
+}
+
+// The last check of TestModuleAxes of module_test.go, for every way in which an index can miss the
+// choices of an axis: such a choice is no choice, nothing that prints it reads past the names of
+// the axis, and a condition, an activation or an exclusion that has it is reported.
+TEST(an_index_outside_an_axis_is_not_a_choice) {
+    const Choice world = World::real;
+    const std::int32_t choices = static_cast<std::int32_t>(world.choice_names().size());
+    constexpr std::int32_t margin = 3;
+    for (std::int32_t index = -margin; index < choices + margin; ++index) {
+        const Choice c = world.with_index(index);
+        const bool inside = index >= 0 && index < choices;
+        REQUIRE_EQ(c.valid(), inside);
+        CHECK_EQ(c.index(), inside ? index : Choice::not_a_choice);
+        CHECK(c.axis() == world.axis());
+        CHECK_EQ(c.axis_name(), "world");
+        const std::string name = inside ? std::string(world.choice_names()[static_cast<std::size_t>(index)]) : "?";
+        CHECK_EQ(c.name(), name);
+        CHECK_EQ(c.to_string(), "world:" + name);
+        CHECK_EQ(Activation{c}.to_string(), "world:" + name);
+    }
+    CHECK(world.with_index(0) == Choice(World::real));
+    CHECK(world.with_index(choices) == world.with_index(-margin));
+    // the default choice has no axis to take a choice of
+    CHECK(!Choice().with_index(0).valid());
+    CHECK_EQ(Choice().with_index(0).to_string(), ":?");
+
+    const Choice beyond = world.with_index(choices);
+    const std::string_view reported = "a value that is not an enumerator was given as a choice of the axis \"world\"";
+    const Module tagged = module(make<int>().tagged(beyond).from_value(1));
+    want_definition_error("a condition", tagged, reported);
+    const auto planned = plan(tagged, Activation(), roots<int>());
+    REQUIRE(!planned.has_value());
+    CHECK_EQ(planned.error().definition_errors.size(), std::size_t{1});
+    const Module ok = module(make<int>().tagged(World::mock).from_value(1), make<int>().tagged(World::real).from_value(2));
+    const Report report = verify(ok, Verification().roots<int>().exclude(beyond));
+    CHECK(!report.ok());
+    REQUIRE_EQ(report.invalid_options.size(), std::size_t{1});
+    CHECK_EQ(report.invalid_options[0], std::format("exclusion 0: {}", reported));
+    CHECK(!verify(tagged, Verification().roots<int>()).ok());
 }
 
 // ---- the same during constant evaluation ----
