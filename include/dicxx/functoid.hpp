@@ -184,6 +184,7 @@ template <class R, class... Ps> struct FunctionPointerTraits<R (*)(Ps...) noexce
 };
 
 template <class... Ps> consteval bool check_parameters(TypeList<Ps...>) { return (check_parameter<Ps>() && ...); }
+template <class... Ps> consteval bool acceptable_parameters(TypeList<Ps...>) { return (acceptable_parameter<Ps>() && ...); }
 
 template <class... Ps> constexpr std::index_sequence_for<Ps...> indices_of(TypeList<Ps...>);
 template <class Params> using indices_t = decltype(indices_of(Params{}));
@@ -235,6 +236,20 @@ template <class T> consteval std::string_view construction_defect() {
         break;
     }
     return diagnostic(type_name<T>(), " can be constructed");
+}
+
+// constructible_from_components reports whether constructor<T>() compiles: T has a constructor to
+// use, or is an aggregate, and every parameter can receive a component.
+template <class T> consteval bool constructible_from_components() {
+    if constexpr (construction_of<T>.how == Construction::constructor) {
+        using Params = [:parameter_list_of(construction_of<T>.constructor):];
+        return acceptable_parameters(Params{});
+    } else if constexpr (construction_of<T>.how == Construction::aggregate) {
+        using Members = [:member_list_of(^^T):];
+        return acceptable_parameters(Members{});
+    } else {
+        return false;
+    }
 }
 
 }  // namespace detail

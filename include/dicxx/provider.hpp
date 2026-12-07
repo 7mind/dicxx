@@ -249,6 +249,13 @@ template <class P> struct ParameterTraits {
 
 template <class P> using parameter_component_t = typename ParameterTraits<P>::Component;
 
+// acceptable_parameter reports whether a parameter of type P can receive a component.
+template <class P> consteval bool acceptable_parameter() {
+    using Traits = ParameterTraits<P>;
+    return !Traits::by_rvalue && component_type<typename Traits::Component> &&
+           (!Traits::by_value || std::copy_constructible<typename Traits::Component>);
+}
+
 // check_parameter refuses, with a message that names the type, the parameter forms that cannot
 // receive a shared component.
 template <class P> consteval bool check_parameter() {
