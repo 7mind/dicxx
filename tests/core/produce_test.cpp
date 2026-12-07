@@ -440,6 +440,39 @@ TEST(a_destructor_that_throws_is_reported_and_every_other_end_happens) {
     }
 }
 
+// TestEveryReleaseRunsAndFailuresAreReported, for the value of a Resource: its release function
+// runs, then the value is destroyed, and what either of them throws is reported.
+TEST(a_resource_whose_value_throws_from_its_destructor_is_reported) {
+    Journal journal;
+    const Module m = module(
+        res(journal, "first", {}),
+        make<Grudge>().from([&journal]() -> Resource<Grudge> {
+            return {Grudge(journal, "grudge"), [&journal](Grudge& grudge) { journal.add("release " + grudge.name); }};
+        }),
+        // a release function that throws as well
+        make<Grudge>().named("both").from([&journal]() -> Resource<Grudge> {
+            const auto release = [&journal](Grudge& grudge) {
+                journal.add("release " + grudge.name);
+                throw std::runtime_error("the release of both failed");
+            };
+            return {Grudge(journal, "both"), release};
+        }),
+        res(journal, "last", {}),
+        make<int>().from(functoid<&nothing>().add_dependencies(
+            {str("first"), key_of<Grudge>(), key_of<Grudge>("both"), str("last")})));
+    Locator locator = must_produce(Injector(), m, Activation{}, roots<int>());
+    journal.reset();
+    const std::vector<ReleaseError> errors = locator.close();
+    CHECK_EQ(journal.text(), "close last,release both,close both,release grudge,close grudge,close first");
+    REQUIRE_EQ(errors.size(), std::size_t{3});
+    CHECK(errors[0].key == key_of<Grudge>("both"));
+    CHECK_EQ(errors[0].message, "the release of both failed");
+    CHECK(errors[1].key == key_of<Grudge>("both"));
+    CHECK_EQ(errors[1].message, "both does not go quietly");
+    CHECK(errors[2].key == key_of<Grudge>());
+    CHECK_EQ(errors[2].message, "grudge does not go quietly");
+}
+
 // ---- failures ----
 
 // TestAFailedConstructorReleasesWhatWasAcquired. A constructor fails by the error of a
