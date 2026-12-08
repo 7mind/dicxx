@@ -23,6 +23,7 @@ data, so that one function builds a module for the compiler, which verifies ever
 | Command line and role launcher: several entrypoints of one application, tasks and services, `-u axis:choice`, bundled roles, stopping on signals, a check of every role under every activation, also in a `static_assert` | `include/dicxx/cli/`, `include/dicxx/roles/` | ports of all 48 tests of Gore's `cli`, `roles` and shop launcher; its recorded command-line corpus (34,425 lines, all agree); the help text byte for byte; the stopping tests under ThreadSanitizer |
 | Examples | `examples/quickstart`, `examples/shop` (also as a role application) | their recorded outputs; the shop's tests, ported from Gore; the shop assembled from its command line |
 | A second frontend, for a compiler without static reflection: Clang 23, and GCC on request | `detail/config.hpp`, `detail/printed.hpp`, `detail/reflect_classic.hpp`, `detail/construction_classic.hpp`, `detail/injection.hpp`, `detail/static_plan_classic.hpp`; `dicxx_inject`, `NamedParameter`, `AxisDeclaration` for both frontends | the whole suite under three more configurations (`no-reflection`, `clang`, `clang-sanitize`); the tests of the readers under every configuration; an application that both frontends compile to the same plans and reports (`tests/core/portable_test.cpp`); 40 deliberate defects; probes for what each compiler does |
+| That frontend with the standard libraries that a machine without GCC 16 has: that of LLVM 23, and those of GCC 13 to 15 | `detail/move_only_function.hpp` and `detail/whole_write.hpp`, which stand in where a standard library has no `std::move_only_function` or no `std::osyncstream` that can be used; `roles::write_whole` | the whole suite under three more configurations (`clang-libcxx`, `clang-libcxx-sanitize`, `clang-libstdcxx13`); the tests of the replacements under every configuration, where they are compared with the standard facilities; probes for what each standard library has and does |
 
 `docs/architecture.md` has the map of tests in full. `docs/api.md` is a tour of the interface that
 is compiled and run as a test.
@@ -31,7 +32,7 @@ is compiled and run as a test.
 
 | Criterion | State | Evidence |
 | --- | --- | --- |
-| Builds reproducibly with a pinned C++26 compiler | yes | `flake.nix`, `flake.lock`; `nix build` runs the tests, and `nix build .#clang` runs them with Clang 23 |
+| Builds reproducibly with a pinned C++26 compiler | yes | `flake.nix`, `flake.lock`; `nix build` runs the tests, and `nix build .#clang`, `.#clang-libcxx` and `.#clang-libstdcxx13` run them with Clang 23 and three standard libraries |
 | Static reflection extracts provider metadata | yes | `detail/reflect.hpp`; `docs/reflection.md`; ten probes in `probes/` |
 | Functoids of any arity without generated families | yes | one variadic implementation; `tests/functoid/extraction_test.cpp` |
 | Functoids typed, composable, introspectable | yes | `Functoid<X>`; `tests/functoid/combinators_test.cpp`, `compile_time_test.cpp` |
@@ -129,15 +130,22 @@ the source file. It no longer does; a test compiles a plan under a file name of 
 with a limit on the operations.
 
 The command line and the role launcher were written after the reviews and were read by nobody but
-their author; their tests are ports of Gore's.
+their author; their tests are ports of Gore's. The same holds for what stands in where a standard
+library lacks a facility: its tests compare it with the standard facility where there is one.
 
 ## Known limits
 
-- **Two compilers, one standard library.** GCC 16.2.0 and Clang 23.1.5 on x86_64-linux, both
-  with the standard library of GCC 16.2.0; the flake names aarch64-linux, which was not built. The
-  solver alone also compiles as C++23. With the standard library of LLVM 23 the library did not
-  compile when it was tried: it uses `std::move_only_function`, which that library does not have.
-  `docs/compiler-support.md` has what was tried, and how.
+- **Two compilers, and the standard libraries that were tried.** GCC 16.2.0 with its standard
+  library, and Clang 23.1.5 with that of GCC 16.2.0, with that of LLVM 23.1.5 and with that of
+  GCC 13.5.0, on x86_64-linux; with those of GCC 14.4.0 and 15.3.0 the suite was run once by
+  hand. The flake names aarch64-linux, which was not built. The solver alone also compiles as
+  C++23. With the standard library of GCC 13 the quickstart and the shop are not built: they
+  print with `<print>`, which it does not have. `docs/compiler-support.md`, "Standard libraries",
+  has what each library lacks, what stands in, and what follows for an application.
+- **With the standard library of LLVM the library has locks of its own for what it writes.** The
+  `std::osyncstream` of LLVM 23 is experimental and does not flush, so the log of the launcher and
+  the output of the roles do not go through it. A component that writes to the same stream
+  through a `std::osyncstream` of its own is not kept apart from them; `roles::write_whole` is.
 - **Clang reads less.** It has no static reflection, and gets a frontend that reads the one
   constructor of a class, the data members of an aggregate, one call operator and the enumerators
   from -128 to 127. No annotation, no names of parameters; two constructors with the same number
@@ -197,12 +205,13 @@ their author; their tests are ports of Gore's.
   privacy, by-name parameters, configuration, plugins, the testkit.
 - **A fuzzing harness.** The random tests use generators with fixed seeds; no coverage-guided
   fuzzer was run.
-- **Other compilers and libraries.** MSVC was not tried. Clang with the standard library of LLVM
-  needs `std::move_only_function` there first. The frontend with reflection for Clang waits for
-  Clang to implement reflection: nothing in it is specific to GCC but the workarounds that
+- **Other compilers and libraries.** MSVC was not tried, and neither was a standard library of
+  GCC before 13 or of LLVM before 23. The frontend with reflection for Clang waits for Clang to
+  implement reflection: nothing in it is specific to GCC but the workarounds that
   `docs/upstream-reference.md` lists. GCC 14 and 15 lack a language facility that the frontend
   without reflection uses, a structured binding that introduces a pack; Clang 21 and 22 have it,
-  and were tried once (`docs/compiler-support.md`).
+  and were tried once (`docs/compiler-support.md`). The sanitizers of Clang were run with the
+  standard libraries of GCC 16 and of LLVM; ThreadSanitizer with GCC alone.
 
 ## How to check
 
@@ -211,12 +220,16 @@ their author; their tests are ports of Gore's.
     cmake --preset sanitize && cmake --build --preset sanitize && ctest --preset sanitize
     cmake --preset tsan     && cmake --build --preset tsan     && ctest --preset tsan
     cmake --preset clang    && cmake --build --preset clang    && ctest --preset clang
+    cmake --preset clang-libcxx && cmake --build --preset clang-libcxx && ctest --preset clang-libcxx
     nix build                                   # builds and runs the tests in the sandbox
     nix build .#clang                           # the same with Clang 23
+    nix build .#clang-libcxx .#clang-libstdcxx13   # and with the standard libraries of LLVM and of GCC 13
     python3 tools/mutants/run.py --list         # the deliberate defects
     tools/record-gore/record.sh <gore checkout> # records Gore's answers again, byte for byte
 
 `default` is an optimised build, `sanitize` a debug build with AddressSanitizer and
 UndefinedBehaviorSanitizer, `tsan` an optimised build with ThreadSanitizer; `debug` and `release`
 exist as well. `clang` and `clang-sanitize` build with Clang 23, and `no-reflection` builds with
-GCC the frontend that Clang gets. The verdict of a run is the exit status of `ctest`.
+GCC the frontend that Clang gets. `clang-libcxx`, `clang-libcxx-sanitize` and `clang-libstdcxx13`
+build with Clang 23 and another standard library than that of GCC 16. The verdict of a run is the
+exit status of `ctest`.

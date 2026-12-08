@@ -200,8 +200,11 @@ example_shop "repo:nope"                            # unknown choice "nope" of t
 ## Using it
 
 The library is header-only and needs C++26: GCC 16 with `-std=c++26 -freflection`, or Clang 23
-with `-std=c++26` ([docs/compiler-support.md](docs/compiler-support.md) says what was tried with
-which compiler, and what verification inside the compiler costs). The solver alone,
+with `-std=c++26`. Clang needs no GCC 16 beside it: the library was tried with the standard
+library of LLVM 23 (`-stdlib=libc++`) and with those of GCC 13 to 16, and where one of them lacks
+what the library uses, the library has its own.
+[docs/compiler-support.md](docs/compiler-support.md) says what was tried with which compiler and
+which standard library, how, and what verification inside the compiler costs. The solver alone,
 `dicxx/solver/`, is C++23 and needs no reflection.
 
 ```cmake
@@ -220,8 +223,10 @@ the library: it would accept the annotations of an application and read none of 
 
 ## Without static reflection
 
-Clang 23 knows no annotation and has no `^^`. The quickstart above compiles with it as it is; so
-does every program that says in these forms what the other frontend reads from annotations
+Clang 23 knows no annotation and has no `^^`. The quickstart above compiles with it as it is
+(it prints with `std::println`, so the standard library must have `<print>`, which that of
+GCC 13 has not); so does every program that says in these forms what the other frontend reads
+from annotations
 (`tests/core/doc/portable_short.inc`, compiled and run by every build):
 
 ```cpp
@@ -298,7 +303,9 @@ adapted from: Gore (MIT) and izumi (BSD 2-Clause).
 
 ## Development
 
-`nix develop` provides GCC 16, CMake and Ninja, and Clang 23 as `clang++`.
+`nix develop` provides GCC 16, CMake and Ninja, and Clang 23 three times: as `clang++` with the
+standard library of GCC 16, as `clang++-libcxx` with that of LLVM 23, and as `clang++-libstdcxx13`
+with that of GCC 13.
 
 ```sh
 cmake --preset default && cmake --build --preset default && ctest --preset default
@@ -310,5 +317,7 @@ cmake --preset clang && cmake --build --preset clang && ctest --preset clang
 `default` is an optimised build; `sanitize` builds everything with AddressSanitizer and
 UndefinedBehaviorSanitizer, `tsan` with ThreadSanitizer; `debug` and `release` exist too. `clang`
 and `clang-sanitize` build with Clang 23, and `no-reflection` with GCC and the frontend that Clang
-gets. `nix build` builds and tests the library the way a consumer of the flake gets it, and
-`nix build .#clang` does the same with Clang.
+gets. `clang-libcxx`, `clang-libcxx-sanitize` and `clang-libstdcxx13` build with Clang and the
+standard libraries of LLVM 23 and of GCC 13. `nix build` builds and tests the library the way a
+consumer of the flake gets it, and `nix build .#clang`, `.#clang-libcxx` and
+`.#clang-libstdcxx13` do the same with Clang and each of the three standard libraries.

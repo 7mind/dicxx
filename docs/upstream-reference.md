@@ -24,6 +24,9 @@ the MIT licence too. `NOTICE.md` has the texts and says what was adapted.
 | --- | --- | --- |
 | GCC | 16.2.0 | `gcc16Stdenv` of nixpkgs `9166c1c574e359658c018c4a8a852ded7e553a18` (2026-12-03), pinned in `flake.lock` |
 | Clang | 23.1.5, with the standard library of GCC 16.2.0 | `llvmPackages_23.stdenv` of the same nixpkgs revision; `nix build .#clang`, and `clang++` in the development shell |
+| The standard library of LLVM (libc++) | 23.1.5 | `llvmPackages_23.libcxxClang` of the same revision, the same Clang with that library; `nix build .#clang-libcxx`, and `clang++-libcxx` in the development shell |
+| The standard library of GCC 13 (libstdc++) | 13.5.0 | `gcc13` of the same revision, given to the wrapper of that Clang as `gccForLibs`; `nix build .#clang-libstdcxx13`, and `clang++-libstdcxx13` in the development shell |
+| The standard libraries of GCC 14 and 15 | 14.4.0, 15.3.0 | `gcc14` and `gcc15` of the same revision, in the same way; built by hand, not part of the flake |
 | CMake | 4.5.0 in the development shell; 3.28 is the minimum | the same nixpkgs revision |
 | Ninja | 1.13.2 | the same nixpkgs revision |
 
@@ -75,6 +78,23 @@ of the compiler of the build, and the build checks them):
 
 Clang 23.1.5 announces no `__cpp_impl_reflection`, no `__cpp_lib_define_static` and no
 `__cpp_constexpr_exceptions`.
+
+Two facilities of the standard library that the library uses are not in every standard library
+that Clang 23 is used with. Where one is absent, the library has what stands in; the status
+column is what each library announces (`probes/standard_library.cpp` prints it, and the build
+checks it):
+
+| Facility | Paper | Macro | GCC 13.5 to 16.2 | LLVM 23.1.5 | Used for | What stands in |
+| --- | --- | --- | --- | --- | --- | --- |
+| `std::move_only_function` | [P0288R9](https://wg21.link/P0288R9) | `__cpp_lib_move_only_function` | 202110 | not announced | the release function of a `Resource`, what stops a service | `dicxx/detail/move_only_function.hpp` |
+| `std::osyncstream` | [P0053R7](https://wg21.link/P0053R7) | `__cpp_lib_syncbuf` | 201803 | not announced; 201803 with `-fexperimental-library` | the log of the launcher and the output of the roles, written whole by several threads | `dicxx/detail/whole_write.hpp`, also with the flag (below) |
+
+The tests and the examples use two more that the library does not: `std::format` of a range
+([P2286R8](https://wg21.link/P2286R8), `__cpp_lib_format_ranges`: announced by the standard
+libraries of GCC 15 and 16 and of LLVM 23, not by those of GCC 13 and 14) in the messages of the
+ported tests of the solver, and `std::println` ([P2093R14](https://wg21.link/P2093R14),
+`__cpp_lib_print`: not announced by the standard library of GCC 13) in the quickstart and the
+shop.
 
 ## What the probes showed about GCC 16.2.0
 
@@ -162,3 +182,44 @@ that the build runs.
   injection: a parameter that is taken by value as a reference, a pointer as a reference to a
   pointer that is not const, a reference to a const pointer as that
   (`constructor_parameters.cpp`).
+
+## What the probes showed about the standard libraries
+
+Observations of Clang 23.1.5 with the standard library of LLVM 23.1.5 and with those of GCC 13.5.0
+to 16.2.0, each with the probe that the build runs. [compiler-support.md](compiler-support.md),
+"Standard libraries", says what the library does about each.
+
+The standard library of LLVM 23.1.5:
+
+- It has no `std::move_only_function` and announces none (`standard_library.cpp`).
+- It announces `std::osyncstream` only when the compiler is given `-fexperimental-library`
+  (`standard_library.cpp`, the test `probe.standard_library.experimental`). That
+  `std::osyncstream` hands its text to the buffer of the stream in one piece, and does not flush
+  the stream when the request came before: after `std::osyncstream(stream) << text <<
+  std::flush;` the buffer has the text and was not asked to hand it on (`synced_flush.cpp`). The
+  standard says that the request is recorded and carried out when the text is handed over
+  ([syncstream.syncbuf.virtuals], [syncstream.syncbuf.members]), and the standard library of GCC
+  does that. In the header of LLVM 23.1.5, `sync` does nothing unless `emit_on_sync` is set.
+- The call of `std::default_delete` is declared `noexcept` (`standard_library.cpp`). The standard
+  declares it without and lets a library add it; the standard libraries of GCC 13 to 16 do not.
+  With it, an exception from the destructor of an object that a `std::unique_ptr` deletes ends the
+  program, also when the deleter is called by hand and not by the destructor of the pointer.
+- It tells Clang by which name a specialisation of its templates goes, and Clang writes that name
+  in `__PRETTY_FUNCTION__`: `std::ostream`, `std::wstring`, `std::wstring_view`, where it writes
+  `std::basic_ostream<char>`, `std::basic_string<wchar_t>`, `std::basic_string_view<wchar_t>`
+  with the standard library of GCC, as GCC itself does (`standard_library.cpp`;
+  `tests/functoid/type_name_test.cpp` has both spellings). The inline namespace of the library
+  is not written.
+
+The standard libraries of GCC before 16, with Clang 23.1.5:
+
+- With that of GCC 13.5.0, the constructor `std::string(n, c)` is no constant expression:
+  "undefined function '_M_construct' cannot be used in a constant expression". `to_string`, a
+  function of the same header, uses the constructor before the header defines what the
+  constructor calls, and Clang goes by the definitions it has seen where a function is first used
+  (`constant_string_of_characters.cpp`, `constexpr_template_definition.cpp`). The same characters
+  appended to an empty text, `append(n, c)`, are evaluated. With the standard libraries of
+  GCC 14.4.0 to 16.2.0 and of LLVM 23.1.5 the constructor is evaluated too.
+- That of GCC 13.5.0 has no `<print>`, and those of GCC 13.5.0 and 14.4.0 do not format a range
+  with `std::format` (`standard_library.cpp`). Both have `std::move_only_function` and
+  `std::osyncstream`.

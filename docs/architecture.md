@@ -86,7 +86,9 @@ include/dicxx/
                             without static reflection: printed.hpp (names), reflect_classic.hpp and
                             construction_classic.hpp (functions, constructors, aggregates,
                             enumerations), injection.hpp (the alias dicxx_inject, for both
-                            frontends), static_plan_classic.hpp (the tables of a StaticPlan)
+                            frontends), static_plan_classic.hpp (the tables of a StaticPlan);
+                            and what stands in where a standard library lacks a facility:
+                            move_only_function.hpp, whole_write.hpp
 ```
 
 The first phase has two implementations. A compiler with static reflection reads declarations
@@ -261,6 +263,7 @@ The configuration `tsan` runs the suite under ThreadSanitizer.
 | Negative controls | a failing check, a use after close under AddressSanitizer, a data race under ThreadSanitizer: each must be reported | `tests/support/`, `tests/core/fail/use_after_close.cpp` |
 | Several translation units | one identity per type across the units of a program; a name that two units print differently | `tests/core/tu/` |
 | The frontend without static reflection | what its readers read, refuse and cannot tell; which compiler gets it; one application for both frontends. Compiled with `DICXX_NO_REFLECTION` under every configuration, and the whole suite under three configurations of their own | `tests/functoid/readers_test.cpp`, `reader_decisions_test.cpp`, `injection_test.cpp`, `fail/readers_misuse.cpp`, `fail/frontend_choice.cpp`; `tests/core/enumerators_test.cpp`, `no_reflection_test.cpp`, `static_capacity_test.cpp`, `portable_test.cpp`; [compiler-support.md](compiler-support.md) |
+| Other standard libraries | what stands in for `std::move_only_function` and for `std::osyncstream` where a standard library has none, compared with the standard facility where there is one. Compiled under every configuration, and the whole suite under three configurations of Clang with the standard libraries of LLVM and of GCC 13 | `tests/core/move_only_function_test.cpp`, `tests/roles/whole_write_test.cpp`; `probes/standard_library.cpp`, `synced_flush.cpp`, `constant_string_of_characters.cpp`; [compiler-support.md](compiler-support.md), "Standard libraries" |
 | The solver alone | compiled as C++23, without reflection | `tests/solver/standalone.cpp` |
 | Documents | the code that the documents show, compiled and run; the quickstart as quoted in the README | `tests/core/api_tour_test.cpp`, `tests/core/docs_examples_test.cpp`, `examples/CMakeLists.txt` |
 | Command line and roles | ports of Gore's `cli_test.go`, `roles_test.go` and `check_test.go`; the recorded command-line corpus (34,425 lines); the shop as a role application, also as a process that receives signals | `tests/cli/`, `tests/roles/` (its README says where every test of Gore went), `examples/shop/launcher_test.cpp`, `examples/shop/launcher_process_test.cpp` |
