@@ -104,8 +104,8 @@ When an entry is added:
 ## Results
 
 `python3 tools/mutants/run.py`, 32 jobs, on a machine with 128 hardware threads that other work
-shared: 384 entries in 1074 seconds (18 minutes), exit status 0. That is the unchanged tree built and
-tested with the five presets, the 380 entries that end with the first test that notices, and the 4
+shared: 385 entries in 1250 seconds (21 minutes), exit status 0. That is the unchanged tree built and
+tested with the five presets, the 381 entries that end with the first test that notices, and the 4
 entries that are expected to survive, each of which builds and runs every test. `--named-tests`
 leaves that last part out. One entry alone takes two to three minutes, most of it the unchanged
 tree.
@@ -119,15 +119,15 @@ tree.
 | static-plan | 26 | 25 | 1 | 0 | 0 |
 | report | 22 | 22 | 0 | 0 | 0 |
 | identity | 5 | 5 | 0 | 0 | 0 |
-| without-reflection | 41 | 41 | 0 | 0 | 0 |
-| total | 384 | 380 | 4 | 0 | 0 |
+| without-reflection | 42 | 42 | 0 | 0 | 0 |
+| total | 385 | 381 | 4 | 0 | 0 |
 
 No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 379
 that are noticed, 300 are noticed by a test that fails, 76 by a static assertion of a test, and 3 by
 a test that does not end in time (in the verifier of the solver).
 
 The group `without-reflection` alone (`--group without-reflection`) takes three minutes: 16 of its
-entries are noticed by a test that fails and 25 by a static assertion of a test. Many of its rules
+entries are noticed by a test that fails and 26 by a static assertion of a test. Many of its rules
 are decisions of the readers of that frontend, and a change to one of them often makes the library
 refuse a class of the test that states the rule, which is no failed assertion of a test and would
 make the entry invalid. `tests/functoid/reader_decisions_test.cpp` therefore states such decisions

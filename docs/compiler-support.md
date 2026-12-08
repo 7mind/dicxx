@@ -85,14 +85,14 @@ includes nothing of the rest of the library and no `<meta>`.
 
 | Preset | Compiler, frontend | Build | Tests | What it is for |
 | --- | --- | --- | ---: | --- |
-| `default` | GCC, reflection | `-O2 -g` | 247 | everyday |
-| `debug` | GCC, reflection | `-O0 -g` | 247 | a debugger |
-| `release` | GCC, reflection | `-O3` | 247 | what ships |
-| `sanitize` | GCC, reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer, no recovery | 248 | ownership and lifetimes; a program that reads a destroyed component must be stopped |
-| `tsan` | GCC, reflection | `-O2 -g`, ThreadSanitizer | 248 | the concurrency tests; a program with a data race must be reported |
-| `no-reflection` | GCC, without reflection | `-O2 -g` | 244 | the frontend that Clang gets, held to the same tests by the other compiler |
-| `clang` | Clang 23, without reflection | `-O2 -g` | 216 | Clang |
-| `clang-sanitize` | Clang 23, without reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer | 217 | the same under Clang's sanitizers |
+| `default` | GCC, reflection | `-O2 -g` | 257 | everyday |
+| `debug` | GCC, reflection | `-O0 -g` | 257 | a debugger |
+| `release` | GCC, reflection | `-O3` | 257 | what ships |
+| `sanitize` | GCC, reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer, no recovery | 258 | ownership and lifetimes; a program that reads a destroyed component must be stopped |
+| `tsan` | GCC, reflection | `-O2 -g`, ThreadSanitizer | 258 | the concurrency tests; a program with a data race must be reported |
+| `no-reflection` | GCC, without reflection | `-O2 -g` | 253 | the frontend that Clang gets, held to the same tests by the other compiler |
+| `clang` | Clang 23, without reflection | `-O2 -g` | 225 | Clang |
+| `clang-sanitize` | Clang 23, without reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer | 226 | the same under Clang's sanitizers |
 
 The two configurations with a sanitizer of GCC and the one of Clang each have one test more: a
 program that must be stopped by the sanitizer. `nix build` compiles the release configuration with

@@ -422,7 +422,7 @@ static assertion failed: verification failed: 1 failure, 0 unused bindings
 missing binding: shop::Dsn
     path: shop::Migrate -> shop::Storage -> shop::Dsn
     needed by:
-        make shop::Storage {repo:prod} := shop::Postgres(shop::Dsn) -> shop::Postgres (fail/unassemblable_role.cpp:41)
+        make shop::Storage {repo:prod} := shop::Postgres(shop::Dsn) -> shop::Postgres (fail/unassemblable_role.cpp:47)
     under: repo:prod
     counterexample: repo:prod
 ```
