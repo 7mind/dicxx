@@ -1,8 +1,12 @@
 dicxx_add_example(shop main.cpp)
 # What the program prints has the names of two closures in it, which the compilers write
 # differently: "shop::logging()::<lambda(std::ostream&)>" and "(lambda at
-# examples/shop/module.hpp:100:39)". There is one recorded output for each.
-if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+# examples/shop/module.hpp:100:39)". It also has the name of a stream, which Clang writes as the
+# standard library declares it: "std::basic_ostream<char>" with that of GCC, "std::ostream" with
+# that of LLVM. There is one recorded output for each.
+if(DICXX_STANDARD_LIBRARY_IS_LIBCXX)
+    set(dicxx_shop_output ${CMAKE_CURRENT_SOURCE_DIR}/output.clang-libcxx.txt)
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     set(dicxx_shop_output ${CMAKE_CURRENT_SOURCE_DIR}/output.clang.txt)
 else()
     set(dicxx_shop_output ${CMAKE_CURRENT_SOURCE_DIR}/output.txt)

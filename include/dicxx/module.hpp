@@ -602,15 +602,15 @@ template <component_type K> class MakeDsl {
                 // as it is. The copy is constructed and never assigned: assigning one
                 // std::move_only_function to another makes GCC warn at -O3 about memory inside the
                 // standard library.
-                auto copy_of_release = [&]() -> std::move_only_function<void(V&)> {
+                auto copy_of_release = [&]() -> detail::MoveOnlyFunction<void(V&)> {
                     try {
-                        return std::move_only_function<void(V&)>(release);
+                        return detail::MoveOnlyFunction<void(V&)>(release);
                     } catch (...) {
                         release(value);
                         throw;
                     }
                 };
-                std::move_only_function<void(V&)> on_close = copy_of_release();
+                detail::MoveOnlyFunction<void(V&)> on_close = copy_of_release();
                 return Resource<V>{std::move(value), std::move(on_close)};
             }));
         } else {

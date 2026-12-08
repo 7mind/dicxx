@@ -7,10 +7,10 @@
 #include <ostream>
 #include <string>
 #include <string_view>
-#include <syncstream>
 #include <vector>
 
 #include "dicxx/dicxx.hpp"
+#include "dicxx/roles/logger.hpp"
 #include "dicxx/roles/role.hpp"
 
 namespace dicxx::roles {
@@ -97,7 +97,7 @@ struct Output {
 
     // print writes a text as a whole and hands it on at once, so that what several threads print
     // does not mix and a reader at the other end of a pipe sees it.
-    void print(std::string_view text) const { std::osyncstream(stream) << text << std::flush; }
+    void print(std::string_view text) const { write_whole(stream, text); }
 };
 
 }  // namespace dicxx::roles

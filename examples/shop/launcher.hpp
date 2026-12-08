@@ -23,7 +23,6 @@
 #include <streambuf>
 #include <string>
 #include <string_view>
-#include <syncstream>
 #include <utility>
 #include <vector>
 
@@ -288,7 +287,7 @@ class LogLines : public std::ostream {
         void add(char c) {
             line_ += c;
             if (c == '\n') {
-                std::osyncstream(target_) << line_ << std::flush;
+                dicxx::roles::write_whole(target_, line_);
                 line_.clear();
             }
         }

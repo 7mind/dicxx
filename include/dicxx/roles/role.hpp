@@ -131,7 +131,7 @@ class Stop {
         if (!function_) {
             return {};
         }
-        std::move_only_function<std::expected<void, Failure>()> function = std::exchange(function_, nullptr);
+        Stopping function = std::exchange(function_, nullptr);
         try {
             return function();
         } catch (...) {
@@ -140,7 +140,11 @@ class Stop {
     }
 
   private:
-    template <class F> static std::move_only_function<std::expected<void, Failure>()> wrap(F&& function) {
+    // Stopping is the function as it is kept: a std::move_only_function where the standard
+    // library has one.
+    using Stopping = dicxx::detail::MoveOnlyFunction<std::expected<void, Failure>()>;
+
+    template <class F> static Stopping wrap(F&& function) {
         using Function = std::remove_cvref_t<F>;
         return [stop = Function(std::forward<F>(function))]() mutable -> std::expected<void, Failure> {
             if constexpr (std::is_void_v<std::invoke_result_t<Function&>>) {
@@ -156,7 +160,7 @@ class Stop {
         };
     }
 
-    std::move_only_function<std::expected<void, Failure>()> function_;
+    Stopping function_;
 };
 
 namespace detail {

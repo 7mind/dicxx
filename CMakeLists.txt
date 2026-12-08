@@ -71,6 +71,26 @@ if(DICXX_SANITIZE AND DICXX_TSAN)
 endif()
 
 if(DICXX_BUILD_TESTS)
+    # Which standard library the compiler uses decides nothing for a consumer: the headers go by
+    # what the library announces (include/dicxx/detail/config.hpp). The tests ask, because Clang
+    # names some types of the standard library of LLVM otherwise than those of GCC's, and because
+    # the probes say what each library has.
+    dicxx_check_cxx26(DICXX_STANDARD_LIBRARY_IS_LIBCXX "" "
+#include <version>
+#if !defined(_LIBCPP_VERSION)
+#error \"not the standard library of LLVM\"
+#endif
+int main() { return 0; }
+")
+    # dicxx_experimental_library(<target>): builds the target with what the standard library of
+    # LLVM calls experimental, which is where it has std::osyncstream. With another standard
+    # library the function does nothing.
+    function(dicxx_experimental_library target)
+        if(DICXX_STANDARD_LIBRARY_IS_LIBCXX)
+            target_compile_options(${target} PRIVATE -fexperimental-library)
+            target_link_options(${target} PRIVATE -fexperimental-library)
+        endif()
+    endfunction()
     include(cmake/DicxxTesting.cmake)
     enable_testing()
     add_subdirectory(probes)

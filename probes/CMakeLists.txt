@@ -195,6 +195,48 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
         PASS_REGULAR_EXPRESSION "annotation_without_reflection.cpp:[0-9]+:[0-9]+: error: expected '\\]'")
 endif()
 
+# ---- the standard library ----
+
+# What the standard library of the build has of what the library uses, and where it differs from
+# that of GCC 16, with which the library was written. The standard library of LLVM 23 has no
+# std::move_only_function and announces no std::osyncstream, its std::default_delete must not
+# throw, and Clang prints its streams by the names that a program writes.
+dicxx_add_probe(standard_library)
+if(DICXX_STANDARD_LIBRARY_IS_LIBCXX)
+    set(dicxx_standard_library
+        "standard library: LLVM [0-9]+\nstd::move_only_function \\(P0288\\): none\nstd::osyncstream \\(P0053\\): none\nthe call of std::default_delete is declared noexcept: yes\n.*T = std::ostream\\]\\]")
+else()
+    set(dicxx_standard_library
+        "standard library: GCC [0-9]+\nstd::move_only_function \\(P0288\\): 2021[0-9]+\nstd::osyncstream \\(P0053\\): 2018[0-9]+\nthe call of std::default_delete is declared noexcept: no\n.*T = std::basic_ostream<char>\\]\\]")
+endif()
+set_tests_properties(probe.standard_library PROPERTIES PASS_REGULAR_EXPRESSION "${dicxx_standard_library}")
+
+# The same program once more with what the standard library of LLVM calls experimental
+# (dicxx_experimental_library): std::osyncstream is announced then, and std::move_only_function
+# still is not.
+if(DICXX_STANDARD_LIBRARY_IS_LIBCXX)
+    add_executable(probe_standard_library_experimental standard_library.cpp)
+    target_link_libraries(probe_standard_library_experimental PRIVATE dicxx::dicxx dicxx_warnings)
+    dicxx_experimental_library(probe_standard_library_experimental)
+    add_test(NAME probe.standard_library.experimental COMMAND probe_standard_library_experimental)
+    set_tests_properties(probe.standard_library.experimental PROPERTIES PASS_REGULAR_EXPRESSION
+        "std::move_only_function \\(P0288\\): none\nstd::osyncstream \\(P0053\\): 2018[0-9]+\n")
+endif()
+
+# std::osyncstream and a request to flush that comes before the text is handed over: the standard
+# library of GCC flushes the stream when it has the text, as the standard says, and that of
+# LLVM 23 does not. The library writes its log and the output of its roles in that way, so with
+# the standard library of LLVM it does not use std::osyncstream, also where there is one.
+dicxx_add_probe(synced_flush)
+dicxx_experimental_library(probe_synced_flush)
+if(DICXX_STANDARD_LIBRARY_IS_LIBCXX)
+    set(dicxx_synced_flush "no")
+else()
+    set(dicxx_synced_flush "yes")
+endif()
+set_tests_properties(probe.synced_flush PROPERTIES PASS_REGULAR_EXPRESSION
+    "the text reaches the buffer in one piece: yes\nthe buffer is flushed when it has the text: ${dicxx_synced_flush}\n")
+
 # ---- defects of GCC 16.2 that the library works around ----
 # They are asked of GCC only: a test that passes while a defect is there says nothing about
 # another compiler.

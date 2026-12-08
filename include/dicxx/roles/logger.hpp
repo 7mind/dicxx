@@ -14,14 +14,24 @@
 #include <ostream>
 #include <string>
 #include <string_view>
-#include <syncstream>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "dicxx/cli/detail/text.hpp"
+#include "dicxx/detail/whole_write.hpp"
 
 namespace dicxx::roles {
+
+// write_whole writes a text to a stream as a whole and hands it on at once: what several threads
+// write to one stream in this way does not mix, and a reader at the other end of a pipe sees it.
+// The launcher writes its log and what the roles print with it.
+//
+// With the standard library of GCC it is the statement "std::osyncstream(stream) << text <<
+// std::flush;", so there the text does not mix with what is written through a std::osyncstream
+// either. With the standard library of LLVM the library does the same itself, with locks of its
+// own: what is to stay whole beside it is written with this function.
+inline void write_whole(std::ostream& stream, std::string_view text) { dicxx::detail::write_whole(stream, text); }
 
 // Level is the weight of a log record. A logger writes the records of its level and above.
 enum class Level : std::uint8_t { trace, debug, info, warn, error, critical };
@@ -193,8 +203,8 @@ struct JsonValue {
 //
 // The launcher logs with it and makes it available as a component, with the level and the format
 // that the options -ll and -lf of the command line select. A Logger is a small value that refers
-// to its stream; copies write to the same stream. A record is written as a whole, through
-// std::osyncstream, so several threads may log at once.
+// to its stream; copies write to the same stream. A record is written as a whole, with
+// write_whole, so several threads may log at once.
 class Logger {
   public:
     Logger(std::ostream& out, Level level, Format format) noexcept : out_(&out), level_(level), format_(format) {}
@@ -204,7 +214,7 @@ class Logger {
     Level level() const noexcept { return level_; }
     Format format() const noexcept { return format_; }
     // stream is where the log goes. A component that writes there itself does so line by line
-    // through std::osyncstream, as the logger does, so that the lines do not mix.
+    // with write_whole, as the logger does, so that the lines do not mix.
     std::ostream& stream() const noexcept { return *out_; }
 
     // log writes a record, if its level is enabled.
@@ -229,7 +239,7 @@ class Logger {
             }
         }
         line += '\n';
-        std::osyncstream(*out_) << line << std::flush;
+        write_whole(*out_, line);
     }
 
     void trace(std::string_view message, std::initializer_list<Attribute> attributes = {}) const {

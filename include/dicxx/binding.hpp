@@ -2,6 +2,7 @@
 // of its key.
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <memory>
 #include <new>
@@ -89,6 +90,30 @@ template <class T> void destroy(T* object) {
     std::destroy_at(object);
 }
 
+// DeleterWitness is a class for which no program specializes std::default_delete.
+struct DeleterWitness {};
+
+// default_delete_must_not_throw tells whether the standard library declares the call of
+// std::default_delete noexcept. The standard does not, and lets a library do so; the standard
+// library of LLVM does, and what the destructor of the pointee throws ends the program there.
+inline constexpr bool default_delete_must_not_throw =
+    noexcept(std::default_delete<DeleterWitness>()(static_cast<DeleterWitness*>(nullptr)));
+
+// deleted_by_the_library tells whether the library ends the pointee of a std::unique_ptr<U, D>
+// with delete, and not by the deleter of the pointer: with a standard library of that kind, for
+// a std::default_delete that is declared noexcept, when the destructor of U may throw.
+// std::default_delete is specified to call delete, so the same happens to the object, and what
+// its destructor throws is not stopped on the way. Every other deleter is called.
+template <class U, class D> consteval bool deleted_by_the_library() {
+    if constexpr (default_delete_must_not_throw && std::same_as<D, std::default_delete<U>> && !std::is_array_v<U>) {
+        // a class that is not defined here is not asked for its destructor
+        if constexpr (requires(U* object) { sizeof(U); object->~U(); }) {
+            return noexcept(std::declval<D&>()(std::declval<U*>())) && !std::is_nothrow_destructible_v<U>;
+        }
+    }
+    return false;
+}
+
 // A std::unique_ptr ends its pointee in a destructor that must not throw. The pointee is ended
 // here instead, so that what its destructor throws is reported like that of any other component
 // and does not end the program. (A std::shared_ptr offers no way to do the same.)
@@ -101,7 +126,11 @@ template <class U, class D> void destroy(std::unique_ptr<U, D>* handle) {
         }
     } end{handle};
     if (auto pointee = handle->release()) {
-        handle->get_deleter()(pointee);
+        if constexpr (deleted_by_the_library<U, D>()) {
+            delete pointee;
+        } else {
+            handle->get_deleter()(pointee);
+        }
     }
 }
 
