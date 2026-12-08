@@ -12,8 +12,13 @@ function(dicxx_example_output name)
                 -P ${PROJECT_SOURCE_DIR}/cmake/CompareOutput.cmake)
 endfunction()
 
-dicxx_add_example(quickstart quickstart/main.cpp)
-dicxx_example_output(quickstart)
+# The quickstart is what README.md shows, word for word: the library as it is used with static
+# reflection, with an annotation and with verify_static. Without static reflection neither is
+# there, so the program is absent; that README.md quotes it is checked all the same.
+if(DICXX_REFLECTION)
+    dicxx_add_example(quickstart quickstart/main.cpp)
+    dicxx_example_output(quickstart)
+endif()
 
 # README.md quotes the quickstart and what it prints
 add_test(NAME readme.quotes.quickstart

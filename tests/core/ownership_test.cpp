@@ -726,9 +726,12 @@ TEST(every_form_of_parameter_sees_the_component_or_a_copy_of_it) {
 TEST(lives_end_in_the_reverse_order_of_construction) {
     Log log;
     std::weak_ptr<Probe> shared;
-    // every component depends on the one before it, so the order of construction is the order here
+    // Every component depends on the one before it, so the order of construction is the order here.
+    // Without static reflection the parameter of a closure has no name where it is declared:
+    // annotate_arg names it.
     const Module m = module(
         make<Probe>().named("value").from([&log] { return Probe(log, "value"); }),
+#if DICXX_REFLECTION
         make<Probe>().named("unique").from(
             [&log]([[=dicxx::named("value")]] Probe&) { return std::make_unique<Probe>(log, "unique"); }),
         make<Probe>().named("deleter").from([&log]([[=dicxx::named("unique")]] Probe&) {
@@ -748,6 +751,38 @@ TEST(lives_end_in_the_reverse_order_of_construction) {
                 return Handle{3};
             },
             [&log](Handle& handle) { log.add("close " + std::to_string(handle.descriptor)); }),
+#else
+        make<Probe>()
+            .named("unique")
+            .from([&log](Probe&) { return std::make_unique<Probe>(log, "unique"); })
+            .annotate_arg(0, "value"),
+        make<Probe>()
+            .named("deleter")
+            .from([&log](Probe&) { return std::unique_ptr<Probe, Announce>(new Probe(log, "deleted"), Announce{&log}); })
+            .annotate_arg(0, "unique"),
+        make<Probe>()
+            .named("shared")
+            .from([&log, &shared](Probe&) {
+                std::shared_ptr<Probe> made = std::make_shared<Probe>(log, "shared");
+                shared = made;
+                return made;
+            })
+            .annotate_arg(0, "deleter"),
+        make<Probe>()
+            .named("resource")
+            .from([&log](Probe&) -> Resource<Probe> {
+                return {Probe(log, "resource"), [&log](Probe& probe) { log.add("release " + probe.name()); }};
+            })
+            .annotate_arg(0, "shared"),
+        make<Handle>()
+            .from_resource(
+                [&log](Probe&) {
+                    log.add("open");
+                    return Handle{3};
+                },
+                [&log](Handle& handle) { log.add("close " + std::to_string(handle.descriptor)); })
+            .annotate_arg(0, "resource"),
+#endif
         // a value that the component is constructed from
         make<Sprout>().from([&log](Handle&) { return Seed(log, "seed"); }),
         // a component that a modification replaces: the earlier object lives until the end

@@ -9,9 +9,19 @@
 
 namespace forms {
 
+// Names and the enumerator that is no choice are said by annotations. Without static reflection,
+// where an annotation cannot be written, an AxisDeclaration says the same.
+#if DICXX_REFLECTION
 enum class [[=dicxx::named("repo")]] Repo { prod, dummy [[=dicxx::named("fake")]] };
 // the last enumerator counts the others and is no choice
 enum class Mode { test, prod, count [[=dicxx::no_choice]] };
+#else
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo").choice(Repo::dummy, "fake"); }
+// the last enumerator counts the others and is no choice
+enum class Mode { test, prod, count };
+constexpr auto dicxx_axis(Mode) { return dicxx::AxisDeclaration<Mode>().no_choice(Mode::count); }
+#endif
 enum class World { real, mock };
 
 inline constexpr dicxx::Axis<Repo> repo;
@@ -46,8 +56,14 @@ static_assert(Choice(Mode::prod).valid());
 
 // The whole space is verified with two choices of Mode. With the counting enumerator as a third
 // choice the module would have a hole there.
+#if DICXX_DEFINE_STATIC
 constexpr StaticReport wiring = verify_static(app, Verification().roots<Store>());
 static_assert(wiring.ok, wiring.message);
+#else
+// verify_static keeps its report in static storage, which the frontend without static reflection
+// cannot: the verification runs during constant evaluation all the same
+static_assert(verify(app(), Verification().roots<Store>()).ok());
+#endif
 
 constexpr bool parsed_during_constant_evaluation() {
     const auto activation = parse_activation<Repo, Mode>("repo:fake, Mode:test");

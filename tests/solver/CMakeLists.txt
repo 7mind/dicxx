@@ -22,14 +22,26 @@ target_compile_definitions(test_solver_corpus PRIVATE DICXX_SOLVER_CORPUS="${DIC
 # the same solver during constant evaluation: the static assertions are checked when the program
 # is built
 dicxx_add_test(test_solver_constexpr constexpr_test.cpp constexpr_failure_test.cpp)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    # Clang counts the steps of one constant evaluation and stops at 1,048,576 by default. The
+    # largest evaluation of constexpr_test.cpp, the cases of the upstream injector test, takes
+    # about 2,800,000 (measured with Clang 23.1.5 by bisection of the limit).
+    target_compile_options(test_solver_constexpr PRIVATE -fconstexpr-steps=4194304)
+endif()
 
 # the message of a verification that fails during constant evaluation is computed from the verdict
-# and must be in the output of the compiler
+# and must be in the output of the compiler. Clang names the condition that did not hold before
+# the message.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(dicxx_solver_failed_assertion "static assertion failed due to requirement 'report_of_holes.empty()': ")
+else()
+    set(dicxx_solver_failed_assertion "static assertion failed: ")
+endif()
 dicxx_add_compile_failure_test(
     NAME test_solver_constexpr.message
     SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/constexpr_failure_test.cpp
     DEFINITIONS DICXX_SOLVER_TEST_FAILING_ASSERTION
-    EXPECT "static assertion failed: the module does not verify: missing binding of K under x0:v0,x1:v0; "
+    EXPECT "${dicxx_solver_failed_assertion}the module does not verify: missing binding of K under x0:v0,x1:v0; "
 )
 
 # The solver alone: compiled as C++23, without -freflection and without the rest of the library.

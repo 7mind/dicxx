@@ -1,7 +1,15 @@
 dicxx_add_example(shop main.cpp)
+# What the program prints has the names of two closures in it, which the compilers write
+# differently: "shop::logging()::<lambda(std::ostream&)>" and "(lambda at
+# examples/shop/module.hpp:100:39)". There is one recorded output for each.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(dicxx_shop_output ${CMAKE_CURRENT_SOURCE_DIR}/output.clang.txt)
+else()
+    set(dicxx_shop_output ${CMAKE_CURRENT_SOURCE_DIR}/output.txt)
+endif()
 add_test(NAME example.shop.output
     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:example_shop>
-            -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/output.txt
+            -DEXPECTED=${dicxx_shop_output}
             -P ${PROJECT_SOURCE_DIR}/cmake/CompareOutput.cmake)
 
 dicxx_add_test(example_shop_test shop_test.cpp)

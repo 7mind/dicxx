@@ -4,10 +4,14 @@
 // Mind) at revision 742f5dd.
 #pragma once
 
+#include "dicxx/version.hpp"
+
 #include <algorithm>
 #include <concepts>
 #include <expected>
+#if DICXX_REFLECTION
 #include <meta>
+#endif
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -240,6 +244,10 @@ constexpr Report App::check(const CheckConfig& config) const {
 // The program does not compile unless every selected role can be assembled under every permitted
 // activation, and the compiler prints the report: the role's missing dependency, the path to it
 // and a counterexample.
+//
+// As dicxx::verify_static, it needs std::define_static_string (P3491): the frontend without static
+// reflection has no check_static yet.
+#if DICXX_DEFINE_STATIC
 consteval StaticReport check_static(const App& app, const CheckConfig& config) {
     const Report report = app.check(config);
     const std::string message = report.to_string();
@@ -251,5 +259,6 @@ template <std::invocable MakeApp>
 consteval StaticReport check_static(MakeApp make_app, const CheckConfig& config) {
     return check_static(App(make_app()), config);
 }
+#endif
 
 }  // namespace dicxx::roles

@@ -81,6 +81,7 @@ constexpr roles::App app() {
     };
 }
 
+#if DICXX_DEFINE_STATIC
 // the hole is found by the compiler, with the path from the role to what is missing
 constexpr StaticReport everything = roles::check_static(app, roles::CheckConfig{});
 static_assert(!everything.ok);
@@ -99,6 +100,19 @@ constexpr StaticReport misunderstood =
     roles::check_static(app, roles::CheckConfig{.exclude_activations = " mode:test | repo:prod"});
 static_assert(!misunderstood.ok);
 static_assert(!roles::check_static(app, roles::CheckConfig{.exclude_activations = "repo:prod | repo:dummy"}).ok);
+#else
+// check_static keeps its report in static storage, which the frontend without static reflection
+// cannot: the check itself runs during constant evaluation all the same, with the same answers
+static_assert(!app().check(roles::CheckConfig{}).ok());
+static_assert(app().check(roles::CheckConfig{.roles = "ping help"}).ok());
+static_assert(app().check(roles::CheckConfig{.exclude_activations = "repo:prod"}).ok());
+static_assert(app().check(roles::CheckConfig{.options = Verification().exclude(Repo::prod)}).ok());
+static_assert(app().check(roles::CheckConfig{.options = Verification().provided<Dsn>()}).ok());
+static_assert(!app().check(roles::CheckConfig{.roles = "nope"}).ok());
+static_assert(!app().check(roles::CheckConfig{.roles = "* ping"}).ok());
+static_assert(!app().check(roles::CheckConfig{.exclude_activations = " mode:test | repo:prod"}).ok());
+static_assert(!app().check(roles::CheckConfig{.exclude_activations = "repo:prod | repo:dummy"}).ok());
+#endif
 
 }  // namespace wired
 
@@ -243,10 +257,21 @@ TEST(check_finds_bindings_that_are_never_used) {
     CHECK(report.examined != 0);
 }
 
+// Without static reflection an enumeration that is declared inside a function cannot be given the
+// name of its axis: the function that says it has to stand in a namespace.
+#if !DICXX_REFLECTION
+namespace {
+enum class Mail { real, none };
+constexpr auto dicxx_axis(Mail) { return dicxx::AxisDeclaration<Mail>().named("mail"); }
+}  // namespace
+#endif
+
 // check finds a role that cannot be assembled under some activation, without running anything.
 // After ExampleApp_Check.
 TEST(example_app_check) {
+#if DICXX_REFLECTION
     enum class [[= dicxx::named("mail")]] Mail { real, none };
+#endif
     // Mailing is a task that needs a mail server, which only one choice of an axis binds.
     struct Mailing {
         std::string smtp;
@@ -274,6 +299,7 @@ TEST(example_app_check) {
 // ---- without a counterpart in Gore ----
 
 // The check of the compiler says what the check of the running program says.
+#if DICXX_DEFINE_STATIC
 TEST(the_static_check_is_the_check) {
     const Report report = wired::app().check(roles::CheckConfig{});
     CHECK(!report.ok());
@@ -288,6 +314,7 @@ TEST(the_static_check_is_the_check) {
              "verification did not run:\n    the excluded activation \"mode:test\": unknown axis \"mode\"; the "
              "application has repo:(prod|dummy)");
 }
+#endif
 
 // What is verified is the union of the selected roles: the report of a selection has the failures
 // of every role in it, and a role outside it is not looked at.

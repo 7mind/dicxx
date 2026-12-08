@@ -16,9 +16,20 @@ namespace shop {
 
 // The axes of the application. An axis is an enumeration, so the choices of one axis cannot be
 // taken for those of another.
+#if DICXX_REFLECTION
 enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
 enum class [[=dicxx::named("world")]] World { real, mock };
 enum class [[=dicxx::named("scene")]] Scene { managed, provided };
+#else
+// A compiler without static reflection knows no annotation: the function dicxx_axis says the name
+// of an axis there (dicxx::AxisDeclaration).
+enum class Repo { prod, dummy };
+enum class World { real, mock };
+enum class Scene { managed, provided };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+constexpr auto dicxx_axis(World) { return dicxx::AxisDeclaration<World>().named("world"); }
+constexpr auto dicxx_axis(Scene) { return dicxx::AxisDeclaration<Scene>().named("scene"); }
+#endif
 
 // Server is the root of the application: it handles requests and reports health.
 class Server {
@@ -133,7 +144,13 @@ constexpr dicxx::Verification with_settings(const dicxx::Verification& verificat
 // The application can be assembled in eight ways. That each of them gives a plan, given the
 // settings, is checked here by the compiler: an assembly that nobody ran lately cannot break
 // unnoticed. No constructor runs for this, and nothing of it is in the program.
+#if DICXX_DEFINE_STATIC
 inline constexpr dicxx::StaticReport wiring = dicxx::verify_static(app, with_settings(dicxx::Verification().roots<Server>()));
 static_assert(wiring.ok, wiring.message);
+#else
+// verify_static keeps its report in static storage, which the frontend without static reflection
+// cannot: the verification runs during constant evaluation all the same, without a report
+static_assert(dicxx::verify(app(), with_settings(dicxx::Verification().roots<Server>())).ok());
+#endif
 
 }  // namespace shop

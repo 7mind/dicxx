@@ -79,7 +79,14 @@ struct Service {
 
 // ---- the wiring ----
 
+// The axis has its name from an annotation; without static reflection, where an annotation cannot
+// be written, from an AxisDeclaration.
+#if DICXX_REFLECTION
 enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
+#else
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+#endif
 enum class Mode { test, live };
 
 constexpr dicxx::Module requests() {
@@ -106,6 +113,7 @@ constexpr dicxx::Module app() {
         make<Service>());
 }
 
+#if DICXX_DEFINE_STATIC
 // every activation gives a plan for the Service: established by the compiler
 constexpr dicxx::StaticReport wiring = dicxx::verify_static(app, dicxx::Verification().roots<Service>());
 static_assert(wiring.ok, wiring.message);
@@ -113,6 +121,13 @@ static_assert(wiring.ok, wiring.message);
 // one plan, made by the compiler
 constexpr dicxx::StaticPlan production = dicxx::plan_static(app, dicxx::Activation{Repo::prod, Mode::live}, dicxx::roots<Service>());
 static_assert(production.ok(), production.message());
+#else
+// verify_static and plan_static keep what they compute in static storage, which the frontend
+// without static reflection cannot: verification and planning run during constant evaluation all
+// the same
+static_assert(dicxx::verify(app(), dicxx::Verification().roots<Service>()).ok());
+static_assert(dicxx::plan(app(), dicxx::Activation{Repo::prod, Mode::live}, dicxx::roots<Service>()).has_value());
+#endif
 
 }  // namespace tour
 
@@ -204,6 +219,7 @@ TEST(what_goes_wrong_is_a_value) {
     CHECK(verify(broken, Verification().roots<Repository>().exclude(Repo::prod).allow_unused()).ok());
 }
 
+#if DICXX_DEFINE_STATIC
 TEST(a_plan_of_the_compiler_is_executed_at_run_time) {
     auto plan = production.thaw(app());
     REQUIRE(plan.has_value());
@@ -212,3 +228,4 @@ TEST(a_plan_of_the_compiler_is_executed_at_run_time) {
     CHECK_EQ(locator->get<Service>().repository->describe(), "postgres at db.internal/app");
     CHECK_EQ(locator->get<Service>().checks->size(), std::size_t{2});
 }
+#endif

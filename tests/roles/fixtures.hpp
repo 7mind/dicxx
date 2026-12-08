@@ -28,9 +28,17 @@ namespace fixtures {
 
 using namespace dicxx;
 
-// The axes of the test applications.
+// The axes of the test applications. They have their names from annotations; without static
+// reflection, where an annotation cannot be written, from an AxisDeclaration.
+#if DICXX_REFLECTION
 enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
 enum class [[=dicxx::named("world")]] World { real, mock };
+#else
+enum class Repo { prod, dummy };
+enum class World { real, mock };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+constexpr auto dicxx_axis(World) { return dicxx::AxisDeclaration<World>().named("world"); }
+#endif
 
 // patience bounds every wait of the tests. Nothing sleeps for it: a test waits for what the
 // application does and gives up after this long.

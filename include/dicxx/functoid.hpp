@@ -8,9 +8,18 @@
 // A functoid is obtained from an ordinary function, closure or class. Static reflection reads the
 // signature: any number of parameters, their types, and their dicxx::named annotations. The call
 // is generated for that signature; nothing is looked up or converted at run time.
+//
+// Without static reflection (DICXX_REFLECTION is 0) the signature is read by template argument
+// deduction and the constructor of a class by trying, and there are no annotations:
+// detail/reflect_classic.hpp and detail/construction_classic.hpp say what is read and what a class
+// declares instead.
 #pragma once
 
+#include "dicxx/version.hpp"
+
+#if DICXX_REFLECTION
 #include <meta>
+#endif
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -18,6 +27,10 @@
 #include <utility>
 #include <vector>
 
+#if !DICXX_REFLECTION
+#include "dicxx/detail/construction_classic.hpp"
+#endif
+#include "dicxx/detail/injection.hpp"
 #include "dicxx/detail/reflect.hpp"
 #include "dicxx/provider.hpp"
 
@@ -36,6 +49,8 @@ using forwarded_t = std::conditional_t<std::is_lvalue_reference_v<X>, X, std::ad
 
 // ---- calls generated per signature ----
 
+#if DICXX_REFLECTION
+
 template <std::meta::info Function, class Params, class Indices> struct FunctionCall;
 template <std::meta::info Function, class... Ps, std::size_t... Is>
 struct FunctionCall<Function, TypeList<Ps...>, std::index_sequence<Is...>> {
@@ -45,6 +60,22 @@ struct FunctionCall<Function, TypeList<Ps...>, std::index_sequence<Is...>> {
         });
     }
 };
+
+#else
+
+// FunctionCall calls the function that a constant pointer points to: the pointer is a template
+// argument, so the compiler knows the function.
+template <auto Function, class Params, class Indices> struct FunctionCall;
+template <auto Function, class... Ps, std::size_t... Is>
+struct FunctionCall<Function, TypeList<Ps...>, std::index_sequence<Is...>> {
+    static bool call(const ProviderState*, const Invocation& invocation, void* result) {
+        return emplace_result(invocation, result, [&]() -> decltype(auto) {
+            return Function(pass_argument<Ps>(invocation.arguments[Is])...);
+        });
+    }
+};
+
+#endif
 
 template <class Callable, class Params, class Indices> struct ObjectCall;
 template <class Callable, class... Ps, std::size_t... Is>
@@ -219,13 +250,17 @@ template <class... Ps> consteval bool acceptable_parameters(TypeList<Ps...>) { r
 template <class... Ps> constexpr std::index_sequence_for<Ps...> indices_of(TypeList<Ps...>);
 template <class Params> using indices_t = decltype(indices_of(Params{}));
 
+#if DICXX_REFLECTION
 // no_names is the list of names of a signature whose parameters cannot be annotated.
 template <std::size_t N> consteval std::span<const char* const> no_names() {
     return std::define_static_array(std::vector<const char*>(N, std::define_static_string(std::string_view())));
 }
+#endif
 
 // null_function is the defect of a functoid that was made from a null pointer to a function.
 inline constexpr std::string_view null_function = "the function is null";
+
+#if DICXX_REFLECTION
 
 // function_of turns the template argument of functoid<F>() into the reflection of a function.
 template <auto Function> consteval std::meta::info function_of() {
@@ -246,7 +281,57 @@ consteval bool free_function(std::meta::info function) {
            (!std::meta::is_class_member(function) || std::meta::is_static_member(function));
 }
 
-template <class T> inline constexpr ConstructionChoice construction_of = choose_construction(^^T);
+// declared_constructor_of returns the public constructor that a class declares with exactly the
+// parameter types of its dicxx_inject, or the null reflection.
+template <class T, class... Ps> consteval std::meta::info declared_constructor_of(TypeList<Ps...>) {
+    return constructor_taking(^^T, {^^Ps...});
+}
+
+// declared_construction applies what a class says with the member alias dicxx_inject: which
+// constructor to use, or, for an aggregate, nothing but the names of its data members.
+template <class T> consteval ConstructionChoice declared_construction() {
+    using Declared = DeclaredSignature<typename T::dicxx_inject>;
+    if constexpr (std::is_abstract_v<T>) {
+        return {Construction::abstract_type, std::meta::info{}};
+    } else if constexpr (!Declared::is_signature) {
+        return {Construction::declaration_not_a_signature, std::meta::info{}};
+    } else if constexpr (std::is_aggregate_v<T>) {
+        if (!std::meta::bases_of(^^T, std::meta::access_context::unchecked()).empty()) {
+            return {Construction::aggregate_with_bases, std::meta::info{}};
+        }
+        using Members = [:member_list_of(^^T):];
+        return {names_the_members<typename Declared::Params, Members> ? Construction::declared
+                                                                        : Construction::declared_members_differ,
+                std::meta::info{}};
+    } else {
+        const std::meta::info declared = declared_constructor_of<T>(typename Declared::Params{});
+        return {declared != std::meta::info{} ? Construction::declared : Construction::declared_constructor_missing, declared};
+    }
+}
+
+template <class T> consteval ConstructionChoice construction_choice() {
+    if constexpr (declares_injection<T>) {
+        return declared_construction<T>();
+    } else {
+        return choose_construction(^^T);
+    }
+}
+
+template <class T> inline constexpr ConstructionChoice construction_of = construction_choice<T>();
+
+// declared_names lists the names of the components that the parameters of the declared
+// constructor receive, or the data members of an aggregate: what NamedParameter says in
+// dicxx_inject, else what dicxx::named says on the parameter or the member itself.
+template <class T> consteval std::span<const char* const> declared_names() {
+    const auto& declared = DeclaredSignature<typename T::dicxx_inject>::names;
+    const std::span<const char* const> annotated =
+        std::is_aggregate_v<T> ? member_names_of(^^T) : parameter_names_of(construction_of<T>.constructor);
+    std::vector<const char*> names;
+    for (std::size_t i = 0; i < declared.size(); ++i) {
+        names.push_back(declared[i][0] != '\0' ? std::define_static_string(std::string_view(declared[i])) : annotated[i]);
+    }
+    return std::define_static_array(names);
+}
 
 template <class T> consteval std::string_view construction_defect() {
     switch (construction_of<T>.how) {
@@ -264,8 +349,18 @@ template <class T> consteval std::string_view construction_defect() {
                                           "function");
     case Construction::not_a_class:
         return diagnostic(type_name<T>(), " is not a class: bind it with a value or with a function");
+    case Construction::declaration_not_a_signature:
+        return diagnostic(type_name<T>(), " declares dicxx_inject, which must be a function type with the parameter types of "
+                                          "the constructor to use: 'using dicxx_inject = void(Config&, Logger&);'");
+    case Construction::declared_constructor_missing:
+        return diagnostic(type_name<T>(), " declares with dicxx_inject a constructor that it does not have: no public "
+                                          "constructor is declared with exactly the parameter types that the alias names");
+    case Construction::declared_members_differ:
+        return diagnostic(type_name<T>(), " is an aggregate, and the parameter types of its dicxx_inject are not the types "
+                                          "of its data members in the order of their declaration");
     case Construction::constructor:
     case Construction::aggregate:
+    case Construction::declared:
         break;
     }
     return diagnostic(type_name<T>(), " can be constructed");
@@ -280,10 +375,14 @@ template <class T> consteval bool constructible_from_components() {
     } else if constexpr (construction_of<T>.how == Construction::aggregate) {
         using Members = [:member_list_of(^^T):];
         return acceptable_parameters(Members{});
+    } else if constexpr (construction_of<T>.how == Construction::declared) {
+        return acceptable_parameters(typename DeclaredSignature<typename T::dicxx_inject>::Params{});
     } else {
         return false;
     }
 }
+
+#endif  // DICXX_REFLECTION
 
 }  // namespace detail
 
@@ -393,6 +492,10 @@ template <class X> class Functoid {
 // functoid<&f>() makes a functoid from a free function or a static member function, given as a
 // constant pointer or as a reflection (functoid<^^f>()). The declaration is read: the parameters
 // may carry dicxx::named.
+//
+// Without static reflection there is the pointer only, and its type is read: the parameters have
+// no names, and annotate_arg gives them.
+#if DICXX_REFLECTION
 template <auto Function> constexpr auto functoid(std::source_location origin = std::source_location::current()) {
     static constexpr std::meta::info function = detail::function_of<Function>();
     static_assert(detail::free_function(function),
@@ -407,6 +510,24 @@ template <auto Function> constexpr auto functoid(std::source_location origin = s
                                 detail::text(detail::qualified_name_of(function)), origin,
                                 &detail::FunctionCall<function, Params, detail::indices_t<Params>>::call, {}));
 }
+#else
+template <auto Function> constexpr auto functoid(std::source_location origin = std::source_location::current()) {
+    using Traits = detail::FunctionPointerTraits<decltype(Function)>;
+    static_assert(Traits::is_function_pointer,
+                  "dicxx: functoid<F>() takes a free function or a static member function, as a pointer; wrap a member "
+                  "function in a lambda");
+    if constexpr (Traits::is_function_pointer) {
+        using Params = typename Traits::Params;
+        using Result = typename Traits::Result;
+        static_assert(detail::check_parameters(Params{}));
+        static_assert(detail::check_result<Result>());
+        using X = detail::produced_t<Result>;
+        return Functoid<X>(Provider(detail::describe_parameters(Params{}, detail::no_names<Params::size>()), type_id<X>(),
+                                    detail::text(detail::printed_function<Function>.view()), origin,
+                                    &detail::FunctionCall<Function, Params, detail::indices_t<Params>>::call, {}));
+    }
+}
+#endif
 
 // functoid(callable) makes a functoid from a closure or another function object, which is read by
 // reflection like a function, or from a pointer to a function, whose type gives the parameters but
@@ -442,6 +563,7 @@ constexpr auto functoid(Callable callable, std::source_location origin = std::so
         static_assert(std::is_class_v<Callable>,
                       detail::diagnostic("a functoid is made from a function, a closure or a function object; ",
                                          detail::type_name<Callable>(), " is none of them"));
+#if DICXX_REFLECTION
         static constexpr detail::CallOperator op = detail::call_operator_of(^^Callable);
         static_assert(op.functions == 1,
                       detail::diagnostic(detail::type_name<Callable>(),
@@ -464,12 +586,57 @@ constexpr auto functoid(Callable callable, std::source_location origin = std::so
                                     type_id<X>(), detail::text(detail::type_name<Callable>()), origin,
                                     &detail::ObjectCall<Callable, Params, detail::indices_t<Params>>::call,
                                     detail::Rc<detail::StateOf<Callable>>::make(std::move(callable))));
+#else
+        // What is told about the call operator without static reflection: detail/reflect_classic.hpp.
+        // A call operator that the class inherits is read too, and one that stands beside a
+        // template is not.
+        static constexpr detail::CallOperatorKind kind = detail::call_operator_kind<Callable>();
+        static_assert(!std::is_class_v<Callable> || kind != detail::CallOperatorKind::a_template,
+                      detail::diagnostic(detail::type_name<Callable>(),
+                                         " has a call operator template (a generic lambda?): its parameters "
+                                         "cannot be read; declare their types"));
+        static_assert(!std::is_class_v<Callable> || kind != detail::CallOperatorKind::none,
+                      detail::diagnostic(detail::type_name<Callable>(), " has no call operator"));
+        static_assert(!std::is_class_v<Callable> || kind != detail::CallOperatorKind::several,
+                      detail::diagnostic(detail::type_name<Callable>(),
+                                         " has several call operators, or a call operator template that is not "
+                                         "recognised as one without static reflection: wrap the one to use in a lambda, "
+                                         "or declare the types of its parameters"));
+        static_assert(!std::is_class_v<Callable> || kind != detail::CallOperatorKind::not_told,
+                      detail::diagnostic(detail::type_name<Callable>(),
+                                         " has no call operator that can be read: none, or several, which is all that is "
+                                         "told about a final class without static reflection"));
+        static_assert(!std::is_class_v<Callable> || kind != detail::CallOperatorKind::unreadable,
+                      detail::diagnostic("the call operator of ", detail::type_name<Callable>(),
+                                         " is of a form that is not read without static reflection (volatile, or with an "
+                                         "ellipsis): wrap it in a lambda"));
+        static_assert(!std::is_class_v<Callable> || kind != detail::CallOperatorKind::not_const,
+                      detail::diagnostic("the call operator of ", detail::type_name<Callable>(),
+                                         " is not const (a mutable lambda?): a functoid may run many times and must "
+                                         "not change its own state"));
+        if constexpr (kind == detail::CallOperatorKind::readable) {
+            using Params = typename detail::call_operator_t<Callable>::Params;
+            using Result = typename detail::call_operator_t<Callable>::Result;
+            static_assert(detail::check_parameters(Params{}));
+            static_assert(detail::check_result<Result>());
+            using X = detail::produced_t<Result>;
+            return Functoid<X>(Provider(detail::describe_parameters(Params{}, detail::no_names<Params::size>()), type_id<X>(),
+                                        detail::text(detail::type_name<Callable>()), origin,
+                                        &detail::ObjectCall<Callable, Params, detail::indices_t<Params>>::call,
+                                        detail::Rc<detail::StateOf<Callable>>::make(std::move(callable))));
+        }
+#endif
     }
 }
 
 // constructor<T>() makes a functoid that constructs a T in place from components: with the
 // constructor annotated with dicxx::inject, else, for an aggregate, with one component per data
 // member, else with the only public constructor. T needs neither a copy nor a move constructor.
+//
+// What the class declares with the member alias dicxx_inject comes before all of that
+// (dicxx/annotations.hpp). Without static reflection the rule is that of
+// detail/construction_classic.hpp.
+#if DICXX_REFLECTION
 template <class T> constexpr Functoid<T> constructor(std::source_location origin = std::source_location::current()) {
     static constexpr detail::Construction how = detail::construction_of<T>.how;
     if constexpr (how == detail::Construction::constructor) {
@@ -485,10 +652,32 @@ template <class T> constexpr Functoid<T> constructor(std::source_location origin
         return Functoid<T>(Provider(detail::describe_parameters(Members{}, detail::member_names_of(^^T)), type_id<T>(),
                                     detail::text(detail::type_name<T>()), origin,
                                     &detail::ConstructCall<T, true, Members, detail::indices_t<Members>>::call, {}));
+    } else if constexpr (how == detail::Construction::declared) {
+        using Params = typename detail::DeclaredSignature<typename T::dicxx_inject>::Params;
+        static_assert(detail::check_parameters(Params{}));
+        return Functoid<T>(Provider(detail::describe_parameters(Params{}, detail::declared_names<T>()), type_id<T>(),
+                                    detail::text(detail::type_name<T>()), origin,
+                                    &detail::ConstructCall<T, std::is_aggregate_v<T>, Params, detail::indices_t<Params>>::call,
+                                    {}));
     } else {
         static_assert(false, detail::construction_defect<T>());
     }
 }
+#else
+template <class T> constexpr Functoid<T> constructor(std::source_location origin = std::source_location::current()) {
+    static constexpr detail::Construction how = detail::construction_of<T>;
+    if constexpr (detail::constructs(how)) {
+        using Params = typename detail::ConstructionParameters<T>::Params;
+        static_assert(detail::check_parameters(Params{}));
+        return Functoid<T>(Provider(detail::describe_parameters(Params{}, detail::ConstructionParameters<T>::names()),
+                                    type_id<T>(), detail::text(detail::type_name<T>()), origin,
+                                    &detail::ConstructCall<T, std::is_aggregate_v<T>, Params, detail::indices_t<Params>>::call,
+                                    {}));
+    } else {
+        static_assert(false, detail::construction_defect<T>());
+    }
+}
+#endif
 
 // constructor_with<T, Ps...>() makes a functoid that constructs a T in place by the call
 // T(Ps...), for a class that reflection cannot choose a constructor of, or to choose another one.
@@ -507,11 +696,15 @@ constexpr Functoid<T> constructor_with(std::source_location origin = std::source
     static_assert(detail::constructible_with<T, Ps...>,
                   detail::diagnostic(detail::type_name<T>(), " has no constructor that can be called with (",
                                      detail::type_names<Ps...>(), ")"));
+#if DICXX_REFLECTION
     static constexpr std::meta::info declared = detail::constructor_taking(^^T, {^^Ps...});
+#endif
     std::span<const char* const> names = detail::no_names<sizeof...(Ps)>();
+#if DICXX_REFLECTION
     if constexpr (declared != std::meta::info{}) {
         names = detail::parameter_names_of(declared);
     }
+#endif
     return Functoid<T>(Provider(detail::describe_parameters(Params{}, names), type_id<T>(),
                                 detail::text(detail::type_name<T>()), origin,
                                 &detail::ConstructCall<T, false, Params, detail::indices_t<Params>>::call, {}));

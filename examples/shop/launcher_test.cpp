@@ -69,7 +69,9 @@ TEST(wiring) {
         std::fprintf(stderr, "%s\n", report.to_string().c_str());
     }
     CHECK(report.examined != 0);
+#if DICXX_DEFINE_STATIC
     CHECK_EQ(std::string(shop::launcher_wiring.message), report.to_string());
+#endif
 }
 
 TEST(seed) {

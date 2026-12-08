@@ -16,10 +16,13 @@ dicxx_subcontext_misuse(run_returns_what_cannot_be_moved RUN_RETURNS_WHAT_CANNOT
     "a function that is run with components returns nothing or a value that can be moved")
 dicxx_subcontext_misuse(run_returns_a_reference RUN_RETURNS_A_REFERENCE
     "a function that is run with components returns nothing or a value that can be moved")
-# a module whose subcontext lacks a binding fails its static assertion with the report
-dicxx_subcontext_misuse(unverified_issue UNVERIFIED "missing binding: fixtures::Arg")
-dicxx_subcontext_misuse(unverified_path UNVERIFIED
-    "path: dicxx::Subcontext<int> -> fixtures::LocalService -> fixtures::Arg")
+# a module whose subcontext lacks a binding fails its static assertion with the report; where the
+# library has no verify_static there is no report for the compiler to print
+if(DICXX_STATIC_VERIFICATION)
+    dicxx_subcontext_misuse(unverified_issue UNVERIFIED "missing binding: fixtures::Arg")
+    dicxx_subcontext_misuse(unverified_path UNVERIFIED
+        "path: dicxx::Subcontext<int> -> fixtures::LocalService -> fixtures::Arg")
+endif()
 
 # the control: the same file compiles when the use is correct
 add_executable(subcontext_misuse_control ${PROJECT_SOURCE_DIR}/tests/core/fail/subcontext_misuse.cpp)

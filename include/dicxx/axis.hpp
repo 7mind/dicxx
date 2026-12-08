@@ -19,12 +19,28 @@
 // comma or whitespace; an enumeration with such a name does not compile as an axis. Two
 // enumerations with one axis name cannot be told apart in what is printed: using both is a
 // definition error, reported at the declaration of the second.
+//
+// Where an annotation cannot be written (with a compiler without static reflection) or is not
+// wanted, the enumeration says the same with a function that is declared beside it, see
+// AxisDeclaration:
+//
+//     constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo").choice(Repo::dummy, "fake"); }
+//
+// Without static reflection the enumerators are those that are found among the values from
+// DICXX_ENUMERATOR_MIN to DICXX_ENUMERATOR_MAX (detail/reflect_classic.hpp), and the choices stand
+// in the order of their values, not of their declaration.
 #pragma once
 
+#include "dicxx/version.hpp"
+
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#if DICXX_REFLECTION
 #include <meta>
+#endif
 #include <optional>
 #include <source_location>
 #include <span>
@@ -43,6 +59,93 @@ namespace dicxx {
 
 namespace detail {
 
+// AxisDeclarationEntry is what an AxisDeclaration says about one enumerator.
+template <class E> struct AxisDeclarationEntry {
+    E value;
+    // name is the name of the choice, when named says that it was given one.
+    const char* name;
+    bool named;
+    // choice is false for an enumerator that is no choice.
+    bool choice;
+};
+
+}  // namespace detail
+
+// AxisDeclaration<E> is what an enumeration says about itself as an axis without annotations:
+// another name for the axis, other names for choices, and the enumerators that are no choices.
+// The library finds it as the result of a function dicxx_axis that takes the enumeration and is
+// declared in its namespace, before the enumeration is first used as an axis:
+//
+//     enum class Repo { prod, dummy, count };
+//
+//     constexpr auto dicxx_axis(Repo) {
+//         return dicxx::AxisDeclaration<Repo>().named("repo").choice(Repo::dummy, "fake").no_choice(Repo::count);
+//     }
+//
+// It is read by both frontends, and comes before what annotations say. A text that is given to
+// it must be in static storage: a literal. Every member function returns a new declaration.
+template <class E, std::size_t Entries = 0> class AxisDeclaration {
+    static_assert(std::is_enum_v<E>, "dicxx: an axis is an enumeration");
+
+  public:
+    // Entry is what the declaration says about one enumerator.
+    using Entry = detail::AxisDeclarationEntry<E>;
+
+    // The position of the declaration stands in for that of the enumeration where the latter is
+    // not known: without static reflection.
+    constexpr AxisDeclaration(std::source_location where = std::source_location::current()) noexcept
+        requires(Entries == 0)
+        : declared_(where) {}
+
+    // named gives the axis a name that is not the identifier of the enumeration. The name must
+    // not be empty, as that of dicxx::named.
+    constexpr AxisDeclaration named(const char* axis_name) const noexcept {
+        AxisDeclaration out = *this;
+        out.name_ = axis_name;
+        out.named_ = true;
+        return out;
+    }
+
+    // choice gives the choice of an enumerator a name that is not its identifier, and not empty.
+    constexpr AxisDeclaration<E, Entries + 1> choice(E value, const char* choice_name) const noexcept {
+        return with(Entry{value, choice_name, true, true});
+    }
+
+    // no_choice keeps an enumerator out of the choices of the axis, as dicxx::no_choice does.
+    constexpr AxisDeclaration<E, Entries + 1> no_choice(E value) const noexcept {
+        return with(Entry{value, "", false, false});
+    }
+
+    // has_name says whether the axis was given a name, and name is that name.
+    constexpr bool has_name() const noexcept { return named_; }
+    constexpr const char* name() const noexcept { return name_; }
+    constexpr const std::array<Entry, Entries>& entries() const noexcept { return entries_; }
+    constexpr const Position& declared() const noexcept { return declared_; }
+
+  private:
+    template <class, std::size_t> friend class AxisDeclaration;
+
+    constexpr AxisDeclaration(const char* axis_name, bool named, const std::array<Entry, Entries>& entries,
+                              const Position& declared) noexcept
+        : name_(axis_name), named_(named), entries_(entries), declared_(declared) {}
+
+    constexpr AxisDeclaration<E, Entries + 1> with(const Entry& entry) const noexcept {
+        std::array<Entry, Entries + 1> entries{};
+        for (std::size_t i = 0; i < Entries; ++i) {
+            entries[i] = entries_[i];
+        }
+        entries[Entries] = entry;
+        return AxisDeclaration<E, Entries + 1>(name_, named_, entries, declared_);
+    }
+
+    const char* name_ = "";
+    bool named_ = false;
+    std::array<Entry, Entries> entries_{};
+    Position declared_;
+};
+
+namespace detail {
+
 // AxisDescriptor is the one static object that describes an enumeration as an axis.
 struct AxisDescriptor {
     const char* name;
@@ -51,6 +154,73 @@ struct AxisDescriptor {
     // where the enumeration is declared
     Position declared;
 };
+
+// declares_axis holds for an enumeration with a function dicxx_axis, see AxisDeclaration.
+template <class E>
+concept declares_axis = requires { dicxx_axis(E{}); };
+
+template <class E>
+    requires declares_axis<E>
+inline constexpr auto axis_declaration = dicxx_axis(E{});
+
+// DeclaredEnumerator is what the AxisDeclaration of an enumeration says about one of its values.
+struct DeclaredEnumerator {
+    // the name of the choice, when named says that it was given one
+    const char* name = "";
+    bool named = false;
+    bool choice = true;
+};
+
+template <class E> constexpr DeclaredEnumerator declared_enumerator([[maybe_unused]] E value) noexcept {
+    DeclaredEnumerator out;
+    if constexpr (declares_axis<E>) {
+        for (const auto& entry : axis_declaration<E>.entries()) {
+            if (entry.value == value) {
+                out.choice = out.choice && entry.choice;
+                if (entry.named) {
+                    out.name = entry.name;
+                    out.named = true;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// declaration_names reports whether the names that the AxisDeclaration of an enumeration gives,
+// if it has one, are not empty.
+template <class E> consteval bool declaration_names() {
+    if constexpr (declares_axis<E>) {
+        if (axis_declaration<E>.has_name() && axis_declaration<E>.name()[0] == '\0') {
+            return false;
+        }
+        for (const auto& entry : axis_declaration<E>.entries()) {
+            if (entry.named && entry.name[0] == '\0') {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// declaration_fits reports whether the AxisDeclaration of an enumeration, if it has one, speaks
+// of its enumerators only.
+template <class E> consteval bool declaration_fits() {
+    if constexpr (declares_axis<E>) {
+        for (const auto& entry : axis_declaration<E>.entries()) {
+            bool found = false;
+            for (E value : enumerators<E>.values) {
+                found = found || value == entry.value;
+            }
+            if (!found) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+#if DICXX_REFLECTION
 
 consteval const char* declared_name(std::meta::info entity) {
     const char* annotated = name_annotation(entity);
@@ -63,18 +233,96 @@ consteval bool is_choice(std::meta::info enumerator) {
     return std::meta::annotations_of_with_type(enumerator, ^^::dicxx::no_choice_t).empty();
 }
 
+// What the AxisDeclaration of an enumeration says comes before its annotations.
+template <class E> consteval bool is_choice_of(std::meta::info enumerator) {
+    return declared_enumerator(std::meta::extract<E>(enumerator)).choice && is_choice(enumerator);
+}
+
+template <class E> consteval const char* choice_name_of(std::meta::info enumerator) {
+    const DeclaredEnumerator declared = declared_enumerator(std::meta::extract<E>(enumerator));
+    return declared.named ? std::define_static_string(std::string_view(declared.name)) : declared_name(enumerator);
+}
+
+template <class E> consteval const char* axis_name_of() {
+    if constexpr (declares_axis<E>) {
+        if (axis_declaration<E>.has_name()) {
+            return std::define_static_string(std::string_view(axis_declaration<E>.name()));
+        }
+    }
+    return declared_name(^^E);
+}
+
 template <class E> consteval AxisDescriptor describe_axis() {
     std::vector<const char*> choices;
     for (std::meta::info enumerator : std::meta::enumerators_of(^^E)) {
-        if (is_choice(enumerator)) {
-            choices.push_back(declared_name(enumerator));
+        if (is_choice_of<E>(enumerator)) {
+            choices.push_back(choice_name_of<E>(enumerator));
         }
     }
     // the place as plain data: see Position for why no std::source_location is kept here
     const std::source_location where = std::meta::source_location_of(^^E);
-    return AxisDescriptor{declared_name(^^E), std::define_static_array(choices),
+    return AxisDescriptor{axis_name_of<E>(), std::define_static_array(choices),
                           Position(std::define_static_string(std::string_view(where.file_name())), where.line(), where.column())};
 }
+
+#else
+
+// Without static reflection the enumerators are those of detail::enumerators, the name of the
+// axis is the last part of the printed name of the enumeration, and the place of its declaration
+// is not known: that of its AxisDeclaration stands in when it has one.
+
+template <class E, bool Choices> consteval std::size_t count_values() {
+    std::size_t count = 0;
+    for (E value : enumerators<E>.values) {
+        count += declared_enumerator(value).choice == Choices ? 1 : 0;
+    }
+    return count;
+}
+
+template <class E, bool Choices> consteval std::array<E, count_values<E, Choices>()> select_values() {
+    std::array<E, count_values<E, Choices>()> values{};
+    std::size_t at = 0;
+    for (E value : enumerators<E>.values) {
+        if (declared_enumerator(value).choice == Choices) {
+            values[at++] = value;
+        }
+    }
+    return values;
+}
+template <class E, bool Choices> inline constexpr std::array<E, count_values<E, Choices>()> selected_values = select_values<E, Choices>();
+
+template <class E> consteval std::array<const char*, count_values<E, true>()> name_choices() {
+    std::array<const char*, count_values<E, true>()> names{};
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < enumerators<E>.values.size(); ++i) {
+        const DeclaredEnumerator declared = declared_enumerator(enumerators<E>.values[i]);
+        if (declared.choice) {
+            names[at++] = declared.named ? declared.name : enumerators<E>.names[i];
+        }
+    }
+    return names;
+}
+template <class E> inline constexpr std::array<const char*, count_values<E, true>()> axis_choice_names = name_choices<E>();
+
+template <class E> consteval AxisDescriptor describe_axis() {
+    const char* name = type_identifier<E>.characters;
+    Position declared;
+    if constexpr (declares_axis<E>) {
+        if (axis_declaration<E>.has_name()) {
+            name = axis_declaration<E>.name();
+        }
+        declared = axis_declaration<E>.declared();
+    }
+    return AxisDescriptor{name, std::span<const char* const>(axis_choice_names<E>), declared};
+}
+
+// enumerator_values lists the values of the enumerators that are choices, or of those that are
+// not.
+template <class E> consteval std::span<const E> enumerator_values(bool choices) {
+    return choices ? std::span<const E>(selected_values<E, true>) : std::span<const E>(selected_values<E, false>);
+}
+
+#endif
 
 template <class E> inline constexpr AxisDescriptor axis_descriptor = describe_axis<E>();
 
@@ -84,17 +332,19 @@ inline constexpr AxisDescriptor no_axis_descriptor{"", {}, {}};
 
 struct ChoiceAccess;
 
+#if DICXX_REFLECTION
 // enumerator_values lists the values of the enumerators that are choices, or of those that are
 // not.
 template <class E> consteval std::span<const E> enumerator_values(bool choices) {
     std::vector<E> values;
     for (std::meta::info enumerator : std::meta::enumerators_of(^^E)) {
-        if (is_choice(enumerator) == choices) {
+        if (is_choice_of<E>(enumerator) == choices) {
             values.push_back(std::meta::extract<E>(enumerator));
         }
     }
     return std::define_static_array(values);
 }
+#endif
 
 template <class E> inline constexpr std::span<const E> axis_values = enumerator_values<E>(true);
 template <class E> inline constexpr std::span<const E> excluded_values = enumerator_values<E>(false);
@@ -151,12 +401,23 @@ class Choice {
     // An enumerator converts to its choice, so that tagged(Repo::prod) and Activation{Repo::prod}
     // read as they should.
     template <axis E> constexpr Choice(E value) noexcept : axis_(type_id<E>()), descriptor_(&detail::axis_descriptor<E>) {
+        static_assert(detail::declaration_names<E>(),
+                      "dicxx: a name that the AxisDeclaration of an enumeration gives (dicxx_axis) must not be empty");
         static_assert(detail::usable_axis<E>(),
                       "dicxx: an enumeration that serves as an axis needs at least one enumerator that is a choice, "
                       "and its choices need different values and different names");
         static_assert(detail::plain_names<E>(),
                       "dicxx: the name of an axis and the names of its choices must not contain ':', ',' or "
                       "whitespace: choices are printed as \"axis:choice, axis:choice\"");
+#if DICXX_REFLECTION
+        static_assert(detail::declaration_fits<E>(),
+                      "dicxx: the AxisDeclaration of an enumeration (dicxx_axis) must speak of its enumerators only");
+#else
+        static_assert(detail::declaration_fits<E>(),
+                      "dicxx: the AxisDeclaration of an enumeration (dicxx_axis) must speak of its enumerators only; "
+                      "without static reflection those are the ones with a value from DICXX_ENUMERATOR_MIN to "
+                      "DICXX_ENUMERATOR_MAX");
+#endif
         const std::span<const E> values = detail::axis_values<E>;
         for (std::size_t i = 0; i < values.size(); ++i) {
             if (values[i] == value) {

@@ -35,9 +35,16 @@ constexpr Verification nothing_left() {
 }
 
 // the same verdict inside the compiler
+#if DICXX_DEFINE_STATIC
 constexpr StaticReport vacuous_at_compile_time = verify_static(app, nothing_left());
 static_assert(!vacuous_at_compile_time.ok);
 static_assert(vacuous_at_compile_time.message.starts_with("verification is vacuous"));
+#else
+// verify_static keeps its report in static storage, which the frontend without static reflection
+// cannot: the verification runs during constant evaluation all the same
+static_assert(!verify(app(), nothing_left()).ok());
+static_assert(verify(app(), nothing_left()).to_string().starts_with("verification is vacuous"));
+#endif
 
 }  // namespace
 

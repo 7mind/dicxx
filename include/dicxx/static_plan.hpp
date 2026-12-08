@@ -6,6 +6,15 @@
 // bindings carry the code that makes the components.
 #pragma once
 
+#include "dicxx/version.hpp"
+
+// The tables of a static plan get their static storage from std::define_static_string and
+// std::define_static_array (P3491): the frontend without static reflection has no plan_static
+// yet, and dicxx/dicxx.hpp leaves this header out there.
+#if !DICXX_DEFINE_STATIC
+#error "dicxx/static_plan.hpp needs std::define_static_string and std::define_static_array (P3491), which the frontend without static reflection does not have: plan at run time with dicxx::plan"
+#endif
+
 #include <cstdint>
 #include <expected>
 #include <meta>

@@ -16,6 +16,10 @@ endif()
 # line, and all of its diagnostics.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     set(DICXX_PLAIN_DIAGNOSTICS -fno-color-diagnostics -fno-caret-diagnostics -ferror-limit=0)
+    # Clang names a closure by the file it stands in, as the file was given to the compiler: with
+    # the directory of this checkout. The name is in what the tests compare, so the directory is
+    # taken out of it.
+    target_compile_options(dicxx_warnings INTERFACE -fmacro-prefix-map=${PROJECT_SOURCE_DIR}/=)
 else()
     set(DICXX_PLAIN_DIAGNOSTICS -fdiagnostics-plain-output)
 endif()

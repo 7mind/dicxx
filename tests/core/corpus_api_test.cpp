@@ -68,10 +68,23 @@ constexpr int shown_differences = 5;
 // The axes of the corpus. An axis is an enumeration here and its choices are the enumerators, so
 // the axes that the generator of the corpus draws from are declared once, for all models, each
 // with every choice that the generator can give it.
+// They have their names from annotations; without static reflection, where an annotation cannot be
+// written, from an AxisDeclaration.
+#if DICXX_REFLECTION
 enum class [[=dicxx::named("x0")]] X0 { v0, v1, v2 };
 enum class [[=dicxx::named("x1")]] X1 { v0, v1, v2 };
 enum class [[=dicxx::named("x2")]] X2 { v0, v1, v2 };
 enum class [[=dicxx::named("x3")]] X3 { v0, v1, v2 };
+#else
+enum class X0 { v0, v1, v2 };
+enum class X1 { v0, v1, v2 };
+enum class X2 { v0, v1, v2 };
+enum class X3 { v0, v1, v2 };
+constexpr auto dicxx_axis(X0) { return dicxx::AxisDeclaration<X0>().named("x0"); }
+constexpr auto dicxx_axis(X1) { return dicxx::AxisDeclaration<X1>().named("x1"); }
+constexpr auto dicxx_axis(X2) { return dicxx::AxisDeclaration<X2>().named("x2"); }
+constexpr auto dicxx_axis(X3) { return dicxx::AxisDeclaration<X3>().named("x3"); }
+#endif
 
 // corpus_axes has one choice of every axis, which stands for the axis.
 constexpr std::array corpus_axes{dicxx::Choice(X0{}), dicxx::Choice(X1{}), dicxx::Choice(X2{}), dicxx::Choice(X3{})};

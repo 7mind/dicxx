@@ -5,7 +5,7 @@
 # 32 million under this name, and 3.7 million under a name of one character.
 string(REPEAT "n" 2000 dicxx_long_file_name)
 set(dicxx_static_plan_cost
-    ${CMAKE_CXX_COMPILER} -std=c++26 -freflection -fsyntax-only -fdiagnostics-plain-output
+    ${CMAKE_CXX_COMPILER} -std=c++26 ${DICXX_FRONTEND_FLAGS} -fsyntax-only ${DICXX_PLAIN_DIAGNOSTICS}
     -I${PROJECT_SOURCE_DIR}/include "-DDICXX_TEST_FILE_NAME=\"${dicxx_long_file_name}.cpp\"")
 add_test(NAME static_plan.cost.long_file_name
     COMMAND ${dicxx_static_plan_cost} -fconstexpr-ops-limit=8000000 ${CMAKE_CURRENT_LIST_DIR}/cost/static_plan_cost.cpp)

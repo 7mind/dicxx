@@ -4,7 +4,11 @@
 // A port of verify.go of Gore (github.com/7mind/gore, MIT licence) at revision 742f5dd.
 #pragma once
 
+#include "dicxx/version.hpp"
+
+#if DICXX_REFLECTION
 #include <meta>
+#endif
 #include <string>
 #include <string_view>
 #include <utility>
@@ -388,6 +392,10 @@ struct StaticReport {
 // The program does not compile unless every activation gives a plan, and the compiler prints the
 // report: the missing component, the path to it, the binding that needs it and a counterexample.
 // The activation is still chosen when the program runs.
+//
+// The rendered report needs static storage, which std::define_static_string (P3491) gives: the
+// frontend without static reflection has no verify_static yet.
+#if DICXX_DEFINE_STATIC
 consteval StaticReport verify_static(const Module& module, const Verification& verification) {
     const Report report = verify(module, verification);
     const std::string message = report.to_string();
@@ -399,5 +407,6 @@ template <std::invocable MakeModule>
 consteval StaticReport verify_static(MakeModule make_module, const Verification& verification) {
     return verify_static(Module(make_module()), verification);
 }
+#endif
 
 }  // namespace dicxx

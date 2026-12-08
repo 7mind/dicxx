@@ -19,10 +19,13 @@ struct TwoConstructors {
     TwoConstructors(long, long) {}
 };
 
+// two constructors with the annotation: only static reflection has that mistake to refuse
+#if DICXX_REFLECTION
 struct TwoMarked {
     [[=dicxx::inject]] TwoMarked(int) {}
     [[=dicxx::inject]] TwoMarked(long, long) {}
 };
+#endif
 
 struct Abstract {
     virtual ~Abstract() = default;
@@ -81,12 +84,84 @@ auto f = dicxx::functoid<int(Component&)>([](const auto& text) { return text.siz
 auto f = dicxx::functoid<int(int)>(42);
 #elif defined(MISUSE_AMBIGUOUS_CONSTRUCTOR_CALL)
 // The annotated constructor takes its component by value, another one by reference: the call with
-// a copy fits both, and C++ refuses to choose. The library must not choose either.
+// a copy fits both, and C++ refuses to choose. The library must not choose either. Without static
+// reflection the member alias dicxx_inject names the constructor, with the same outcome.
 struct Ambiguous {
+#if DICXX_REFLECTION
     [[=dicxx::inject]] explicit Ambiguous(Component) {}
+#else
+    using dicxx_inject = void(Component);
+    explicit Ambiguous(Component) {}
+#endif
     explicit Ambiguous(const Component&) {}
 };
 auto f = dicxx::constructor<Ambiguous>();
+#elif defined(MISUSE_INJECT_NOT_A_SIGNATURE)
+// the member alias dicxx_inject is a function type
+struct Declares {
+    using dicxx_inject = Component&;
+    explicit Declares(Component&) {}
+};
+auto f = dicxx::constructor<Declares>();
+#elif defined(MISUSE_INJECT_NO_SUCH_CONSTRUCTOR)
+struct Declares {
+    using dicxx_inject = void(Component&, int);
+    explicit Declares(Component&) {}
+};
+auto f = dicxx::constructor<Declares>();
+#elif defined(MISUSE_INJECT_A_PRIVATE_CONSTRUCTOR)
+class Declares {
+    explicit Declares(Component&) {}
+
+  public:
+    using dicxx_inject = void(Component&);
+};
+auto f = dicxx::constructor<Declares>();
+#elif defined(MISUSE_INJECT_OF_THE_BASE)
+// a derived class has the alias of its base, and not the constructor that the alias names
+struct Declares {
+    using dicxx_inject = void(Component&);
+    explicit Declares(Component&) {}
+};
+struct Derived : Declares {
+    Derived(Component& c, int) : Declares(c) {}
+};
+auto f = dicxx::constructor<Derived>();
+#elif defined(MISUSE_INJECT_OTHER_MEMBERS)
+// in an aggregate the alias repeats the types of the data members
+struct Declares {
+    using dicxx_inject = void(Component&, long);
+    Component& component;
+    int number;
+};
+auto f = dicxx::constructor<Declares>();
+#elif defined(MISUSE_INJECT_FEWER_MEMBERS)
+struct Declares {
+    using dicxx_inject = void(Component&);
+    Component& component;
+    int number;
+};
+auto f = dicxx::constructor<Declares>();
+#elif defined(MISUSE_INJECT_AN_EMPTY_NAME)
+struct Declares {
+    using dicxx_inject = void(dicxx::NamedParameter<Component&, "">);
+    explicit Declares(Component&) {}
+};
+auto f = dicxx::constructor<Declares>();
+#elif defined(MISUSE_INJECT_AN_RVALUE)
+struct Declares {
+    using dicxx_inject = void(Component&&);
+    explicit Declares(Component&&) {}
+};
+auto f = dicxx::constructor<Declares>();
+#elif defined(MISUSE_INJECT_INTO_AN_ABSTRACT_CLASS)
+struct Declares {
+    using dicxx_inject = void(Component&);
+    explicit Declares(Component&) {}
+    virtual ~Declares() = default;
+    virtual void run() = 0;
+};
+auto f = dicxx::constructor<Declares>();
 #elif defined(MISUSE_NONE)
 auto f = dicxx::functoid([](Component& c) { return c.value; });
 #else

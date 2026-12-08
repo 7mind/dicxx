@@ -1,0 +1,651 @@
+// The readers of the frontend without static reflection (dicxx/detail/reflect_classic.hpp and
+// construction_classic.hpp): what each of them reads from a declaration, what it refuses, and
+// where it knows less than reflection does.
+//
+// This program is always compiled with DICXX_NO_REFLECTION, also by a compiler that has static
+// reflection: the readers are the same code for every compiler, and are tested under every preset.
+// What a class says with dicxx_inject is the subject of injection_test.cpp.
+#define DICXX_TEST_MAIN
+#include "support/testing.hpp"
+
+#include <any>
+#include <cstddef>
+#include <functional>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "dicxx/functoid.hpp"
+#include "functoid/call.hpp"
+
+#if DICXX_REFLECTION
+#error "this test is about the frontend without static reflection: compile it with DICXX_NO_REFLECTION"
+#endif
+
+namespace app {
+
+struct Config {
+    int port = 8080;
+};
+struct Logger {
+    int lines = 0;
+};
+// Pinned can be neither copied nor moved, MoveOnly can only be moved.
+struct Pinned {
+    Pinned() = default;
+    Pinned(const Pinned&) = delete;
+};
+struct MoveOnly {
+    MoveOnly() = default;
+    MoveOnly(MoveOnly&&) = default;
+};
+
+// ---- functions ----
+
+inline int add(int a, const Logger& log, Config* config) { return a + log.lines + config->port; }
+inline int quiet(Config& config) noexcept { return config.port; }
+struct Maker {
+    static Config make(int port) { return Config{port}; }
+    int member(int x) const { return x; }
+};
+
+// ---- function objects ----
+
+struct Twice {
+    int operator()(int x) const { return 2 * x; }
+};
+struct Quiet {
+    int operator()(int x) const noexcept { return x; }
+};
+struct OnLvalues {
+    int operator()(int x) const& { return x; }
+};
+struct Static {
+    static int operator()(int x) { return x + 1; }
+};
+struct Inherited : Twice {};
+struct NotConst {
+    int count = 0;
+    int operator()(int x) { return x + ++count; }
+};
+struct OnRvalues {
+    int operator()(int x) && { return x; }
+};
+struct Volatile {
+    int operator()(int x) const volatile { return x; }
+};
+struct Ellipsis {
+    int operator()(int x, ...) const { return x; }
+};
+struct Overloaded {
+    int operator()(int x) const { return x; }
+    int operator()(long x) const { return static_cast<int>(x); }
+};
+struct Generic {
+    template <class T> T operator()(T x) const { return x; }
+};
+struct GenericOfTwo {
+    template <class T, class U> T operator()(T x, U) const { return x; }
+};
+struct TemplateOfANumber {
+    template <int N> int operator()(int x) const { return x + N; }
+};
+struct TemplateBesideAFunction {
+    int operator()(int x) const { return x; }
+    template <class T> T operator()(T x, T) const { return x; }
+};
+struct NoCallOperator {};
+struct FinalWithOne final {
+    int operator()(int x) const { return x; }
+};
+struct FinalWithNone final {};
+struct FinalWithSeveral final {
+    int operator()(int x) const { return x; }
+    int operator()(long x) const { return static_cast<int>(x); }
+};
+struct FinalGeneric final {
+    template <class T> T operator()(T x) const { return x; }
+};
+
+// ---- aggregates ----
+
+struct Wiring {
+    Logger& log;
+    const Config* config;
+    Config copy;
+    std::string name;
+};
+struct Nothing {};
+struct Nested {
+    Wiring wiring;
+    int number;
+};
+struct WithDefaults {
+    int retries = 3;
+    Logger* log = nullptr;
+};
+struct ConstMember {
+    const int limit;
+    const Logger& log;
+};
+struct Base {};
+struct WithBase : Base {
+    int number;
+};
+struct WithTwoBases : Base, Nothing {
+    int number;
+};
+struct BaseWithMember {
+    int inherited;
+};
+struct WithBaseAndNoMember : BaseWithMember {};
+
+// ---- constructors that are read ----
+
+struct ByReference {
+    ByReference(Config& config, const Logger& log) : port(config.port + log.lines) {}
+    int port;
+};
+struct ByPointer {
+    ByPointer(Config* config, const Logger* log) : port(config->port + log->lines) {}
+    int port;
+};
+struct PointerByReference {
+    explicit PointerByReference(Config* const& config) : port(config->port) {}
+    int port;
+};
+struct Explicit {
+    explicit Explicit(Config& config) : port(config.port) {}
+    int port;
+};
+class NoDeclaredConstructor {
+  public:
+    int value() const { return value_; }
+
+  private:
+    int value_ = 7;
+};
+struct WithCopyAndMove {
+    explicit WithCopyAndMove(Config& config) : port(config.port) {}
+    WithCopyAndMove(const WithCopyAndMove&) = default;
+    WithCopyAndMove(WithCopyAndMove&&) = default;
+    int port;
+};
+struct Unmovable {
+    explicit Unmovable(Pinned& pinned) : pinned(&pinned) {}
+    Unmovable(const Unmovable&) = delete;
+    Pinned* pinned;
+};
+struct Sixteen {
+    Sixteen(int& a, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int& p) : sum(a + p) {}
+    int sum;
+};
+struct WithADeletedOne {
+    WithADeletedOne(Config&) = delete;
+    WithADeletedOne(Config& config, Logger&) : port(config.port) {}
+    int port;
+};
+class WithAPrivateOne {
+    WithAPrivateOne(Config&, Logger&) {}
+
+  public:
+    explicit WithAPrivateOne(Config& config) : port(config.port) {}
+    int port = 0;
+};
+struct TemplateBesideAConstructor {
+    explicit TemplateBesideAConstructor(Config& config) : port(config.port) {}
+    template <class T> TemplateBesideAConstructor(const T&, Logger&) {}
+    int port = 0;
+};
+struct BaseOfInheriting {
+    explicit BaseOfInheriting(Config& config) : port(config.port) {}
+    int port;
+};
+struct Inheriting : BaseOfInheriting {
+    using BaseOfInheriting::BaseOfInheriting;
+};
+
+// ---- parameters that are taken by value ----
+
+struct ByValue {
+    ByValue(Config config, Logger log) : port(config.port + log.lines) {}
+    int port;
+};
+struct ByConstValue {
+    explicit ByConstValue(const Config config) : port(config.port) {}
+    int port;
+};
+struct ByStandardValues {
+    ByStandardValues(std::string text, std::string_view view, std::vector<int> numbers, std::function<int()> function,
+                     std::shared_ptr<Config> shared, int number)
+        : size(text.size() + view.size() + numbers.size() + static_cast<std::size_t>(function() + shared->port + number)) {}
+    std::size_t size;
+};
+struct ByRvalue {
+    explicit ByRvalue(Config&& config) : port(config.port) {}
+    int port;
+};
+
+// ---- constructors that are not found ----
+
+struct PinnedByValue {
+    explicit PinnedByValue(Pinned) {}
+};
+struct MoveOnlyByValue {
+    explicit MoveOnlyByValue(MoveOnly) {}
+};
+struct UniqueByValue {
+    explicit UniqueByValue(std::unique_ptr<Config>) {}
+};
+struct OptionalByValue {
+    explicit OptionalByValue(std::optional<int>) {}
+};
+struct AnyByValue {
+    explicit AnyByValue(std::any) {}
+};
+struct VariantByValue {
+    explicit VariantByValue(std::variant<int, std::string>) {}
+};
+struct SameNumberOfParameters {
+    explicit SameNumberOfParameters(Config&) {}
+    explicit SameNumberOfParameters(Logger&) {}
+};
+struct TwoNumbersOfParameters {
+    explicit TwoNumbersOfParameters(Config&) {}
+    TwoNumbersOfParameters(Config&, Logger&) {}
+};
+struct DefaultArgument {
+    explicit DefaultArgument(Config& config, int retries = 3) : port(config.port + retries) {}
+    int port;
+};
+struct OnlyDefaultArguments {
+    explicit OnlyDefaultArguments(int retries = 3) : retries(retries) {}
+    int retries;
+};
+class Private {
+    explicit Private(Config&) {}
+
+  public:
+    static Private make(Config& config) { return Private(config); }
+};
+struct ForwardingTemplate {
+    template <class T> explicit ForwardingTemplate(T&&) {}
+};
+struct ConstReferenceTemplate {
+    template <class T> explicit ConstReferenceTemplate(const T&) {}
+};
+struct ReferenceTemplate {
+    template <class T> explicit ReferenceTemplate(T&) {}
+};
+struct Seventeen {
+    Seventeen(int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&) {}
+};
+struct Abstract {
+    virtual ~Abstract() = default;
+    virtual void run() = 0;
+};
+
+// ---- where the reader finds something that reflection does not ----
+
+struct PackOfReferences {
+    template <class... Ts> explicit PackOfReferences(Ts&...) {}
+};
+struct WithAnEllipsis {
+    explicit WithAnEllipsis(Config& config, ...) : port(config.port) {}
+    int port;
+};
+
+}  // namespace app
+
+namespace {
+
+using dicxx::constructor;
+using dicxx::functoid;
+using dicxx::Key;
+using dicxx::key_of;
+using dicxx::detail::call_operator_kind;
+using dicxx::detail::CallOperatorKind;
+using dicxx::detail::Construction;
+using dicxx::detail::construction_of;
+using dicxx::detail::constructible_from_components;
+using dicxx::detail::TypeList;
+using support::Called;
+
+std::vector<Key> keys_of(const dicxx::Provider& provider) {
+    std::vector<Key> out;
+    for (const dicxx::Param& p : provider.params()) {
+        out.push_back(p.key);
+    }
+    return out;
+}
+
+// read_as holds when the constructor of T was found and its parameters were read as Ps.
+template <class T, class... Ps>
+constexpr bool read_as = construction_of<T> == Construction::constructor &&
+                         std::is_same_v<typename dicxx::detail::ConstructionParameters<T, Construction::constructor>::Params, TypeList<Ps...>>;
+
+}  // namespace
+
+// ---- functions ----
+
+TEST(a_function_is_read_from_the_type_of_its_pointer) {
+    auto f = functoid<&app::add>();
+    static_assert(std::is_same_v<decltype(f), dicxx::Functoid<int>>);
+    // the types, as components; the declaration is not seen, so no parameter has a name
+    CHECK(keys_of(f.provider()) == std::vector<Key>({key_of<int>(), key_of<app::Logger>(), key_of<app::Config>()}));
+    CHECK_EQ(f.provider().to_string(), "app::add(int, app::Logger, app::Config) -> int");
+    int a = 1;
+    app::Logger log{2};
+    app::Config config{3};
+    Called run(f, {&a, &log, &config});
+    REQUIRE(run.ok());
+    CHECK_EQ(run.value(), 6);
+    // annotate_arg gives the name that the declaration cannot carry
+    CHECK_EQ(f.annotate_arg(0, "lhs").provider().to_string(), "app::add(int@lhs, app::Logger, app::Config) -> int");
+}
+
+TEST(a_function_that_does_not_throw_and_a_static_member_function) {
+    auto quiet = functoid<&app::quiet>();
+    CHECK_EQ(quiet.provider().to_string(), "app::quiet(app::Config) -> int");
+    auto make = functoid<&app::Maker::make>();
+    CHECK_EQ(make.provider().to_string(), "app::Maker::make(int) -> app::Config");
+    int port = 9;
+    Called run(make, {&port});
+    REQUIRE(run.ok());
+    CHECK_EQ(run.value().port, 9);
+    // a pointer that is a value is read in the same way, and called through the value
+    auto by_value = functoid(&app::quiet);
+    CHECK(keys_of(by_value.provider()) == std::vector<Key>({key_of<app::Config>()}));
+}
+
+// ---- call operators ----
+
+// what is told about the call operator of a class
+static_assert(call_operator_kind<app::Twice>() == CallOperatorKind::readable);
+static_assert(call_operator_kind<app::Quiet>() == CallOperatorKind::readable);
+static_assert(call_operator_kind<app::OnLvalues>() == CallOperatorKind::readable);
+static_assert(call_operator_kind<app::Static>() == CallOperatorKind::readable);
+static_assert(call_operator_kind<app::Inherited>() == CallOperatorKind::readable);
+static_assert(call_operator_kind<app::FinalWithOne>() == CallOperatorKind::readable);
+static_assert(call_operator_kind<app::NotConst>() == CallOperatorKind::not_const);
+static_assert(call_operator_kind<app::OnRvalues>() == CallOperatorKind::not_const);
+static_assert(call_operator_kind<app::Volatile>() == CallOperatorKind::unreadable);
+static_assert(call_operator_kind<app::Ellipsis>() == CallOperatorKind::unreadable);
+static_assert(call_operator_kind<app::Overloaded>() == CallOperatorKind::several);
+static_assert(call_operator_kind<app::Generic>() == CallOperatorKind::a_template);
+static_assert(call_operator_kind<app::GenericOfTwo>() == CallOperatorKind::a_template);
+static_assert(call_operator_kind<app::FinalGeneric>() == CallOperatorKind::a_template);
+static_assert(call_operator_kind<app::NoCallOperator>() == CallOperatorKind::none);
+static_assert(call_operator_kind<int>() == CallOperatorKind::none);
+// A template that takes a number is not recognised as a template: the class is known to have a
+// call operator, and it counts as several.
+static_assert(call_operator_kind<app::TemplateOfANumber>() == CallOperatorKind::several);
+// Limit: a call operator beside a call operator template cannot be named alone. Reflection reads
+// it; here the class is one with a template.
+static_assert(call_operator_kind<app::TemplateBesideAFunction>() == CallOperatorKind::a_template);
+// Nothing can be derived from a final class, which is how a call operator is seen that cannot be
+// named: none and several are not told apart.
+static_assert(call_operator_kind<app::FinalWithNone>() == CallOperatorKind::not_told);
+static_assert(call_operator_kind<app::FinalWithSeveral>() == CallOperatorKind::not_told);
+
+TEST(a_closure_is_read_from_its_call_operator) {
+    auto plain = functoid([](int a, const app::Logger& log) { return a + log.lines; });
+    CHECK(keys_of(plain.provider()) == std::vector<Key>({key_of<int>(), key_of<app::Logger>()}));
+    // a closure that captures, one that does not throw, and one with a static call operator
+    auto capturing = functoid([offset = 10](app::Config* config) noexcept { return config->port + offset; });
+    CHECK(keys_of(capturing.provider()) == std::vector<Key>({key_of<app::Config>()}));
+    app::Config config{5};
+    Called captured(capturing, {&config});
+    REQUIRE(captured.ok());
+    CHECK_EQ(captured.value(), 15);
+    auto fixed = functoid([](int a) static { return a + 1; });
+    int a = 1;
+    Called called(fixed, {&a});
+    REQUIRE(called.ok());
+    CHECK_EQ(called.value(), 2);
+    static_assert(call_operator_kind<decltype([](int) {})>() == CallOperatorKind::readable);
+    static_assert(call_operator_kind<decltype([](int) mutable {})>() == CallOperatorKind::not_const);
+    static_assert(call_operator_kind<decltype([](auto) {})>() == CallOperatorKind::a_template);
+    static_assert(call_operator_kind<decltype([](auto, auto...) {})>() == CallOperatorKind::a_template);
+}
+
+TEST(a_function_object_is_read_from_its_call_operator) {
+    int x = 5;
+    for (const dicxx::Functoid<int>& f :
+         {functoid(app::Twice{}), functoid(app::Quiet{}), functoid(app::OnLvalues{}), functoid(app::Static{}),
+          functoid(app::Inherited{}), functoid(app::FinalWithOne{})}) {
+        CHECK(keys_of(f.provider()) == std::vector<Key>({key_of<int>()}));
+        Called run(f, {&x});
+        CHECK(run.ok());
+    }
+    Called twice(functoid(app::Inherited{}), {&x});
+    REQUIRE(twice.ok());
+    CHECK_EQ(twice.value(), 10);
+}
+
+TEST(a_call_operator_that_is_not_read_is_declared) {
+    // functoid<Signature>(callable) says what the reader cannot tell
+    int x = 5;
+    Called generic(functoid<int(int)>(app::Generic{}), {&x});
+    REQUIRE(generic.ok());
+    CHECK_EQ(generic.value(), 5);
+    long wide = 6;
+    Called overloaded(functoid<int(long)>(app::Overloaded{}), {&wide});
+    REQUIRE(overloaded.ok());
+    CHECK_EQ(overloaded.value(), 6);
+    CHECK(keys_of(functoid<int(long)>(app::Overloaded{}).provider()) == std::vector<Key>({key_of<long>()}));
+    Called unreadable(functoid<int(int)>(app::Volatile{}), {&x});
+    REQUIRE(unreadable.ok());
+    CHECK_EQ(unreadable.value(), 5);
+    Called of_a_final_class(functoid<int(int)>(app::FinalWithSeveral{}), {&x});
+    REQUIRE(of_a_final_class.ok());
+    CHECK_EQ(of_a_final_class.value(), 5);
+}
+
+// ---- aggregates ----
+
+static_assert(construction_of<app::Wiring> == Construction::aggregate);
+static_assert(construction_of<app::Nothing> == Construction::aggregate);
+static_assert(construction_of<app::Nested> == Construction::aggregate);
+static_assert(construction_of<app::WithDefaults> == Construction::aggregate);
+static_assert(construction_of<app::ConstMember> == Construction::aggregate);
+static_assert(std::is_same_v<dicxx::detail::members_t<app::Wiring>, TypeList<app::Logger&, const app::Config*, app::Config, std::string>>);
+static_assert(std::is_same_v<dicxx::detail::members_t<app::Nothing>, TypeList<>>);
+static_assert(std::is_same_v<dicxx::detail::members_t<app::ConstMember>, TypeList<const int, const app::Logger&>>);
+// an aggregate with a base class is refused, as with reflection: with or without data members of
+// its own, with one base class or several
+static_assert(construction_of<app::WithBase> == Construction::aggregate_with_bases);
+static_assert(construction_of<app::WithTwoBases> == Construction::aggregate_with_bases);
+static_assert(!constructible_from_components<app::WithBase>());
+
+TEST(an_aggregate_is_read_from_its_data_members) {
+    auto f = constructor<app::Wiring>();
+    // one component per data member, in the order of their declaration, and no names
+    CHECK_EQ(f.provider().to_string(), "app::Wiring(app::Logger, app::Config, app::Config, std::string) -> app::Wiring");
+    app::Logger log{4};
+    app::Config config{5};
+    std::string name = "wired";
+    Called run(f, {&log, &config, &config, &name});
+    REQUIRE(run.ok());
+    CHECK(&run.value().log == &log);
+    CHECK(run.value().config == &config);
+    CHECK_EQ(run.value().copy.port, 5);
+    CHECK_EQ(run.value().name, "wired");
+
+    CHECK(constructor<app::Nothing>().provider().params().empty());
+    // a member that is an aggregate itself is one component
+    CHECK(keys_of(constructor<app::Nested>().provider()) == std::vector<Key>({key_of<app::Wiring>(), key_of<int>()}));
+    // a default member initialiser is not seen: the member is a component like the others
+    CHECK(keys_of(constructor<app::WithDefaults>().provider()) == std::vector<Key>({key_of<int>(), key_of<app::Logger>()}));
+    CHECK(keys_of(constructor<app::ConstMember>().provider()) == std::vector<Key>({key_of<int>(), key_of<app::Logger>()}));
+}
+
+// ---- constructors ----
+
+// what is read exactly: references, pointers, and the number of parameters
+static_assert(read_as<app::ByReference, app::Config&, const app::Logger&>);
+static_assert(read_as<app::ByPointer, app::Config*, const app::Logger*>);
+static_assert(read_as<app::PointerByReference, app::Config*>);
+static_assert(read_as<app::Explicit, app::Config&>);
+static_assert(read_as<app::NoDeclaredConstructor>);
+static_assert(read_as<app::WithCopyAndMove, app::Config&>);
+static_assert(read_as<app::Unmovable, app::Pinned&>);
+static_assert(read_as<app::Sixteen, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&>);
+// a constructor that is deleted, private, or a template is left aside, as with reflection
+static_assert(read_as<app::WithADeletedOne, app::Config&, app::Logger&>);
+static_assert(read_as<app::WithAPrivateOne, app::Config&>);
+static_assert(read_as<app::TemplateBesideAConstructor, app::Config&>);
+
+TEST(the_one_constructor_of_a_class_is_found) {
+    auto f = constructor<app::ByReference>();
+    CHECK_EQ(f.provider().to_string(), "app::ByReference(app::Config, app::Logger) -> app::ByReference");
+    app::Config config{5};
+    app::Logger log{2};
+    Called by_reference(f, {&config, &log});
+    REQUIRE(by_reference.ok());
+    CHECK_EQ(by_reference.value().port, 7);
+
+    Called by_pointer(constructor<app::ByPointer>(), {&config, &log});
+    REQUIRE(by_pointer.ok());
+    CHECK_EQ(by_pointer.value().port, 7);
+    CHECK_EQ(constructor<app::PointerByReference>().provider().to_string(), "app::PointerByReference(app::Config) -> app::PointerByReference");
+
+    Called defaulted(constructor<app::NoDeclaredConstructor>(), {});
+    REQUIRE(defaulted.ok());
+    CHECK_EQ(defaulted.value().value(), 7);
+
+    // the object is constructed in place: the class needs neither a copy nor a move constructor
+    app::Pinned pinned;
+    Called unmovable(constructor<app::Unmovable>(), {&pinned});
+    REQUIRE(unmovable.ok());
+    CHECK(unmovable.value().pinned == &pinned);
+
+    // DICXX_CONSTRUCTOR_PARAMETERS_MAX parameters are the most that are tried
+    CHECK_EQ(dicxx::detail::constructor_parameters_max, std::size_t{16});
+    CHECK_EQ(constructor<app::Sixteen>().provider().params().size(), std::size_t{16});
+}
+
+// Limit: a parameter that is taken by value is read as a reference. The component is the same,
+// and it is copied all the same: by the constructor, from the reference.
+static_assert(read_as<app::ByValue, app::Config&, app::Logger&>);
+static_assert(read_as<app::ByConstValue, app::Config&>);
+static_assert(read_as<app::ByStandardValues, std::string&, std::string_view&, std::vector<int>&, std::function<int()>&,
+                      std::shared_ptr<app::Config>&, int&>);
+// An rvalue reference is read as what it is, and refused like everywhere else.
+static_assert(read_as<app::ByRvalue, app::Config&&>);
+static_assert(!constructible_from_components<app::ByRvalue>());
+
+TEST(a_parameter_taken_by_value_is_read_as_a_reference_and_receives_a_copy) {
+    auto f = constructor<app::ByValue>();
+    // what the plan shows is the component, which is the same for both readings
+    CHECK_EQ(f.provider().to_string(), "app::ByValue(app::Config, app::Logger) -> app::ByValue");
+    app::Config config{5};
+    app::Logger log{2};
+    Called run(f, {&config, &log});
+    REQUIRE(run.ok());
+    CHECK_EQ(run.value().port, 7);
+    // the components are untouched
+    CHECK_EQ(config.port, 5);
+
+    std::string text = "ab";
+    std::string_view view = "cde";
+    std::vector<int> numbers{1, 2, 3, 4};
+    std::function<int()> function = [] { return 10; };
+    std::shared_ptr<app::Config> shared = std::make_shared<app::Config>(app::Config{100});
+    int number = 1000;
+    Called standard(constructor<app::ByStandardValues>(), {&text, &view, &numbers, &function, &shared, &number});
+    REQUIRE(standard.ok());
+    CHECK_EQ(standard.value().size, std::size_t{2 + 3 + 4 + 10 + 100 + 1000});
+    // the shared pointer was copied, not moved from
+    CHECK_EQ(shared.use_count(), 1L);
+    CHECK(shared != nullptr);
+}
+
+// Limit: a parameter that is taken by value and whose type cannot be copied. With reflection the
+// library says that the type cannot be copied; here the constructor is not found at all.
+static_assert(construction_of<app::PinnedByValue> == Construction::no_public_constructor);
+static_assert(construction_of<app::MoveOnlyByValue> == Construction::no_public_constructor);
+static_assert(construction_of<app::UniqueByValue> == Construction::no_public_constructor);
+// Limit: a parameter that is taken by value and whose type can be made from an argument of any
+// type. The argument is then no longer converted to one type by the language alone: the
+// constructor is not found, or it is found and the parameter is seen to be made in several ways.
+static_assert(construction_of<app::OptionalByValue> == Construction::no_public_constructor);
+static_assert(construction_of<app::AnyByValue> == Construction::no_public_constructor);
+static_assert(construction_of<app::VariantByValue> == Construction::parameter_converted_twice);
+// Limit: two constructors with the same number of parameters are ambiguous for an argument that
+// converts to anything: neither is found.
+static_assert(construction_of<app::SameNumberOfParameters> == Construction::no_public_constructor);
+// Limit: a class that can be constructed from two numbers of arguments has two constructors, or
+// one with a default argument. The two are not told apart, and neither is chosen.
+static_assert(construction_of<app::TwoNumbersOfParameters> == Construction::several_constructors);
+static_assert(construction_of<app::DefaultArgument> == Construction::several_constructors);
+static_assert(construction_of<app::OnlyDefaultArguments> == Construction::several_constructors);
+// Limit: a private constructor cannot be called from the library, and is not seen to exist.
+static_assert(construction_of<app::Private> == Construction::no_public_constructor);
+// Limit: a constructor template takes an argument as it is. One that takes it by forwarding or by
+// const reference is recognised by that; one that takes an lvalue reference is not seen at all.
+static_assert(construction_of<app::ForwardingTemplate> == Construction::constructor_template);
+static_assert(construction_of<app::ConstReferenceTemplate> == Construction::constructor_template);
+static_assert(construction_of<app::ReferenceTemplate> == Construction::no_public_constructor);
+// Limit: more parameters than DICXX_CONSTRUCTOR_PARAMETERS_MAX are not tried.
+static_assert(construction_of<app::Seventeen> == Construction::no_public_constructor);
+// what is no class that can be constructed is told as with reflection
+static_assert(construction_of<app::Abstract> == Construction::abstract_type);
+static_assert(construction_of<int> == Construction::not_a_class);
+static_assert(construction_of<app::Config*> == Construction::not_a_class);
+
+// none of them is a component that binds by its type alone
+static_assert(!constructible_from_components<app::PinnedByValue>());
+static_assert(!constructible_from_components<app::VariantByValue>());
+static_assert(!constructible_from_components<app::SameNumberOfParameters>());
+static_assert(!constructible_from_components<app::DefaultArgument>());
+static_assert(!constructible_from_components<app::Private>());
+static_assert(!constructible_from_components<app::ForwardingTemplate>());
+
+TEST(a_constructor_that_is_not_found_is_named_with_its_parameter_types) {
+    // constructor_with<T, Ps...>() makes the call that the reader could not find
+    app::Config config{5};
+    app::Logger log{2};
+    int retries = 4;
+    Called with_default(dicxx::constructor_with<app::DefaultArgument, app::Config&>(), {&config});
+    REQUIRE(with_default.ok());
+    CHECK_EQ(with_default.value().port, 8);
+    Called without_default(dicxx::constructor_with<app::DefaultArgument, app::Config&, int>(), {&config, &retries});
+    REQUIRE(without_default.ok());
+    CHECK_EQ(without_default.value().port, 9);
+
+    auto same_number = dicxx::constructor_with<app::SameNumberOfParameters, app::Logger&>();
+    CHECK_EQ(same_number.provider().to_string(), "app::SameNumberOfParameters(app::Logger) -> app::SameNumberOfParameters");
+    auto two_numbers = dicxx::constructor_with<app::TwoNumbersOfParameters, app::Config&, app::Logger&>();
+    CHECK(keys_of(two_numbers.provider()) == std::vector<Key>({key_of<app::Config>(), key_of<app::Logger>()}));
+    Called called(two_numbers, {&config, &log});
+    CHECK(called.ok());
+
+    std::variant<int, std::string> variant = 3;
+    Called by_variant(dicxx::constructor_with<app::VariantByValue, std::variant<int, std::string>>(), {&variant});
+    CHECK(by_variant.ok());
+    std::optional<int> optional = 3;
+    Called by_optional(dicxx::constructor_with<app::OptionalByValue, const std::optional<int>&>(), {&optional});
+    CHECK(by_optional.ok());
+    // a function does the same for a class whose constructor is private
+    Called by_function(functoid<&app::Private::make>(), {&config});
+    CHECK(by_function.ok());
+}
+
+// Where this reader finds a constructor and reflection finds none: a constructor that the class
+// inherits, a constructor template whose pack is empty, and a constructor with an ellipsis, of
+// which the parameters before the ellipsis are read.
+static_assert(read_as<app::Inheriting, app::Config&>);
+static_assert(read_as<app::PackOfReferences>);
+static_assert(read_as<app::WithAnEllipsis, app::Config&>);
+
+TEST(an_inherited_constructor_is_found) {
+    app::Config config{5};
+    Called run(constructor<app::Inheriting>(), {&config});
+    REQUIRE(run.ok());
+    CHECK_EQ(run.value().port, 5);
+}

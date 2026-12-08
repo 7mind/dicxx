@@ -11,8 +11,15 @@
 #include <utility>
 
 #include "dicxx/annotations.hpp"
+#if !DICXX_REFLECTION
+#include "dicxx/axis.hpp"
+#endif
 
 namespace app {
+
+// The axes have their names from annotations. Without static reflection, where an annotation
+// cannot be written, an AxisDeclaration says the same.
+#if DICXX_REFLECTION
 
 enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
 enum class [[=dicxx::named("world")]] World { real, mock };
@@ -25,6 +32,27 @@ enum class [[=dicxx::named("repo")]] Staging { prod, dummy, staging };
 // Tier is an axis whose enumerators have values that are not their positions; one of them has a
 // name of its own.
 enum class Tier { free = 1, paid [[=dicxx::named("premium")]] = 5 };
+
+#else
+
+enum class Repo { prod, dummy };
+enum class World { real, mock };
+enum class Scene { managed, provided };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+constexpr auto dicxx_axis(World) { return dicxx::AxisDeclaration<World>().named("world"); }
+constexpr auto dicxx_axis(Scene) { return dicxx::AxisDeclaration<Scene>().named("scene"); }
+
+// Staging is a second enumeration with the axis name of Repo: the two cannot be told apart in what
+// is printed.
+enum class Staging { prod, dummy, staging };
+constexpr auto dicxx_axis(Staging) { return dicxx::AxisDeclaration<Staging>().named("repo"); }
+
+// Tier is an axis whose enumerators have values that are not their positions; one of them has a
+// name of its own.
+enum class Tier { free = 1, paid = 5 };
+constexpr auto dicxx_axis(Tier) { return dicxx::AxisDeclaration<Tier>().choice(Tier::paid, "premium"); }
+
+#endif
 
 // constructed counts what the constructors and functions of the application made. Verification and
 // planning make nothing.

@@ -21,9 +21,15 @@ struct Database {
     std::string dsn;
 };
 
-// docs/reflection.md, "Names of dependencies"
+// docs/reflection.md, "Names of dependencies". Without static reflection the class names the
+// parameter with the member alias dicxx_inject.
 struct Replication {
+#if DICXX_REFLECTION
     Replication(Database& primary, [[=dicxx::named("replica")]] Database& replica) : from(&primary), to(&replica) {}
+#else
+    using dicxx_inject = void(Database&, dicxx::NamedParameter<Database&, "replica">);
+    Replication(Database& primary, Database& replica) : from(&primary), to(&replica) {}
+#endif
     Database* from;
     Database* to;
 };
@@ -160,9 +166,16 @@ TEST(where_reflection_ends) {
     REQUIRE(member.has_value());
     CHECK_EQ(*member, 12);
     // a default argument is not used: the parameter is a dependency, and without a binding it is missing
-    const auto missing = plan(module(make<Defaulted>()), Activation{}, roots<Defaulted>());
+#if DICXX_REFLECTION
+    const auto defaulted = make<Defaulted>();
+#else
+    // Without static reflection a constructor with a default argument looks like two constructors:
+    // the class can be made from no argument and from one. Its definition names the one to use.
+    const auto defaulted = make<Defaulted>().from(constructor_with<Defaulted, int>());
+#endif
+    const auto missing = plan(module(defaulted), Activation{}, roots<Defaulted>());
     CHECK(error_of(missing).find("missing binding: int") != std::string::npos);
-    auto bound = Injector().run(module(make<Defaulted>(), make<int>().from_value(7)), Activation{},
+    auto bound = Injector().run(module(defaulted, make<int>().from_value(7)), Activation{},
                                 [](Defaulted& d) { return d.retries; });
     REQUIRE(bound.has_value());
     CHECK_EQ(*bound, 7);

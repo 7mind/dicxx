@@ -184,8 +184,10 @@ TEST(unit_assembly) {
 TEST(every_assembly_is_valid) {
     const Report report = verify(shop::app(), shop::with_settings(Verification().roots<shop::Server>()));
     CHECK_EQ(error_of(report), "");
+#if DICXX_DEFINE_STATIC
     CHECK(shop::wiring.ok);
     CHECK_EQ(std::string(shop::wiring.message), report.to_string());
+#endif
 }
 
 // A mistake that shows under one combination of choices only: the application is no longer told

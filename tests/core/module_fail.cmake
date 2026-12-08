@@ -46,7 +46,12 @@ dicxx_core_module_misuse(MODIFICATION_RESULT_OF_ANOTHER_TYPE
 dicxx_core_module_misuse(MODIFICATION_NOT_A_FUNCTION
     "dicxx: a functoid is made from a function, a closure or a function object")
 dicxx_core_module_misuse(AXIS_WITHOUT_CHOICES "${dicxx_core_module_unusable_axis}")
-dicxx_core_module_misuse(AXIS_WITH_ONE_VALUE_TWICE "${dicxx_core_module_unusable_axis}")
+# Two enumerators with one value are seen with static reflection only: without it the compiler is
+# asked what it prints for the value, and it prints one of them (tests/core/enumerators_test.cpp
+# shows that the axis then has one choice for the two).
+if(DICXX_REFLECTION)
+    dicxx_core_module_misuse(AXIS_WITH_ONE_VALUE_TWICE "${dicxx_core_module_unusable_axis}")
+endif()
 dicxx_core_module_misuse(AXIS_WITH_ONE_NAME_TWICE "${dicxx_core_module_unusable_axis}")
 dicxx_core_module_misuse(AXIS_WITH_NO_CHOICE_LEFT "${dicxx_core_module_unusable_axis}")
 set(dicxx_core_module_separator_in_a_name
@@ -57,9 +62,40 @@ dicxx_core_module_misuse(CHOICE_NAME_WITH_A_COMMA "${dicxx_core_module_separator
 dicxx_core_module_misuse(CHOICE_NAME_WITH_A_TAB "${dicxx_core_module_separator_in_a_name}")
 dicxx_core_module_misuse(AXIS_NAME_WITH_A_LINE_BREAK "${dicxx_core_module_separator_in_a_name}")
 dicxx_core_module_misuse(CHOICE_NAME_WITH_A_CARRIAGE_RETURN "${dicxx_core_module_separator_in_a_name}")
-# the constructor of dicxx::named refuses an empty name with an exception during constant evaluation
-dicxx_core_module_misuse(AXIS_WITHOUT_A_NAME "dicxx::named needs a name that is not empty")
-dicxx_core_module_misuse(CHOICE_WITHOUT_A_NAME "dicxx::named needs a name that is not empty")
+if(DICXX_REFLECTION)
+    # the constructor of dicxx::named refuses an empty name with an exception during constant evaluation
+    dicxx_core_module_misuse(AXIS_WITHOUT_A_NAME "dicxx::named needs a name that is not empty")
+    dicxx_core_module_misuse(CHOICE_WITHOUT_A_NAME "dicxx::named needs a name that is not empty")
+else()
+    # an AxisDeclaration is held to the same rule where the enumeration is used as an axis
+    set(dicxx_core_module_empty_name
+        "dicxx: a name that the AxisDeclaration of an enumeration gives (dicxx_axis) must not be empty")
+    dicxx_core_module_misuse(AXIS_WITHOUT_A_NAME "${dicxx_core_module_empty_name}")
+    dicxx_core_module_misuse(CHOICE_WITHOUT_A_NAME "${dicxx_core_module_empty_name}")
+endif()
+
+# An AxisDeclaration is read by both frontends and held to the same rules by both.
+set(dicxx_core_module_empty_declared_name
+    "dicxx: a name that the AxisDeclaration of an enumeration gives (dicxx_axis) must not be empty")
+dicxx_core_module_misuse(AXIS_DECLARED_WITHOUT_A_NAME "${dicxx_core_module_empty_declared_name}")
+dicxx_core_module_misuse(CHOICE_DECLARED_WITHOUT_A_NAME "${dicxx_core_module_empty_declared_name}")
+dicxx_core_module_misuse(AXIS_DECLARED_WITH_A_COLON "${dicxx_core_module_separator_in_a_name}")
+dicxx_core_module_misuse(CHOICE_DECLARED_WITH_THE_NAME_OF_ANOTHER "${dicxx_core_module_unusable_axis}")
+dicxx_core_module_misuse(AXIS_DECLARED_WITH_NO_CHOICE_LEFT "${dicxx_core_module_unusable_axis}")
+dicxx_core_module_misuse(AXIS_DECLARATION_OF_NO_ENUMERATOR
+    "dicxx: the AxisDeclaration of an enumeration (dicxx_axis) must speak of its enumerators only")
+if(NOT DICXX_REFLECTION)
+    # Static reflection finds an enumerator whatever its value is. Without it the enumerators are
+    # looked for among the values of a range, and the diagnostic says so.
+    dicxx_core_module_misuse(AXIS_DECLARATION_OF_A_DISTANT_ENUMERATOR
+        "dicxx: the AxisDeclaration of an enumeration (dicxx_axis) must speak of its enumerators only; without static reflection those are the ones with a value from DICXX_ENUMERATOR_MIN to DICXX_ENUMERATOR_MAX")
+else()
+    add_executable(core_module_distant_enumerator ${CMAKE_CURRENT_LIST_DIR}/fail/module_misuse.cpp)
+    target_compile_definitions(core_module_distant_enumerator PRIVATE MISUSE_AXIS_DECLARATION_OF_A_DISTANT_ENUMERATOR)
+    target_link_libraries(core_module_distant_enumerator PRIVATE dicxx::dicxx dicxx_warnings)
+    target_include_directories(core_module_distant_enumerator PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+    add_test(NAME core.module.misuse.axis_declaration_of_a_distant_enumerator.compiles COMMAND core_module_distant_enumerator)
+endif()
 
 # the control: the same file compiles when the definitions are correct, with an axis and a choice
 # that dicxx::named names

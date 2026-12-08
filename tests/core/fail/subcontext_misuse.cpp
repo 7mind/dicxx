@@ -58,8 +58,14 @@ const auto definition = make_subcontext<int>(made()).extract_with([](int value) 
 int copied(const Subcontext<int>& sub) {
     return sub.run([](int& value) { return value; }).value();
 }
+#if DICXX_DEFINE_STATIC
 constexpr StaticReport wiring = verify_static(served, Verification().roots<Subcontext<int>>());
 static_assert(wiring.ok, wiring.message);
+#else
+// verify_static keeps its report in static storage, which the frontend without static reflection
+// cannot: the verification runs during constant evaluation all the same
+static_assert(verify(served(), Verification().roots<Subcontext<int>>()).ok());
+#endif
 #else
 #error "define the case to compile"
 #endif

@@ -237,4 +237,43 @@ inline constexpr Printed<printed_value_size<Value>> printed_value =
 // printed_function is the qualified name of the function that a constant pointer points to.
 template <auto Function> inline constexpr Printed<printed_value_size<Function>> printed_function = print_function<Function>();
 
+// identifier_at returns where the identifier starts in a printed name: after the last "::".
+constexpr std::size_t identifier_at(std::string_view printed) noexcept {
+    for (std::size_t at = printed.size(); at-- > 1;) {
+        if (printed[at] == ':' && printed[at - 1] == ':') {
+            return at + 1;
+        }
+    }
+    return 0;
+}
+
+// The identifier at the end of a printed name is copied into a text of its own, which ends with
+// a null character, and is not pointed at where it stands in the name. GCC 16.2 takes a pointer
+// into the middle of an array of characters that a constant evaluation filled for a text without
+// an end, and warns wherever the length of that text is taken (-Wstringop-overread, with
+// optimisation; the length that it computes is the right one).
+template <std::size_t Capacity, std::size_t Size> constexpr Printed<Capacity> last_identifier(const Printed<Size>& printed) noexcept {
+    Printed<Capacity> out;
+    const std::size_t from = printed.size - Capacity;
+    for (std::size_t i = 0; i < Capacity; ++i) {
+        out.characters[i] = printed.characters[from + i];
+    }
+    out.size = Capacity;
+    return out;
+}
+
+template <class T> inline constexpr std::size_t type_identifier_size = printed_type<T>.size - identifier_at(printed_type<T>.view());
+template <auto Value>
+inline constexpr std::size_t value_identifier_size = printed_value<Value>.size - identifier_at(printed_value<Value>.view());
+
+// type_identifier is the identifier of a type that has one: "Mode" for app::Mode.
+template <class T>
+inline constexpr Printed<type_identifier_size<T>> type_identifier = last_identifier<type_identifier_size<T>>(printed_type<T>);
+
+// value_identifier is the identifier of the enumerator that a value is printed as: "prod" for
+// app::Mode::prod.
+template <auto Value>
+inline constexpr Printed<value_identifier_size<Value>> value_identifier =
+    last_identifier<value_identifier_size<Value>>(printed_value<Value>);
+
 }  // namespace dicxx::detail

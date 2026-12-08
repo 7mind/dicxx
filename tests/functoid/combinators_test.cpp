@@ -37,6 +37,16 @@ struct Tracked {
     ~Tracked() { --alive; }
 };
 
+// declared_add is fixtures::add as its declaration describes it: the second parameter is named
+// "rhs". Static reflection reads that from the declaration; without it annotate_arg says it.
+constexpr auto declared_add() {
+#if DICXX_REFLECTION
+    return functoid<&fixtures::add>();
+#else
+    return functoid<&fixtures::add>().annotate_arg(1, "rhs");
+#endif
+}
+
 std::vector<Key> keys_of(const dicxx::Provider& provider) {
     std::vector<Key> out;
     for (const Param& p : provider.params()) {
@@ -136,7 +146,7 @@ TEST(a_failure_of_the_inner_functoid_ends_the_composition) {
 
 TEST(map2_gives_each_part_its_own_arguments) {
     // the parts have different signatures: a free function of three parameters and a closure of two
-    auto sum = functoid<&fixtures::add>();
+    auto sum = declared_add();
     auto scaled = functoid([](fixtures::Config& config, long factor) { return config.port * factor; });
     auto both = sum.map2(scaled, [](int&& a, long&& b) { return std::to_string(a) + "/" + std::to_string(b); });
     static_assert(std::is_same_v<decltype(both), dicxx::Functoid<std::string>>);
@@ -246,7 +256,7 @@ TEST(annotate_type_names_the_only_parameter_of_a_type) {
 // add takes two ints, one of which its declaration names "rhs": every unnamed one is named on
 // request, and the one that has a name keeps it.
 TEST(annotate_all_names_every_unnamed_parameter_of_a_type) {
-    auto f = functoid<&fixtures::add>().annotate_all<int>("operand");
+    auto f = declared_add().annotate_all<int>("operand");
     CHECK(keys_of(f.provider()) ==
           std::vector<Key>({key_of<int>("operand"), key_of<int>("rhs"), key_of<fixtures::Logger>()}));
     CHECK(f.provider().defects().empty());

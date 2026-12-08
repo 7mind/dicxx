@@ -25,6 +25,9 @@ struct LocalType {
     std::string name;
 };
 
+// A closure that both units see is one type: the variable is one object for the program.
+inline constexpr auto stamp = [](int number) { return number + 1; };
+
 // An axis that both units use: one tags a binding with it, the other chooses.
 enum class Finish { matte, glossy };
 
@@ -45,6 +48,9 @@ dicxx::Module widgets();
 dicxx::TypeId widget_type();
 dicxx::Key gadget_key();
 shared::LocalType local();
+// the type of shared::stamp, and that of a closure which this unit alone has
+dicxx::TypeId stamp_type();
+shared::LocalType local_closure();
 // about shared::Late, which this unit defines
 shared::Hashes late_hashes();
 dicxx::Module late_module();
@@ -57,6 +63,10 @@ namespace use {
 dicxx::TypeId widget_type();
 dicxx::Key gadget_key();
 shared::LocalType local();
+dicxx::TypeId stamp_type();
+shared::LocalType local_closure();
+// shared::Widget under a name that this unit alone has for it
+dicxx::TypeId part_type();
 // about shared::Late, of which this unit sees the declaration only
 shared::Hashes late_hashes();
 // has_late plans and produces the Late of a module and reports whether the locator has it.

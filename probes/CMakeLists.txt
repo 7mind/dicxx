@@ -97,3 +97,21 @@ set_tests_properties(probe.const_aggregate_string.defect PROPERTIES PASS_REGULAR
 add_test(NAME probe.const_aggregate_string.without_const
     COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -fsyntax-only -DPROBE_WITHOUT_CONST
             ${CMAKE_CURRENT_SOURCE_DIR}/const_aggregate_string.cpp)
+
+# A third one, which the frontend without static reflection avoids (dicxx/detail/printed.hpp): the
+# length of a text that begins in the middle of an array of characters which a constant evaluation
+# filled. An optimising GCC warns that the text has no end; it has one, and the program that is
+# built finds the right length. The first test passes while the defect is there; the second shows
+# the same code accepted, warnings being errors, when the text begins where the array begins.
+add_test(NAME probe.constant_text_length.defect
+    COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -O2 -Wall ${CMAKE_CURRENT_SOURCE_DIR}/constant_text_length.cpp
+            -o ${CMAKE_CURRENT_BINARY_DIR}/constant_text_length_defect)
+set_tests_properties(probe.constant_text_length.defect PROPERTIES
+    PASS_REGULAR_EXPRESSION "argument missing terminating nul" FIXTURES_SETUP dicxx_constant_text_length)
+add_test(NAME probe.constant_text_length.from_the_start
+    COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -O2 -Wall -Werror -DPROBE_FROM_THE_START
+            ${CMAKE_CURRENT_SOURCE_DIR}/constant_text_length.cpp -o ${CMAKE_CURRENT_BINARY_DIR}/constant_text_length_plain)
+# what the compiler built in the first test computes the right length
+add_test(NAME probe.constant_text_length.right_all_the_same COMMAND ${CMAKE_CURRENT_BINARY_DIR}/constant_text_length_defect)
+set_tests_properties(probe.constant_text_length.right_all_the_same PROPERTIES
+    FIXTURES_REQUIRED dicxx_constant_text_length PASS_REGULAR_EXPRESSION "the length of the text: 4")

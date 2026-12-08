@@ -1,6 +1,14 @@
 // What the library reads from declarations by static reflection: the parameters of functions,
 // call operators and constructors, the data members of aggregates, and annotations.
+//
+// Without static reflection (DICXX_REFLECTION is 0) detail/reflect_classic.hpp takes its place.
 #pragma once
+
+#include "dicxx/detail/config.hpp"
+
+#if !DICXX_REFLECTION
+#include "dicxx/detail/reflect_classic.hpp"
+#else
 
 #include <cstdint>
 #include <meta>
@@ -134,6 +142,9 @@ enum class Construction : std::uint8_t {
     constructor,
     // by aggregate initialisation, one component per data member
     aggregate,
+    // by the constructor that the class declares with the member alias dicxx_inject, which is in
+    // ConstructionChoice::constructor
+    declared,
     // the following are the reasons why there is no way
     abstract_type,
     no_public_constructor,
@@ -141,6 +152,12 @@ enum class Construction : std::uint8_t {
     several_marked_constructors,
     aggregate_with_bases,
     not_a_class,
+    // dicxx_inject is no function type
+    declaration_not_a_signature,
+    // no public constructor is declared with exactly the parameter types of dicxx_inject
+    declared_constructor_missing,
+    // the parameter types of dicxx_inject are not the types of the data members of the aggregate
+    declared_members_differ,
 };
 
 struct ConstructionChoice {
@@ -244,3 +261,5 @@ consteval const char* qualified_name_of(std::meta::info entity) {
 }
 
 }  // namespace dicxx::detail
+
+#endif  // DICXX_REFLECTION

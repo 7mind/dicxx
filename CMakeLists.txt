@@ -63,6 +63,11 @@ else()
 endif()
 target_compile_options(dicxx INTERFACE ${DICXX_FRONTEND_FLAGS})
 
+# DICXX_STATIC_VERIFICATION says whether the library has verify_static, plan_static and
+# roles::check_static: they keep what the compiler computed in static storage, which the frontend
+# without static reflection has no way to do yet. The tests of the three are absent where it is OFF.
+set(DICXX_STATIC_VERIFICATION ${DICXX_REFLECTION})
+
 option(DICXX_BUILD_TESTS "Build the compile probes, the tests and the examples" ${PROJECT_IS_TOP_LEVEL})
 option(DICXX_SANITIZE "Build tests with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(DICXX_TSAN "Build tests with ThreadSanitizer" OFF)

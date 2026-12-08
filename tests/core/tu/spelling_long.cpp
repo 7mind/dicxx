@@ -13,8 +13,10 @@ inline constexpr std::size_t first_mention = sizeof(spelled::Cache<spelled::User
 namespace spelled_long {
 
 namespace {
+#if DICXX_DEFINE_STATIC
 constexpr dicxx::StaticPlan made_here = dicxx::plan_static(spelled::app, {}, dicxx::roots<spelled::Reader>());
 static_assert(made_here.ok(), made_here.message());
+#endif
 static_assert(first_mention > 0);
 }  // namespace
 
@@ -28,15 +30,17 @@ dicxx::Locator produce() {
     return Injector().produce(plan(spelled::app(), Activation{}, roots<spelled::Reader, spelled::UserCache>()).value()).value();
 }
 
-const dicxx::StaticPlan& static_plan() { return made_here; }
-
 bool finds(const dicxx::Locator& locator) {
     return locator.find<spelled::UserCache>() != nullptr && locator.has(dicxx::key_of<spelled::UserCache>());
 }
+
+#if DICXX_DEFINE_STATIC
+const dicxx::StaticPlan& static_plan() { return made_here; }
 
 std::string thaws(const dicxx::StaticPlan& plan) {
     const auto thawed = plan.thaw(spelled::app());
     return thawed.has_value() ? std::string() : thawed.error();
 }
+#endif
 
 }  // namespace spelled_long

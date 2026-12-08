@@ -186,7 +186,7 @@ template <class K, class X> consteval Adaptation adaptation_of() {
 template <class K, class X>
 concept bindable = adaptation_of<K, X>() != Adaptation::none;
 
-template <class K, class X> consteval std::string_view not_bindable() {
+template <class K, class X> consteval auto not_bindable() {
     return diagnostic("a provider that produces ", type_name<X>(), " cannot make the component ", type_name<K>(), ": ",
                       type_name<K>(), " is neither that type, nor a base class of it or of what it points to, nor "
                                       "implicitly constructible from it");

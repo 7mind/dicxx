@@ -98,13 +98,23 @@ constexpr Module app() {
 }
 
 // every activation gives a plan for the server, the handle and the monitor; the bomb is not needed
+#if DICXX_DEFINE_STATIC
 constexpr StaticReport wiring = verify_static(app, Verification().roots<Server, Handle, Monitor>().allow_unused());
 static_assert(wiring.ok, wiring.message);
+#else
+// verify_static keeps its report in static storage, which the frontend without static reflection
+// cannot: the verification runs during constant evaluation all the same
+static_assert(verify(app(), Verification().roots<Server, Handle, Monitor>().allow_unused()).ok());
+#endif
 
 // without the configuration the production assembly cannot be planned, and the report says why
 constexpr Module without_config() { return module(many<Check>().add<DiskCheck>().tagged(Mode::prod), make<Monitor>(), make<Logger>().from([] { return Logger{}; })); }
+#if DICXX_DEFINE_STATIC
 constexpr StaticReport broken = verify_static(without_config, Verification().roots<Monitor>());
 static_assert(!broken.ok);
+#else
+static_assert(!verify(without_config(), Verification().roots<Monitor>()).ok());
+#endif
 
 std::string joined(const std::vector<std::string>& parts) {
     std::string out;
@@ -117,7 +127,11 @@ std::string joined(const std::vector<std::string>& parts) {
 }  // namespace
 
 TEST(the_report_of_a_broken_module_names_the_missing_component) {
+#if DICXX_DEFINE_STATIC
     const std::string message(broken.message);
+#else
+    const std::string message = verify(without_config(), Verification().roots<Monitor>()).to_string();
+#endif
     CHECK(message.find("verification failed: 1 failure, 0 unused bindings") != std::string::npos);
     CHECK(message.find("missing binding: (anonymous namespace)::Config") != std::string::npos ||
           message.find("missing binding: {anonymous}::Config") != std::string::npos);

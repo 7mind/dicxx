@@ -353,8 +353,14 @@ constexpr dicxx::roles::App launcher() {
 
 // Every role of the shop can be assembled under every combination of its three axes. The compiler
 // checks that here: no constructor runs for it, and nothing of it is in the program.
+#if DICXX_DEFINE_STATIC
 inline constexpr dicxx::StaticReport launcher_wiring =
     dicxx::roles::check_static(launcher, dicxx::roles::CheckConfig{});
 static_assert(launcher_wiring.ok, launcher_wiring.message);
+#else
+// check_static keeps its report in static storage, which the frontend without static reflection
+// cannot: the check runs during constant evaluation all the same, without a report
+static_assert(launcher().check(dicxx::roles::CheckConfig{}).ok());
+#endif
 
 }  // namespace shop

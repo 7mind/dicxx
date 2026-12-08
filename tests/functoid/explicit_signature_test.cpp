@@ -24,7 +24,11 @@ struct Config {
 struct Server {
     Server(const Config& config, Logger& logger) : how("config and logger"), port(config.port) { logger.prefix += "!"; }
     explicit Server(const Config& config) : how("config"), port(config.port) {}
+#if DICXX_REFLECTION
     Server(const Logger&, [[=dicxx::named("fallback")]] int fallback_port) : how("logger and port"), port(fallback_port) {}
+#else
+    Server(const Logger&, int fallback_port) : how("logger and port"), port(fallback_port) {}
+#endif
     Server() : how("nothing") {}
     Server(const Server&) = delete;
 
@@ -32,14 +36,25 @@ struct Server {
     int port = 0;
 };
 
-// same arity, one annotated: the generated call must reach the annotated one
+// same arity, one annotated: the generated call must reach the annotated one. Without static
+// reflection the member alias dicxx_inject says which one it is.
 struct Picky {
     explicit Picky(const Config&) : how("const") {}
+#if DICXX_REFLECTION
     [[=dicxx::inject]] explicit Picky(Config&) : how("mutable") {}
+#else
+    using dicxx_inject = void(Config&);
+    explicit Picky(Config&) : how("mutable") {}
+#endif
     std::string how;
 };
 struct PickyConst {
+#if DICXX_REFLECTION
     [[=dicxx::inject]] explicit PickyConst(const Config&) : how("const") {}
+#else
+    using dicxx_inject = void(const Config&);
+    explicit PickyConst(const Config&) : how("const") {}
+#endif
     explicit PickyConst(Config&) : how("mutable") {}
     std::string how;
 };
@@ -54,7 +69,11 @@ struct Derived : Base {
 
 int overloaded(int a) { return a + 1; }
 [[maybe_unused]] int overloaded(const Config& config) { return config.port; }
+#if DICXX_REFLECTION
 int overloaded(int a, [[=dicxx::named("rhs")]] int b) { return a + b; }
+#else
+int overloaded(int a, int b) { return a + b; }
+#endif
 
 struct Overloaded {
     int operator()(int a) const { return a * 2; }
@@ -63,8 +82,12 @@ struct Overloaded {
 
 // by-value parameters that are declared const: the types of the constructor are int and int
 struct Listener {
+#if DICXX_REFLECTION
     Listener([[=dicxx::named("port")]] const int port, [[=dicxx::named("backlog")]] const int backlog)
         : port(port), backlog(backlog) {}
+#else
+    Listener(const int port, const int backlog) : port(port), backlog(backlog) {}
+#endif
     Listener() : port(0), backlog(0) {}
     int port;
     int backlog;
@@ -81,6 +104,14 @@ using dicxx::key_of;
 using support::Called;
 using namespace sig;
 
+// constructor_with reads the names that the constructor gives its parameters, which takes static
+// reflection: without it the parameters have the names that annotate_arg gives them, and none here.
+#if DICXX_REFLECTION
+constexpr dicxx::Key fallback_port() { return key_of<int>("fallback"); }
+#else
+constexpr dicxx::Key fallback_port() { return key_of<int>(); }
+#endif
+
 // --- during constant evaluation ---
 
 constexpr bool signatures_are_what_was_declared() {
@@ -89,7 +120,7 @@ constexpr bool signatures_are_what_was_declared() {
     auto none = constructor_with<Server>();
     auto generic = functoid<long(const Config&, int)>([](const auto& config, auto more) { return config.port + more; });
     return two.provider().params().size() == 2 && two.provider().params()[0].key == key_of<Config>() &&
-           two.provider().params()[1].key == key_of<Logger>() && named.provider().params()[1].key == key_of<int>("fallback") &&
+           two.provider().params()[1].key == key_of<Logger>() && named.provider().params()[1].key == fallback_port() &&
            none.provider().params().empty() && generic.provider().params().size() == 2 &&
            generic.provider().params()[0].key == key_of<Config>() && generic.provider().result() == dicxx::type_id<long>();
 }
@@ -114,8 +145,12 @@ TEST(a_constructor_is_chosen_by_its_parameter_types) {
 
     // the names of the parameters of that constructor are read
     auto named = constructor_with<Server, const Logger&, int>();
-    CHECK(named.provider().params()[1].key == key_of<int>("fallback"));
+    CHECK(named.provider().params()[1].key == fallback_port());
+#if DICXX_REFLECTION
     CHECK_EQ(named.provider().to_string(), "sig::Server(sig::Logger, int@fallback) -> sig::Server");
+#else
+    CHECK_EQ(named.provider().to_string(), "sig::Server(sig::Logger, int) -> sig::Server");
+#endif
     Called<Server> third(named, {&logger, &port});
     REQUIRE(third.ok());
     CHECK_EQ(third.value().how, "logger and port");
@@ -156,7 +191,11 @@ TEST(a_generic_callable_is_called_with_the_declared_types) {
     auto generic = functoid<long(const Config&, int)>(
         [offset](const auto& with_port, auto added) { return with_port.port + added + offset; });
     static_assert(std::is_same_v<decltype(generic), dicxx::Functoid<long>>);
+#if defined(__clang__)
+    CHECK(generic.provider().to_string().ends_with("(sig::Config, int) -> long"));
+#else
     CHECK(generic.provider().to_string().ends_with("(sig::Config, int) -> long int"));
+#endif
     Called<long> called(generic, {&config, &more});
     REQUIRE(called.ok());
     CHECK_EQ(called.value(), 8081L);
@@ -191,7 +230,12 @@ TEST(an_overloaded_function_is_selected_by_a_cast) {
     int b = 2;
     // as a constant pointer: the declaration is read, with its names
     auto reflected = functoid<static_cast<int (*)(int, int)>(&overloaded)>();
+#if DICXX_REFLECTION
     CHECK(reflected.provider().params()[1].key == key_of<int>("rhs"));
+#else
+    // where there is a declaration to read: without static reflection it is the type of the pointer
+    CHECK(reflected.provider().params()[1].key == key_of<int>());
+#endif
     Called<int> sum(reflected, {&a, &b});
     REQUIRE(sum.ok());
     CHECK_EQ(sum.value(), 42);
@@ -224,7 +268,11 @@ TEST(a_callable_that_can_only_be_moved_is_kept) {
 TEST(top_level_const_of_a_parameter_is_no_part_of_the_signature) {
     const auto as_declared = constructor_with<Listener, const int, const int>();
     const auto without_const = constructor_with<Listener, int, int>();
+#if DICXX_REFLECTION
     CHECK_EQ(as_declared.provider().to_string(), "sig::Listener(int@port, int@backlog) -> sig::Listener");
+#else
+    CHECK_EQ(as_declared.provider().to_string(), "sig::Listener(int, int) -> sig::Listener");
+#endif
     CHECK_EQ(without_const.provider().to_string(), as_declared.provider().to_string());
     int port = 8080;
     int backlog = 128;

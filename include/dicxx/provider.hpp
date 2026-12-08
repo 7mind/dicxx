@@ -7,13 +7,17 @@
 // function, constructor or closure.
 #pragma once
 
+#include "dicxx/version.hpp"
+
 #include <any>
 #include <concepts>
 #include <cstdint>
 #include <exception>
 #include <expected>
 #include <memory>
+#if DICXX_REFLECTION
 #include <meta>
+#endif
 #include <new>
 #include <source_location>
 #include <span>
@@ -24,6 +28,9 @@
 #include <utility>
 #include <vector>
 
+#if !DICXX_DEFINE_STATIC
+#include "dicxx/detail/fixed_text.hpp"
+#endif
 #include "dicxx/detail/rc.hpp"
 #include "dicxx/detail/reflect.hpp"
 #include "dicxx/detail/text.hpp"
@@ -274,6 +281,8 @@ namespace detail {
 
 // ---- text of diagnostics that name types ----
 
+#if DICXX_DEFINE_STATIC
+
 // diagnostic concatenates the parts into static storage, for static_assert.
 template <class... Parts> consteval std::string_view diagnostic(const Parts&... parts) {
     std::string out = "dicxx: ";
@@ -294,6 +303,55 @@ template <class... Ts> consteval std::string_view type_names() {
     (add(type_name<Ts>()), ...);
     return std::string_view(std::define_static_string(out), out.size());
 }
+
+#else
+
+// diagnostic_capacity is the number of characters that a diagnostic can have where a text gets no
+// static storage; a longer one is cut and says so. DICXX_DIAGNOSTIC_CAPACITY changes it.
+#if !defined(DICXX_DIAGNOSTIC_CAPACITY)
+#define DICXX_DIAGNOSTIC_CAPACITY 2048
+#endif
+inline constexpr std::size_t diagnostic_capacity = DICXX_DIAGNOSTIC_CAPACITY;
+
+// Diagnostic is the message of a static_assert as a value.
+using Diagnostic = FixedText<diagnostic_capacity>;
+
+// diagnostic concatenates the parts, for static_assert.
+template <class... Parts> consteval Diagnostic diagnostic(const Parts&... parts) {
+    Diagnostic out;
+    out.append("dicxx: ");
+    (out.append(std::string_view(parts)), ...);
+    return out;
+}
+
+// separator_of_types is what stands between the names of two types in a list.
+inline constexpr std::string_view separator_of_types = ", ";
+
+template <class... Ts>
+inline constexpr std::size_t type_names_size = (std::size_t{0} + ... + (type_name<Ts>().size() + separator_of_types.size()));
+
+template <class... Ts> consteval Printed<type_names_size<Ts...>> join_type_names() {
+    Printed<type_names_size<Ts...>> out;
+    // unused when there are no types
+    [[maybe_unused]] auto add = [&](std::string_view name) {
+        if (out.size != 0) {
+            for (char c : separator_of_types) {
+                out.characters[out.size++] = c;
+            }
+        }
+        for (char c : name) {
+            out.characters[out.size++] = c;
+        }
+    };
+    (add(type_name<Ts>()), ...);
+    return out;
+}
+template <class... Ts> inline constexpr Printed<type_names_size<Ts...>> joined_type_names = join_type_names<Ts...>();
+
+// type_names lists the names of types, separated by commas.
+template <class... Ts> consteval std::string_view type_names() { return joined_type_names<Ts...>.view(); }
+
+#endif
 
 // ---- parameters ----
 
