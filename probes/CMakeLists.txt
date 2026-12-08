@@ -55,6 +55,65 @@ endif()
 
 # ---- what the frontend without static reflection relies on: every compiler ----
 
+# The feature-test macros that choose the frontend. Clang 23 accepts -freflection and announces
+# neither reflection nor exceptions during constant evaluation; a compiler with reflection
+# announces all three of the first lines.
+dicxx_add_probe(feature_macros)
+if(DICXX_COMPILER_HAS_REFLECTION)
+    set(dicxx_feature_macros
+        "static reflection \\(P2996\\): [0-9]+\ndefine_static_string \\(P3491\\): [0-9]+\nexceptions during constant evaluation \\(P3068\\): [0-9]+\n")
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(dicxx_feature_macros
+        "static reflection \\(P2996\\): none\ndefine_static_string \\(P3491\\): none\nexceptions during constant evaluation \\(P3068\\): none\n")
+else()
+    set(dicxx_feature_macros "static reflection \\(P2996\\): none\ndefine_static_string \\(P3491\\): none\n")
+endif()
+set_tests_properties(probe.feature_macros PROPERTIES PASS_REGULAR_EXPRESSION
+    "${dicxx_feature_macros}.*\\(P1061\\): 2024[0-9]+\n.*\\(P2741\\): 202[3-9][0-9]+\nif consteval \\(P1938\\): 202[1-9][0-9]+")
+
+# The parameter types of a constructor, by arguments that convert to anything and note to what:
+# the two compilers read the same, and the limits of the technique are the same for both.
+dicxx_add_probe(constructor_parameters)
+set_tests_properties(probe.constructor_parameters PROPERTIES PASS_REGULAR_EXPRESSION
+    "is read as \\(const Config&, Log&\\): yes\n.*by value is read as a reference: yes\n.*reference to the pointer: yes\n.*one constructor 1, two with different numbers 2, two with the same number 0")
+
+# The data members of an aggregate by a structured binding with a pack, and the enumerators of an
+# enumeration by what the compiler prints for a value.
+dicxx_add_probe(declaration_readers)
+set_tests_properties(probe.declaration_readers PROPERTIES PASS_REGULAR_EXPRESSION
+    "members of an aggregate: 3\nan enumerator: \\[probe::Mode::prod\\]\na value that is none: \\[\\(probe::Mode\\)7\\]\nthe second enumerator of a value: \\[probe::Mode::prod\\]")
+
+# The message of a static assertion as a value with data() and size(), and how each compiler
+# begins what it prints when the assertion fails.
+dicxx_add_probe(static_assert_text)
+dicxx_failed_assertion(dicxx_failed_report "report.ok")
+dicxx_add_compile_failure_test(
+    NAME probe.static_assert_text.failed
+    SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/static_assert_text.cpp
+    DEFINITIONS PROBE_FAIL
+    EXPECT "${dicxx_failed_report}the text that was computed")
+
+# A constexpr function template that is defined after its first use: GCC accepts the constant
+# expression that calls it, Clang 23 calls the function undefined.
+add_test(NAME probe.constexpr_template_definition
+    COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -fsyntax-only ${CMAKE_CURRENT_SOURCE_DIR}/constexpr_template_definition.cpp)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set_tests_properties(probe.constexpr_template_definition PROPERTIES PASS_REGULAR_EXPRESSION
+        "undefined function 'write<int>' cannot be used in a constant expression")
+endif()
+
+# Clang stops a constant evaluation after 1,048,576 steps unless -fconstexpr-steps says otherwise.
+# GCC has other limits, of which docs/compiler-support.md speaks.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    add_test(NAME probe.constexpr_steps.default
+        COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -fsyntax-only ${CMAKE_CURRENT_SOURCE_DIR}/constexpr_steps.cpp)
+    set_tests_properties(probe.constexpr_steps.default PROPERTIES PASS_REGULAR_EXPRESSION
+        "constexpr evaluation hit maximum step limit")
+    add_test(NAME probe.constexpr_steps.raised
+        COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -fsyntax-only -fconstexpr-steps=8000000
+                ${CMAKE_CURRENT_SOURCE_DIR}/constexpr_steps.cpp)
+endif()
+
 # The identity of a type as an address, and its name as the compiler prints it. The answers
 # differ between the compilers, and the library is written for both.
 dicxx_add_probe(classic_identity)
@@ -111,18 +170,21 @@ add_test(NAME probe.const_aggregate_string.without_const
 
 # A third one, which the frontend without static reflection avoids (dicxx/detail/printed.hpp): the
 # length of a text that begins in the middle of an array of characters which a constant evaluation
-# filled. An optimising GCC warns that the text has no end; it has one, and the program that is
-# built finds the right length. The first test passes while the defect is there; the second shows
-# the same code accepted, warnings being errors, when the text begins where the array begins.
+# filled. An optimising GCC warns that the text has no end; it has one, and the program finds the
+# right length. The first test passes while the defect is there; the second shows the same code
+# accepted, warnings being errors, when the text begins where the array begins; the third runs the
+# program, which the build makes with optimisation and without the warning.
 add_test(NAME probe.constant_text_length.defect
-    COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -O2 -Wall ${CMAKE_CURRENT_SOURCE_DIR}/constant_text_length.cpp
-            -o ${CMAKE_CURRENT_BINARY_DIR}/constant_text_length_defect)
+    COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -O2 -Wall -c ${CMAKE_CURRENT_SOURCE_DIR}/constant_text_length.cpp
+            -o ${CMAKE_CURRENT_BINARY_DIR}/constant_text_length_defect.o)
 set_tests_properties(probe.constant_text_length.defect PROPERTIES
-    PASS_REGULAR_EXPRESSION "argument missing terminating nul" FIXTURES_SETUP dicxx_constant_text_length)
+    PASS_REGULAR_EXPRESSION "argument missing terminating nul")
 add_test(NAME probe.constant_text_length.from_the_start
-    COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -O2 -Wall -Werror -DPROBE_FROM_THE_START
-            ${CMAKE_CURRENT_SOURCE_DIR}/constant_text_length.cpp -o ${CMAKE_CURRENT_BINARY_DIR}/constant_text_length_plain)
-# what the compiler built in the first test computes the right length
-add_test(NAME probe.constant_text_length.right_all_the_same COMMAND ${CMAKE_CURRENT_BINARY_DIR}/constant_text_length_defect)
+    COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -O2 -Wall -Werror -DPROBE_FROM_THE_START -c
+            ${CMAKE_CURRENT_SOURCE_DIR}/constant_text_length.cpp -o ${CMAKE_CURRENT_BINARY_DIR}/constant_text_length_plain.o)
+add_executable(probe_constant_text_length constant_text_length.cpp)
+target_compile_features(probe_constant_text_length PRIVATE cxx_std_26)
+target_compile_options(probe_constant_text_length PRIVATE -O2 -Wno-stringop-overread)
+add_test(NAME probe.constant_text_length.right_all_the_same COMMAND probe_constant_text_length)
 set_tests_properties(probe.constant_text_length.right_all_the_same PROPERTIES
-    FIXTURES_REQUIRED dicxx_constant_text_length PASS_REGULAR_EXPRESSION "the length of the text: 4")
+    PASS_REGULAR_EXPRESSION "the length of the text: 4")

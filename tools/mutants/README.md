@@ -24,8 +24,10 @@ In a shell that has the toolchain of the project (`nix develop`: cmake, ninja, t
 The groups are `solver` (the activation rules), `planner` (the translation of a module into a
 problem of the solver and of its answer into a plan), `ownership`, `definitions`, `static-plan`
 (the check that a module has the shape of the one a static plan was made from), `report` (what
-`verify` makes of the verdict of the solver) and `identity` (when two types, and two names of
-keys, are the same).
+`verify` makes of the verdict of the solver), `identity` (when two types, and two names of
+keys, are the same) and `without-reflection` (the frontend for a compiler without static
+reflection: which constructor a class is made by, what `dicxx_inject` and `dicxx_axis` say, the
+scan of enumerators, the names of types, and what the compiler keeps of a report and of a plan).
 
 | Option | Meaning |
 | --- | --- |
@@ -48,7 +50,10 @@ interrupted or sent SIGTERM ends what it started and removes its scratch directo
    and the one fragment of the entry is replaced in the copy.
 2. The copy is configured with the preset of the entry. That is `default`, except for the few
    changes that only a sanitizer can see: they name `sanitize` (AddressSanitizer and
-   UndefinedBehaviorSanitizer) or, one of them, `tsan` (ThreadSanitizer).
+   UndefinedBehaviorSanitizer) or, one of them, `tsan` (ThreadSanitizer). The group
+   `without-reflection` is built with `no-reflection`, GCC with the frontend that a compiler
+   without static reflection gets, and two of its entries with `clang`: they change what only
+   Clang compiles.
 3. The tests that the entry names are taken in the order of the entry: what the test needs is
    built, then `ctest` runs it. The first test that notices ends the entry.
 4. An entry that is expected to survive goes through every test of the preset instead.
@@ -119,6 +124,15 @@ tree.
 No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 339
 that are noticed, 284 are noticed by a test that fails, 52 by a static assertion of a test, and 3 by
 a test that does not end in time (in the verifier of the solver).
+
+The group `without-reflection` is newer than that run and was run alone
+(`python3 tools/mutants/run.py --group without-reflection`, 32 jobs, the same machine): 40 entries
+in 207 seconds, exit status 0, all 40 noticed: 17 by a test that fails and 23 by a static assertion
+of a test. Its unchanged tree is built with `no-reflection` and with `clang`.
+
+| group | entries | noticed | equivalent | gap | unexpected |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| without-reflection | 40 | 40 | 0 | 0 | 0 |
 
 The entries that are expected to survive were also tried against every test of the preset `sanitize`
 (`--preset sanitize`): they survive there too. The one entry that needs ThreadSanitizer depends on

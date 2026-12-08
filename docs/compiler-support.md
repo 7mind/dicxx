@@ -2,63 +2,161 @@
 
 Which compilers were tried with which part of the library, which flags are needed, and what the
 limits of constant evaluation mean in practice. The language proposals and the state of each in
-GCC are pinned in [upstream-reference.md](upstream-reference.md); every facility has a probe under
-`probes/` that is built and run with the tests.
+the compilers are pinned in [upstream-reference.md](upstream-reference.md); every facility has a
+probe under `probes/` that is built and run with the tests.
 
 ## Compilers
 
+The library has two frontends. Where the compiler has C++26 static reflection, declarations are
+read with it. Where it has none, a second frontend reads what can be read without, and the
+application declares the rest ([reflection.md](reflection.md), "Without static reflection").
+`dicxx/detail/config.hpp` chooses by what the compiler announces.
+
 | Compiler | The solver alone (`dicxx/solver/`) | The library | Evidence |
 | --- | --- | --- | --- |
-| GCC 16.2.0, `-std=c++26 -freflection` | yes | yes | the test suite, in five configurations; the compiler of `flake.nix` |
-| GCC 16.2.0, `-std=c++23` | yes | no: it needs reflection | `tests/solver/standalone.cpp`, part of the suite |
+| GCC 16.2.0, `-std=c++26 -freflection` | yes | yes, with static reflection | the test suite, in five configurations; the compiler of `flake.nix` |
+| GCC 16.2.0, `-std=c++26 -freflection -DDICXX_NO_REFLECTION` | yes | yes, with the frontend without reflection | the suite in the configuration `no-reflection` |
+| Clang 23.1.5 with the standard library of GCC 16.2.0, `-std=c++26` | yes | yes, with the frontend without reflection | the suite in the configurations `clang` and `clang-sanitize`; `nix build .#clang` |
+| GCC 16.2.0, `-std=c++23` | yes | no: it needs C++26 | `tests/solver/standalone.cpp`, part of the suite |
 | GCC 13.3.0, `-std=c++23` | yes | no | `tests/solver/standalone.cpp`, compiled and run by hand on Ubuntu 24.04 on 7 December 2026; not part of the suite |
-| GCC 15 and earlier | not tried, except 13.3 above | no: no reflection | |
-| Clang, MSVC | not tried | not tried | |
+| MSVC | not tried | not tried | |
 
-The library was developed with one compiler. Everything it does with reflection is in the C++26
-working draft as adopted, and nothing is specific to GCC on purpose, but what another
-implementation accepts is unknown until it is tried.
+The library was written with GCC and brought to Clang afterwards. Everything the first frontend
+does with reflection is in the C++26 working draft as adopted. The second frontend uses two things
+that are not: the text of `__PRETTY_FUNCTION__`, which is why it asks for Clang or GCC, and friend
+injection, against which the committee has an open issue (reflection.md says what depends on it).
 
 The solver is ordinary C++23: `std::expected`, `constexpr` `std::vector` and `std::string`. It
 includes nothing of the rest of the library and no `<meta>`.
 
 ## Flags
 
-- **`-std=c++26 -freflection`**, both. `-std=c++26` alone does not enable reflection in GCC 16:
-  `^^` is refused with "reflection is only available with '-freflection'". The CMake target
-  `dicxx::dicxx` carries both flags. A translation unit that includes the library without them
-  stops at an `#error` of `dicxx/version.hpp` that names the flags.
+- **GCC: `-std=c++26 -freflection`**, both. `-std=c++26` alone does not enable reflection in
+  GCC 16: `^^` is refused with "reflection is only available with '-freflection'", and the library
+  then uses the frontend without reflection. The CMake target `dicxx::dicxx` asks the compiler
+  whether `-freflection` gives reflection and passes the flag when it does.
+- **Clang: `-std=c++26`.** Clang 23 accepts `-freflection` and has no reflection behind it: it
+  announces no `__cpp_impl_reflection` (`probes/feature_macros.cpp`), which is what the library and
+  the CMake target go by.
+- **`DICXX_NO_REFLECTION`**, a CMake option and a macro, chooses the frontend without reflection
+  for a compiler that has it. All translation units of a program must agree on it.
 - **Sanitizers.** `-fsanitize=address,undefined` and `-fsanitize=thread` are supported and are
-  part of how the library is tested (`sanitize` and `tsan` below). Under AddressSanitizer the
-  library tells the sanitizer which bytes of a locator hold a live component. Under
-  `-fsanitize=undefined` GCC refuses comparisons of addresses of static objects during constant
-  evaluation; the library is written for that (see "What the probes showed" in
-  upstream-reference.md).
+  part of how the library is tested (`sanitize`, `tsan` and `clang-sanitize` below). Under
+  AddressSanitizer the library tells the sanitizer which bytes of a locator hold a live component.
+  Under `-fsanitize=undefined` GCC refuses comparisons of addresses of static objects during
+  constant evaluation; the library is written for that (see "What the probes showed" in
+  upstream-reference.md). Clang accepts them with and without the sanitizers.
 - **Exceptions.** Required: `-fno-exceptions` stops at the `#error` of `dicxx/version.hpp`. The
-  library catches what constructors throw, throws from `Locator::get` for a key that is not there,
-  and tells types apart during constant evaluation by throwing and catching (P3068), which costs
-  nothing in the running program.
+  library catches what constructors throw and throws from `Locator::get` for a key that is not
+  there. With GCC it also tells types apart during constant evaluation by throwing and catching
+  (P3068), which costs nothing in the running program; Clang 23 has no P3068, and compares
+  addresses there.
 - **RTTI.** The library uses no `typeid` and no `dynamic_cast`. A small program (an interface
-  bound under a choice, a run, and a constructor that throws) was built with `-fno-rtti` and ran
-  as it should, once; the test suite is not built that way.
-- **Limits of constant evaluation.** See below; `-fconstexpr-ops-limit` is the one that matters.
+  bound under a choice, a run, and a constructor that throws) was built with GCC and `-fno-rtti`
+  and ran as it should, once; the test suite is not built that way.
+- **Limits of constant evaluation.** See below; `-fconstexpr-ops-limit` is the one that matters
+  for GCC, `-fconstexpr-steps` for Clang.
 
 ## Build configurations
 
-`CMakePresets.json` has five; the whole suite passes in each (164 tests, 165 with AddressSanitizer
-and 165 with ThreadSanitizer, which each add a control of their own; counted on 8 December 2026).
-`nix build` compiles the release configuration in a sandbox and runs the same tests.
+`CMakePresets.json` has eight; the whole suite passes in each (counted on 8 December 2026):
 
-| Preset | Build | What it is for |
-| --- | --- | --- |
-| `default` | `-O2 -g` | everyday |
-| `debug` | `-O0 -g` | a debugger |
-| `release` | `-O3` | what ships |
-| `sanitize` | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer, no recovery | ownership and lifetimes; a program that reads a destroyed component must be stopped |
-| `tsan` | `-O2 -g`, ThreadSanitizer | the concurrency tests; a program with a data race must be reported |
+| Preset | Compiler, frontend | Build | Tests | What it is for |
+| --- | --- | --- | ---: | --- |
+| `default` | GCC, reflection | `-O2 -g` | 224 | everyday |
+| `debug` | GCC, reflection | `-O0 -g` | 224 | a debugger |
+| `release` | GCC, reflection | `-O3` | 224 | what ships |
+| `sanitize` | GCC, reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer, no recovery | 225 | ownership and lifetimes; a program that reads a destroyed component must be stopped |
+| `tsan` | GCC, reflection | `-O2 -g`, ThreadSanitizer | 225 | the concurrency tests; a program with a data race must be reported |
+| `no-reflection` | GCC, without reflection | `-O2 -g` | 222 | the frontend that Clang gets, held to the same tests by the other compiler |
+| `clang` | Clang 23, without reflection | `-O2 -g` | 206 | Clang |
+| `clang-sanitize` | Clang 23, without reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer | 207 | the same under Clang's sanitizers |
+
+The two configurations with a sanitizer of GCC and the one of Clang each have one test more: a
+program that must be stopped by the sanitizer. `nix build` compiles the release configuration with
+GCC in a sandbox and runs the same tests, and `nix build .#clang` does it with Clang 23.
 
 Warnings (`-Wall -Wextra -Wpedantic`) are errors for the code of this repository, not for a
 consumer of the library.
+
+## Without static reflection: what differs
+
+[reflection.md](reflection.md) says how the second frontend reads and why it reads less, and
+[api.md](api.md), "One source for both frontends", what to write for both. This section is the
+list of what a program for Clang 23 cannot do that a program for GCC 16 can, and the list of what
+the test suite does not run there.
+
+What a user of Clang cannot do:
+
+- write an annotation: `[[=dicxx::named]]`, `[[=dicxx::inject]]`, `[[=dicxx::no_choice]]`, and
+  `functoid<^^f>()`. `dicxx_inject`, `dicxx_axis` and `annotate_arg` say the same, for both
+  frontends;
+- have the names of the parameters of a function or of a closure read from its declaration;
+- have a class read that has several constructors, a default argument, a constructor template, or
+  a parameter taken by value whose type cannot be copied or is constructible from anything
+  (`std::optional`, `std::any`, `std::variant`): such a class declares `dicxx_inject`;
+- have the constructor that `dicxx_inject` names checked against the declarations of the class:
+  it is checked that the class can be constructed from these types;
+- be told exactly what is wrong in some cases: two constructors with the same number of parameters
+  and a private constructor are both "no constructor that is found", a parameter taken by value
+  that cannot be copied likewise, and a `final` class with no call operator or with several gets
+  one message for both;
+- use an enumerator with a value outside -128 to 127 as a choice without moving the range
+  (`DICXX_ENUMERATOR_MIN`, `DICXX_ENUMERATOR_MAX`), have the choices of an axis in the order of
+  their declaration when the values say another order, or have an enumeration with two
+  enumerators of one value refused as an axis;
+- keep a report of `verify_static` of more than 4096 characters whole
+  (`DICXX_STATIC_REPORT_CAPACITY`), or use its message as a `std::string_view` without converting
+  it; make a plan with `plan_static` that needs more than 4096 entries of a table
+  (`DICXX_STATIC_PLAN_CAPACITY`);
+- have the compiler verify, without a flag, a module as large as GCC verifies without a flag: a
+  chain of 92 components against one of 240 (below);
+- read the names that GCC gives to closures, to the integer types and to types that are local to
+  a function in plans and reports: Clang spells them in its own way.
+
+GCC with `DICXX_NO_REFLECTION` has the same list, except the last two entries.
+
+What the suite does not run without reflection:
+
+| Test or case | Absent under | Why |
+| --- | --- | --- |
+| `functoid.misuse.several_marked` | `no-reflection`, `clang`, `clang-sanitize` | two constructors annotated with `[[=dicxx::inject]]`: there is no annotation |
+| `core.module.misuse.axis_with_one_value_twice` | the same | two enumerators with one value are not seen; `test_core_enumerators_test` shows what happens instead |
+| `core.module.misuse.axis_declaration_of_a_distant_enumerator.compiles` | the same | a declaration that speaks of an enumerator with the value 1000 compiles with reflection; without, it is the compile failure of the same name without `.compiles` |
+| in `test_functoid_extraction`: `a_free_function_given_as_a_reflection_is_the_same_functoid` | the same | `functoid<^^f>()` |
+| in `test_core_axis_declaration_test`: `the_declaration_comes_before_the_annotations`; in `test_functoid_injection`: `the_alias_comes_before_the_annotations` | the same | annotations; the second has `without_reflection_the_alias_names_a_call_and_not_a_declaration` in its place |
+| the ten probes of static reflection (`probe.basic_reflection`, `function_parameters`, `constructors`, `annotations`, `parameter_annotations`, `expansion_statements`, `static_storage`, `static_assert_message` and its `.text`, `static_addresses`) | `clang`, `clang-sanitize` | the compiler has none. They run under `no-reflection`: a probe is about the compiler |
+| `probe.constant_evaluation` | `clang`, `clang-sanitize` | exceptions during constant evaluation (P3068) |
+| the probes of defects of GCC 16.2 (`probe.asan_source_location.*`, `probe.const_aggregate_string.*`, `probe.constant_text_length.*`: seven tests) | `clang`, `clang-sanitize` | they are asked of GCC only |
+
+`probe.constexpr_steps.default` and `.raised` exist under `clang` and `clang-sanitize` only: the
+limit that they show is Clang's.
+
+Every other test runs under all eight presets. Where a fixture names a component, a constructor or
+an axis by an annotation, the annotated declaration stands under `#if DICXX_REFLECTION` and the
+same thing said with `dicxx_inject`, `dicxx_axis` or `annotate_arg` beside it. Where the compilers
+print different words, the test has both: the name of a closure and of an integer type
+(`tests/functoid/type_name_test.cpp` has the list), the beginning of a failed assertion ("static
+assertion failed due to requirement 'wiring.ok': " in Clang), and the output of the shop
+(`examples/shop/output.clang.txt`). The tests of the second frontend itself
+(`test_functoid_readers`, `test_functoid_reader_decisions`, `test_core_enumerators_test` and its
+second build, `test_core_no_reflection_test`, `test_core_static_capacity_test`, and the compile
+failures `functoid.readers.misuse.*` and `core.static_capacity.*`) are compiled with
+`DICXX_NO_REFLECTION` under every preset, so the five configurations of GCC with reflection run
+them too.
+
+What the suite needed for Clang, beside the frontend:
+
+- `-fconstexpr-steps` for four programs (below);
+- `-fno-color-diagnostics -fno-caret-diagnostics -ferror-limit=0` where GCC has
+  `-fdiagnostics-plain-output`, for the tests that read what the compiler prints;
+- `-fmacro-prefix-map=<source directory>/=`: Clang names a closure by its file, with the
+  directory as it was given to the compiler;
+- declarations for two functions of AddressSanitizer: the Clang 23 of nixpkgs links with the
+  sanitizer and does not have `<sanitizer/asan_interface.h>` in its search path
+  (`dicxx/detail/sanitizer.hpp` declares them when the header is absent);
+- in `tests/solver/constexpr_test.cpp`, the definition of two `constexpr` function templates
+  before their first use (`probes/constexpr_template_definition.cpp`).
 
 ## Constant evaluation: what it costs and where it stops
 
@@ -113,12 +211,86 @@ texts and lists between the values that pass through a definition for that reaso
 The message of a failed `static_assert` is static text, not a `std::string`: GCC evaluates a
 message that is computed by a call once per character.
 
+The frontend without reflection costs GCC about as much. On the chain of the table, measured in
+the same way on 8 December 2026 (20 and 40 components, the difference divided by 20), GCC with
+`DICXX_NO_REFLECTION` took 42,000 operations per component to build the module, 127,000 to build
+and plan, 113,000 to build and verify and 169,000 to build and `plan_static`; with reflection the
+same files took 55,000, 139,000, 127,000 and 169,000.
+
+### Clang
+
+Clang bounds a constant evaluation in another unit, and much lower:
+
+| Limit | Default in Clang 23.1.5 | What reaches it | Flag |
+| --- | --- | --- | --- |
+| steps of one constant evaluation | 1,048,576 | the size of a module | `-fconstexpr-steps=` |
+| depth of nested calls | 512 | not reached: the walks of the solver are iterative | `-fconstexpr-depth=` |
+
+A step is not an operation of GCC: the same evaluation takes about a tenth as many steps as
+operations. Measured with Clang 23.1.5 on 8 December 2026, on the same chain of components (the
+smallest `-fconstexpr-steps` with which the translation unit compiles, to 2 %, at 20 and at 40
+components; the difference divided by 20):
+
+| Step, during constant evaluation | Steps per component | At 20 | At 40 |
+| --- | ---: | ---: | ---: |
+| building the module, `make<K>().from(closure)` | about 3,500 | 72,704 | 143,360 |
+| building and planning | about 12,500 | 266,240 | 516,096 |
+| building and verifying | about 10,900 | 241,664 | 458,752 |
+| building and `verify_static`, which also keeps the report | about 10,900 | 249,856 | 466,944 |
+| building and `plan_static`, which also keeps the plan and the shape of the module | about 16,600 | 356,352 | 688,128 |
+
+With the default limit, a chain of 92 components is built and verified in one `static_assert`,
+and a chain of 93 is not: Clang allows a module of about two fifths of the size that GCC allows
+before a flag is needed. When the limit is reached the compiler says "constexpr evaluation hit
+maximum step limit; possible infinite loop?" and nothing is verified in part
+(`probes/constexpr_steps.cpp`).
+
+What the examples and the tests need: the smallest limit with which a translation unit compiles,
+which is what its largest constant evaluation takes. It was found for every translation unit of
+the configuration `clang`; those above 200,000 are listed, and the quickstart:
+
+| Translation unit | What the compiler does in it | Steps |
+| --- | --- | ---: |
+| `tests/solver/constexpr_test.cpp` | the cases of the upstream injector test in one evaluation | 2,818,048 |
+| `tests/core/static_verify_test.cpp` | verifies a module of sixty layers with four axes | 1,769,472 |
+| `examples/shop/launcher.cpp`, `launcher_test.cpp` | checks every role of the shop under its eight assemblies | 950,272 |
+| `tests/roles/check_test.cpp` | checks of a role application | 475,136 |
+| `tests/core/static_plan_shape_test.cpp` | plans by the compiler | 458,752 |
+| `examples/shop/main.cpp`, `shop_test.cpp` | verifies the eight assemblies of the shop | 393,216 |
+| `tests/roles/docs_test.cpp`, `doc/program.cpp`, `fail/unassemblable_role.cpp` | the check of the application of roles.md | 376,832 |
+| `tests/core/api_tour_test.cpp` | a verification and a plan | 253,952 |
+| `tests/core/planner_test.cpp` | plans in static assertions | 249,856 |
+| `tests/core/no_reflection_test.cpp` | verifications in static assertions | 237,568 |
+| `tests/core/static_plan_test.cpp` | plans by the compiler | 233,472 |
+| `examples/quickstart/main.cpp` | two verifications | 116,736 |
+
+The first two exceed the default, and their targets are built with `-fconstexpr-steps=4194304`.
+The check of the launcher of the shop takes nine tenths of the default; its two programs get the
+same flag, so that a small change of the application does not stop its build
+(`dicxx_constexpr_steps` in `cmake/DicxxTesting.cmake`). Everything else compiles with the default.
+
+Clang has a second evaluator of constant expressions, `-fexperimental-new-constant-interpreter`.
+It was tried once, on 8 December 2026, and it is no way around the limit yet. It compiles the
+chain, and counts about a ninth as many steps for it (390 per component to build the module, 1,360
+to build and plan, 1,200 to build and verify, 1,840 to build and `plan_static`). Of the 195 tests
+of the configuration `clang`, 173 pass with it and 22 are not built: the compiler ends with a
+segmentation fault in 18 translation units, the shop and most of the larger tests among them, and
+refuses a static assertion in one.
+
 ## Time
 
 A translation unit that includes `dicxx/dicxx.hpp` and nothing else takes 2.0 s to parse; one that
 includes the same standard headers and not the library takes 0.76 s (GCC 16.2.0, `-fsyntax-only`,
 the best of five runs on one machine, 7 December 2026). The library itself is therefore about
 1.2 s of every translation unit that includes all of it.
+
+With the frontend without reflection the same translation unit takes 1.9 s with GCC
+(`-DDICXX_NO_REFLECTION`) and 2.3 s with Clang 23.1.5, where the standard headers alone take
+0.74 s and 0.82 s (the best of five runs on 8 December 2026, on a machine that was busy with other
+work; GCC with reflection took 2.2 s in the same minutes). What the second frontend adds to a
+translation unit beyond that depends on what it is asked to read: about 0.2 s for every
+enumeration that serves as an axis, which is the scan of 256 values, and about 0.01 s for every
+class whose constructor is searched (reflection.md has the measurements).
 
 `benchmarks/README.md` has the programs that measure compile time and run time, and what they
 gave on that machine. It measured the same pair again: 2.11 s against 0.74 s. A program

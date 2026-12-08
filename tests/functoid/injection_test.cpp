@@ -143,6 +143,29 @@ namespace {
 using dicxx::constructor;
 using support::Called;
 
+// how_made is how the library decided to make a T: both frontends decide, and each keeps the
+// decision in its own way.
+template <class T> constexpr dicxx::detail::Construction how_made() {
+#if DICXX_REFLECTION
+    return dicxx::detail::construction_of<T>.how;
+#else
+    return dicxx::detail::construction_of<T>;
+#endif
+}
+
+// The alias decides for every class that has one, whatever else the class has: several
+// constructors, a default argument, the data members of an aggregate.
+static_assert(how_made<app::Server>() == dicxx::detail::Construction::declared);
+static_assert(how_made<app::Replication>() == dicxx::detail::Construction::declared);
+static_assert(how_made<app::Forms>() == dicxx::detail::Construction::declared);
+static_assert(how_made<app::Loose>() == dicxx::detail::Construction::declared);
+static_assert(how_made<app::Plain>() == dicxx::detail::Construction::declared);
+static_assert(how_made<app::WithDefault>() == dicxx::detail::Construction::declared);
+static_assert(how_made<app::Wiring>() == dicxx::detail::Construction::declared);
+static_assert(how_made<app::Monitored>() == dicxx::detail::Construction::declared);
+// a class without the alias is made as before
+static_assert(how_made<app::Config>() == dicxx::detail::Construction::aggregate);
+
 }  // namespace
 
 TEST(the_alias_says_which_constructor_receives_components) {

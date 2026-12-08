@@ -11,6 +11,9 @@ dicxx_add_test(test_functoid_injection injection_test.cpp)
 # run under every preset.
 dicxx_add_test(test_functoid_readers readers_test.cpp)
 target_compile_definitions(test_functoid_readers PRIVATE DICXX_NO_REFLECTION)
+# their decisions once more as static assertions alone, for tools/mutants
+dicxx_add_test(test_functoid_reader_decisions reader_decisions_test.cpp)
+target_compile_definitions(test_functoid_reader_decisions PRIVATE DICXX_NO_REFLECTION)
 
 # what the library refuses at compile time, and the words it uses
 function(dicxx_functoid_misuse case expect)

@@ -4,7 +4,8 @@ A port of [distage](https://izumi.7mind.io/distage/), the dependency injection l
 project [Izumi](https://github.com/7mind/izumi), to C++26. It follows the Go port,
 [Gore](https://github.com/7mind/gore), and adds what C++26 makes possible: the dependencies of a
 constructor are read by static reflection, and the same planner and verifier that run in the
-program run inside the compiler.
+program run inside the compiler. A compiler that has no static reflection yet, Clang 23, gets a
+second frontend that reads what can be read without it.
 
 A module describes not one object graph but a family of them. **Axes** name the ways in which an
 application can be assembled (`repo: prod | dummy`), bindings say under which choices they apply,
@@ -165,6 +166,11 @@ example_shop "repo:nope"                            # unknown choice "nope" of t
 - **Ordinary classes.** A constructor needs no macro, no base class and no registration, and the
   code of an application need not include the library. A dependency is named with
   `[[=dicxx::named("primary")]]` on the parameter, or from outside on the binding.
+- **Two frontends.** With static reflection the library reads a declaration as it is written.
+  Without it, it reads the one constructor of a class, the data members of an aggregate, the call
+  operator of a closure and the enumerators of an enumeration by other means, and a class or an
+  enumeration says the rest in a form that both read: the member alias `dicxx_inject`, the function
+  `dicxx_axis`.
 - **Axes and activations.** An axis is an enumeration; a choice is an enumerator. Bindings are
   selected by strict inclusion of their tags, as in distage. An activation is a value of the
   running program, built from enumerators or read from text (`parse_activation`).
@@ -193,10 +199,10 @@ example_shop "repo:nope"                            # unknown choice "nope" of t
 
 ## Using it
 
-The library is header-only and needs GCC 16 with `-std=c++26 -freflection`
-([docs/compiler-support.md](docs/compiler-support.md) says what was tried with which compiler, and
-what verification inside the compiler costs). The solver alone, `dicxx/solver/`, is C++23 and
-needs no reflection.
+The library is header-only and needs C++26: GCC 16 with `-std=c++26 -freflection`, or Clang 23
+with `-std=c++26` ([docs/compiler-support.md](docs/compiler-support.md) says what was tried with
+which compiler, and what verification inside the compiler costs). The solver alone,
+`dicxx/solver/`, is C++23 and needs no reflection.
 
 ```cmake
 add_subdirectory(dicxx)
@@ -206,6 +212,57 @@ target_link_libraries(app PRIVATE dicxx::dicxx)
 ```cpp
 #include "dicxx/dicxx.hpp"
 ```
+
+The CMake target asks the compiler whether it has static reflection and passes `-freflection` only
+then. `DICXX_NO_REFLECTION`, as a CMake option or as a macro, chooses the frontend without
+reflection for a compiler that has it.
+
+## Without static reflection
+
+Clang 23 knows no annotation and has no `^^`. The quickstart above compiles with it as it is; so
+does every program that says in these forms what the other frontend reads from annotations
+(`tests/core/doc/portable_short.inc`, compiled and run by every build):
+
+```cpp
+// An axis gets its name from a function beside the enumeration.
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+
+// A class says which constructor receives components, and which of them has a name.
+struct Replication {
+    using dicxx_inject = void(Database&, dicxx::NamedParameter<Database&, "replica">);
+
+    Replication(Database& primary, Database& replica) : text(primary.url + " -> " + replica.url) {}
+    explicit Replication(std::string text) : text(std::move(text)) {}
+
+    std::string text;
+};
+
+// The parameters of a function are named where the function is bound.
+inline std::string describe(const Replication& replication, const Database& replica) {
+    return replication.text + " (" + replica.url + ")";
+}
+
+constexpr dicxx::Module app() {
+    using namespace dicxx;
+    return module(make<Database>().from_value(Database{"primary"}),
+                  make<Database>().named("replica").tagged(Repo::prod).from_value(Database{"standby"}),
+                  make<Database>().named("replica").tagged(Repo::dummy).from_value(Database{"memory"}),
+                  make<Replication>(),
+                  make<std::string>().from<&describe>().annotate_arg(1, "replica"));
+}
+
+constexpr dicxx::StaticReport wiring = dicxx::verify_static(app, dicxx::Verification().roots<std::string>());
+static_assert(wiring.ok, wiring.message);
+```
+
+`verify_static` and `plan_static` work as with reflection; what they return keeps its text and its
+tables in itself, up to a capacity that a macro sets. What the second frontend cannot read at all
+is short: a parameter of a function has no name, two constructors with the same number of
+parameters are not told apart, an enumerator outside -128 to 127 is not found, and the choices of
+an axis stand in the order of their values. [docs/api.md](docs/api.md), "One source for both
+frontends", has the rules for a program that both compile, and
+[docs/reflection.md](docs/reflection.md) how the reading works and where it ends.
 
 ## Documentation
 
@@ -219,11 +276,11 @@ target_link_libraries(app PRIVATE dicxx::dicxx)
 - [docs/ownership.md](docs/ownership.md): what a parameter receives, what a provider may return,
   when a component is constructed and destroyed, and what the library does not guarantee.
 - [docs/reflection.md](docs/reflection.md): what is read from declarations, how a constructor is
-  chosen, and where reflection ends.
+  chosen, where reflection ends, and how the frontend without reflection reads.
 - [docs/design-decisions.md](docs/design-decisions.md): what was decided and rejected, what is not
   ported, and the known limits.
 - [docs/compiler-support.md](docs/compiler-support.md): compilers, flags, build configurations, the
-  limits of constant evaluation.
+  limits of constant evaluation, and what does not run without reflection.
 - [docs/upstream-reference.md](docs/upstream-reference.md): the revisions of the references, the
   language proposals, and what the probes showed about the compiler.
 - [docs/implementation-report.md](docs/implementation-report.md): what is done, what is not, and
@@ -240,14 +297,17 @@ adapted from: Gore (MIT) and izumi (BSD 2-Clause).
 
 ## Development
 
-`nix develop` provides the compiler, CMake and Ninja.
+`nix develop` provides GCC 16, CMake and Ninja, and Clang 23 as `clang++`.
 
 ```sh
 cmake --preset default && cmake --build --preset default && ctest --preset default
 cmake --preset sanitize && cmake --build --preset sanitize && ctest --preset sanitize
 cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan
+cmake --preset clang && cmake --build --preset clang && ctest --preset clang
 ```
 
 `default` is an optimised build; `sanitize` builds everything with AddressSanitizer and
-UndefinedBehaviorSanitizer, `tsan` with ThreadSanitizer; `debug` and `release` exist too.
-`nix build` builds and tests the library the way a consumer of the flake gets it.
+UndefinedBehaviorSanitizer, `tsan` with ThreadSanitizer; `debug` and `release` exist too. `clang`
+and `clang-sanitize` build with Clang 23, and `no-reflection` with GCC and the frontend that Clang
+gets. `nix build` builds and tests the library the way a consumer of the flake gets it, and
+`nix build .#clang` does the same with Clang.

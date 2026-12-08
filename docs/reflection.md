@@ -5,6 +5,9 @@ it generates from what it read, and where reflection ends and an explicit form t
 [compiler-support.md](compiler-support.md) lists the language facilities and their state in the
 compiler; the probes in `probes/` exercise each of them alone.
 
+A compiler without static reflection gets a second frontend, which reads less and has the
+application say the rest. The last part of this file, "Without static reflection", is about it.
+
 ## What is read
 
 | From | With | What |
@@ -118,6 +121,215 @@ outside does not include the library: `examples/shop/shop.hpp` does not.
 | a constructor template | not a candidate for the rule above | `constructor_with`, or a function |
 | a class with a private or protected constructor only | does not compile | a factory function that is a friend, bound with `from<&f>()` |
 
+## Without static reflection
+
+Clang 23 has no static reflection, and GCC 16 can be told to do without (`DICXX_NO_REFLECTION`).
+`dicxx/detail/config.hpp` chooses the frontend, and only the frontend differs: keys, providers,
+modules, planning, verification and provisioning are the same code for both. What follows is how
+the second frontend reads a declaration, and what it cannot read. [api.md](api.md), "One source for
+both frontends", says what an application writes so that both frontends read the same.
+
+### What is read, and how
+
+| From | How | What |
+| --- | --- | --- |
+| a function, `functoid<&f>()` | the type of the pointer, by template argument deduction; the name from what the compiler prints for the pointer | the types of its parameters, its return type, its qualified name. No names of parameters; `functoid<^^f>()` does not exist |
+| a closure or a function object, `functoid(callable)` | the type of `&T::operator()`, which is an expression only when the class has one call operator that is no template | parameters, return type, and whether it is called on a const object |
+| an aggregate | a structured binding that introduces a pack (P1061), `auto& [... members] = object;` | the types of its data members in declaration order; base classes are found by initialising them |
+| a class with the member alias `dicxx_inject` | the function type that the alias names | the parameter types of the constructor to use, and the names of the components |
+| any other class | constructing it from arguments that convert to anything, see below | the parameter types of its one constructor |
+| an enumeration used as an axis | what the compiler prints for every value from -128 to 127 as a template argument | its enumerators: values and identifiers |
+| every type | `__PRETTY_FUNCTION__` of a function template that has the type as its argument | its printed name |
+
+`tests/functoid/readers_test.cpp` and `tests/core/enumerators_test.cpp` hold every row, and every
+limit below. They are compiled with `DICXX_NO_REFLECTION` by every compiler, so GCC and Clang both
+run them; `probes/constructor_parameters.cpp` and `probes/declaration_readers.cpp` show the
+techniques without the library.
+
+### Which constructor
+
+1. what the class declares with the member alias `dicxx_inject`: a function type with the
+   parameter types of the constructor to use, and for an aggregate the types of its data members;
+2. else, for an aggregate, one component per data member, in declaration order; an aggregate with
+   base classes does not compile;
+3. else the one constructor that is found by trying: the class can be constructed from exactly one
+   number of arguments between 0 and `DICXX_CONSTRUCTOR_PARAMETERS_MAX` (16);
+4. else the class does not compile as a component, and the message names the forms that say what
+   was not read: `dicxx_inject`, `constructor_with<T, Ps...>()`, a function.
+
+```cpp
+struct Server {
+    using dicxx_inject = void(const Config&, dicxx::NamedParameter<Logger&, "audit">);
+
+    Server(const Config& config, Logger& audit);
+    explicit Server(int port);
+};
+```
+
+The alias is read by both frontends and comes before everything else, also before
+`[[=dicxx::inject]]`. `dicxx::NamedParameter<P, "name">` stands for a parameter of type `P` that
+receives the component of that name: what `[[=dicxx::named("name")]]` says on the parameter itself.
+With reflection a public constructor must be declared with exactly the parameter types of the
+alias. Without it the class must be constructible from them, which is less: a default argument may
+be left out of the alias, and a constructor that the class inherits counts. An alias that both
+frontends accept therefore has every parameter of a constructor that the class declares itself
+(`tests/functoid/injection_test.cpp`).
+
+`DICXX_NO_CONSTRUCTOR_DETECTION` switches step 3 off: a class that is no aggregate then declares
+`dicxx_inject` or is bound with a function.
+
+### How a constructor is found
+
+An argument that converts to a reference to anything fits every parameter:
+
+```cpp
+template <class T> struct AnyArgument {
+    template <class U> operator U&() && noexcept;    // fits "const Config&" with U = const Config, "Logger&" with U = Logger
+    template <class U> operator U&&() && noexcept;   // fits "Text&&"
+};
+```
+
+`T(AnyArgument<T>{}, AnyArgument<T>{})` is then a valid expression exactly when `T` has a
+constructor of two parameters, and the conversion that the compiler chooses for an argument is the
+type of the parameter. To learn which it chose, the conversion functions have an exception
+specification that the compiler evaluates only for the function that overload resolution selected,
+and evaluating it instantiates a class template that defines a friend function whose return type
+is the type converted to. The reader then asks for the return type of that function. The technique
+is known as friend injection (the next section).
+
+What it cannot tell, each with what happens instead:
+
+| Declaration | Read as | Test |
+| --- | --- | --- |
+| a parameter taken by value, `Service(Config config)` | `Config&`: the conversion that is chosen is the one to an lvalue. The component is the same and it is copied all the same, by the constructor | `a_parameter_taken_by_value_is_read_as_a_reference_and_receives_a_copy` |
+| a parameter taken by value whose type cannot be copied | no constructor is found; with reflection the library says that the type cannot be copied | `functoid.readers.misuse.value_that_cannot_be_copied` |
+| a parameter taken by value whose type is constructible from anything (`std::optional`, `std::any`, `std::variant`) | no constructor is found, or the parameter is seen to be made in several ways and the class is refused | `functoid.readers.misuse.variant_by_value` |
+| two constructors with the same number of parameters | no constructor is found: the construction is ambiguous | `functoid.readers.misuse.same_number_of_parameters` |
+| two constructors with different numbers of parameters, or one with a default argument | "several constructors": the two cases are not told apart | `functoid.readers.misuse.default_argument` |
+| a private or protected constructor | not seen | `functoid.readers.misuse.private_constructor` |
+| a constructor template | one that takes `T&&` or `const T&` is recognised and left aside, as reflection leaves it aside; one that takes `T&` is not seen | `functoid.readers.misuse.constructor_template` |
+| more than 16 parameters | not tried | `readers_test.cpp`, `Seventeen` |
+| a constructor that the class inherits; a constructor template with an empty pack; parameters before an ellipsis | found, where reflection finds none | `readers_test.cpp`, `Inheriting`, `PackOfReferences`, `WithAnEllipsis` |
+
+In every row the class compiles in both frontends once it declares `dicxx_inject`.
+
+### Friend injection
+
+The reader defines a friend function in one instantiation of a template and looks for it from
+another place. The committee has an open issue against such code, Core issue 2118, "Stateful
+metaprogramming via friend injection" (opened by Richard Smith on 27 April 2015;
+<https://cplusplus.github.io/CWG/issues/2118.html>, read on 8 December 2026 in revision 121b of the
+issues list): "Defining a friend function in a template, then referencing that function later
+provides a means of capturing and retrieving metaprogramming state. This technique is arcane and
+should be made ill-formed." The notes of the meeting of May 2015 say: "CWG agreed that such
+techniques should be ill-formed, although the mechanism for prohibiting them is as yet
+undetermined." The issue is still open, and Clang 23 and GCC 16 both accept the code.
+
+What follows from that for the library:
+
+- Only step 3 of the rule above depends on it. Functions, closures, aggregates, enumerations and
+  everything that `dicxx_inject` says are read without it.
+- If a compiler refuses it one day, `DICXX_NO_CONSTRUCTOR_DETECTION` is the library without it, and
+  a build with that macro is part of the tests (`functoid.readers.misuse.control_without_detection`
+  and `functoid.readers.misuse.constructor_not_declared`).
+- What is noted is no state that changes: for a class, a number of arguments and a position there
+  is one type, the same in every translation unit and in every order of instantiation. An
+  argument that is converted in several ways on its way into one parameter (a `std::variant` taken
+  by value tries what the argument converts to) is the exception, and such a class is refused.
+- GCC warns about a friend that is no template (`-Wnon-template-friend`) and about a function that
+  is looked for before it is defined (`-Wsfinae-incomplete`); the header silences both for these
+  declarations.
+
+Static reflection is the facility that makes the technique unnecessary, and the frontend with
+reflection does not use it.
+
+### Functions and function objects
+
+The parameters of a function have no names here, and neither have those of a closure: there is no
+annotation to read. `annotate_arg`, `annotate_type` and `annotate_all` name them where the function
+is bound, in both frontends.
+
+| Call operator | What happens | Test |
+| --- | --- | --- |
+| one, `const` or static, also inherited | read | `a_function_object_is_read_from_its_call_operator` |
+| one that is not `const`, or for rvalues only | refused in the words of the other frontend | `functoid.misuse.mutable_lambda` |
+| a template (a generic lambda) | refused in the words of the other frontend | `functoid.misuse.generic_lambda` |
+| several; a template that takes a value | refused: "several call operators, or a call operator template that is not recognised as one" | `functoid.readers.misuse.several_call_operators` |
+| one beside a template | refused as a template; reflection reads the one | `functoid.readers.misuse.function_beside_a_template` |
+| `volatile`, or with an ellipsis | refused: "of a form that is not read" | `functoid.readers.misuse.volatile_call_operator` |
+| none or several of a `final` class | refused with one message for both: nothing can be derived from the class to tell them apart | `functoid.readers.misuse.call_operators_of_a_final_class` |
+
+`functoid<R(Ps...)>(callable)` declares the signature in every refused case, as it does with
+reflection.
+
+### Enumerations
+
+The enumerators of an enumeration `E` are found by instantiating a function template with every
+value of a range as its argument and reading what the compiler calls the instantiation: for the
+value of an enumerator it writes the enumerator, `Mode::prod`, and for any other value a cast,
+`(Mode)7`.
+
+| | With reflection | Without |
+| --- | --- | --- |
+| which enumerators | all | those with a value from `DICXX_ENUMERATOR_MIN` to `DICXX_ENUMERATOR_MAX`, -128 to 127 unless the macros say otherwise; an enumerator outside is no choice |
+| the order of the choices | of the declaration | of the values |
+| two enumerators with one value | refused as an axis | one choice, with the name that the compiler prints: the first |
+| another name for the axis or a choice; an enumerator that is no choice | `[[=dicxx::named("...")]]`, `[[=dicxx::no_choice]]`, or an `AxisDeclaration` | an `AxisDeclaration` |
+| where the axis is declared, for messages | the enumeration | its `AxisDeclaration`, or nowhere |
+| cost for the compiler | about 0.08 s per enumeration | about 0.2 s per enumeration with the default range: one instantiation per value |
+
+```cpp
+enum class Repo { prod, dummy, count };
+constexpr auto dicxx_axis(Repo) {
+    return dicxx::AxisDeclaration<Repo>().named("repo").choice(Repo::dummy, "memory").no_choice(Repo::count);
+}
+```
+
+`dicxx_axis` is found by argument-dependent lookup: it stands in the namespace of the enumeration,
+or is a friend of the class that the enumeration is a member of, and must be declared before the
+enumeration is first used as an axis. Both frontends read it, and with reflection it comes before
+the annotations (`tests/core/axis_declaration_test.cpp`). The two costs were measured on 20
+enumerations of three enumerators in one translation unit, each used as an axis (Clang 23.1.5:
+6.4 s against 2.3 s without them; GCC 16.2 with `DICXX_NO_REFLECTION`: 5.5 s against 1.7 s; with
+reflection 3.8 s against 2.2 s; single runs on a shared machine, 8 December 2026).
+
+### Names and identity of types
+
+The name of a type is what the compiler prints for it in `__PRETTY_FUNCTION__`
+(`detail/printed.hpp`). GCC prints there what `std::meta::display_string_of` gives, so one compiler
+has the same names in both frontends. Clang spells differently; its names are brought to those of
+GCC where that costs little (`const Server&` for `const Server &`, `{anonymous}` for `(anonymous
+namespace)`, `int(Server&)` for `int (Server &)`, `std::string`), and stay different for closures
+(`(lambda at file.cpp:3:9)` against `<lambda(int)>`), the integer types (`unsigned long` against
+`long unsigned int`), arrays, pointers that are const, and types that are local to a function.
+`tests/functoid/type_name_test.cpp` has the list, with both spellings. A name is for people and
+never an identity, in either frontend.
+
+The identity of a type is the address of one static object per type when the program runs, as with
+reflection. During constant evaluation GCC tells types apart by throwing and catching (P3068), in
+both frontends. Clang 23 has no exceptions during constant evaluation and compares the addresses
+there too, which it accepts with and without the sanitizers (`probes/classic_identity.cpp`).
+
+### What the compiler keeps
+
+`verify_static`, `roles::check_static` and `plan_static` return what the compiler computed, and
+with reflection it lives in static storage that `std::define_static_string` and
+`std::define_static_array` make (P3491). Without them it lives in the value that is returned:
+
+- a `StaticReport` has its message in itself, a text of at most `DICXX_STATIC_REPORT_CAPACITY`
+  characters (4096). It has `data()` and `size()`, which is what `static_assert` asks of a message,
+  converts to a `std::string_view` and compares with one. A report that is longer is cut, and its
+  last line says how long it was (`tests/core/static_capacity_test.cpp`,
+  `core.static_capacity.report_cut`);
+- a `StaticPlan` has its tables in itself: `DICXX_STATIC_PLAN_CAPACITY` numbers, types and
+  characters of names (4096 of each; five components took 114 numbers and 33 types). A plan that
+  needs more is not made: it is not `ok()`, and its message says what it needs
+  (`core.static_capacity.plan`).
+
+The message is no `std::string_view` into the report, although Clang would accept that: GCC does
+not let a constant be read that a function returned and that points into itself
+(`probes/self_reference.cpp`).
+
 ## What the compiler taught
 
 Things that were found by trying and that shape the code; each has a probe or a test.
@@ -142,3 +354,22 @@ Things that were found by trying and that shape the code; each has a probe or a 
 - Under `-fsanitize=undefined` the addresses of static objects cannot be compared during constant
   evaluation. See "Type identity" in [design-decisions.md](design-decisions.md) and
   `probes/static_addresses.cpp`.
+
+And without reflection:
+
+- GCC leaves the namespace of the function itself out of the names that it writes in
+  `__PRETTY_FUNCTION__`: asked in `dicxx::detail`, it calls `dicxx::detail::StateOf<int>`
+  `StateOf<int>`. The functions that are asked have a namespace to themselves
+  (`probes/classic_identity.cpp`).
+- Clang instantiates a `constexpr` function template where it is first used, with the definition
+  that it has seen by then, and calls the function undefined in a constant expression when the
+  definition came later. GCC instantiates it when the constant expression needs it
+  (`probes/constexpr_template_definition.cpp`).
+- GCC 16.2 warns that a text has no end when its length is taken from the middle of an array of
+  characters that a constant evaluation filled (`-Wstringop-overread`, with optimisation). The
+  array ends with a null character and the length that the program computes is right. An
+  identifier is copied out of the name it stands in for that reason
+  (`probes/constant_text_length.cpp`).
+- Clang names a closure by its file, with the directory as the compiler was given it. A build
+  that compares such names takes the directory out with `-fmacro-prefix-map`
+  (`cmake/DicxxTesting.cmake`).

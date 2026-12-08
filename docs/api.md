@@ -41,6 +41,14 @@ enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
 enum class Mode { test, live };
 ```
 
+An annotation needs static reflection. A function `dicxx_axis` beside the enumeration says the
+same for every compiler, see "One source for both frontends" below:
+
+```cpp
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+```
+
 | | |
 | --- | --- |
 | `Repo::prod` | converts to a `Choice` wherever one is expected |
@@ -48,6 +56,7 @@ enum class Mode { test, live };
 | `Activation{Repo::prod, Mode::test}` | a choice on some or all axes; `.with(choice)`, `.to_string()` |
 | `parse_activation<Repo, Mode>("repo:dummy Mode:live")` | an activation read from text: `std::expected<Activation, std::string>` |
 | `[[=dicxx::no_choice]]` on an enumerator | the enumerator is not a choice of the axis |
+| `AxisDeclaration<E>().named("n").choice(e, "n").no_choice(e)`, returned by `dicxx_axis(E)` | the same without annotations: the name of the axis, the name of a choice, an enumerator that is no choice |
 
 ## Definitions and modules
 
@@ -111,6 +120,10 @@ static_assert(wiring.ok, wiring.message);
 The compiler evaluates `app()` and runs the verifier on it: every permitted activation gives a
 plan for the roots, or the program does not compile and the message is the report. At run time
 the same function is `verify(module, verification)` and returns a `Report`.
+
+`StaticReport::message` is a `std::string_view` with static reflection. Without it the report
+keeps its text in itself, and the message is that text: it converts to a `std::string_view`, so
+`std::string_view(wiring.message)` is what both compile where the message is printed or searched.
 
 | `Verification()` | |
 | --- | --- |
@@ -178,14 +191,135 @@ everywhere they take functions.
 
 | | |
 | --- | --- |
-| `functoid<&f>()`, `functoid<^^f>()` | from a function, with its declaration |
+| `functoid<&f>()`, `functoid<^^f>()` | from a function, with its declaration; the second form needs static reflection |
 | `functoid(callable)` | from a closure, a function object or a pointer to a function |
 | `functoid<R(Ps...)>(callable)` | from a generic or overloaded callable, the signature declared |
-| `constructor<T>()`, `constructor_with<T, Ps...>()` | from a class |
+| `constructor<T>()`, `constructor_with<T, Ps...>()` | from a class: by its `dicxx_inject`, its data members or its one constructor; by the constructor that takes `Ps` |
 | `pure(value)`, `reference(object)`, `identity<T>()` | a constant, a borrowed object, the component itself |
 | `.map(f)`, `.map2(other, f)`, `.zip(other)`, `.ap(other)`, `.flat_ap(other)` | composition; the result needs what both need |
 | `.add_dependency<T>()`, `.annotate_arg(i, "n")`, `.annotate_type<P>("n")`, `.annotate_all<P>("n")` | changes of what is needed |
 | `.provider()` | the description: `params()`, `result()`, `name()`, `to_string()` |
+
+## One source for both frontends
+
+The library reads the declarations of an application with static reflection where the compiler has
+it (GCC 16), and with a second frontend where it has none (Clang 23).
+[reflection.md](reflection.md) says how each of them reads. What the second cannot read, an
+application says in a form that both read. An application that keeps to the forms of this section
+compiles with both and means the same to both: the same keys, the same names, the same order of
+choices, the same plans. The code is that of `tests/core/portable_test.cpp`, which every build
+compiles, with whichever frontend it has, and holds to one set of expectations.
+
+Axes:
+
+```cpp
+// An axis is an enumeration. Its choices are the enumerators in the order of their values, which
+// is the order of their declaration unless the values say otherwise: the values of a portable
+// axis go up, and lie between -128 and 127.
+enum class Mode { test, live };
+
+// dicxx_axis, a function beside the enumeration, says what an annotation would say: another name
+// for the axis, another name for a choice, and an enumerator that is no choice.
+enum class Repo { prod, dummy, count };
+constexpr auto dicxx_axis(Repo) {
+    return dicxx::AxisDeclaration<Repo>().named("repo").choice(Repo::dummy, "memory").no_choice(Repo::count);
+}
+```
+
+Classes:
+
+```cpp
+// A class with one public constructor that takes its components by reference or by pointer is
+// read as it is, by both frontends.
+struct Postgres : Repository {
+    Postgres(const Config& config, Logger& log) : text(log.prefix + " postgres at " + config.url) {}
+    std::string describe() const override { return text; }
+    std::string text;
+};
+
+// A class says which constructor receives components when it has several, when one has a default
+// argument, when a parameter is taken by value, or when a component has a name. The member alias
+// dicxx_inject is a function type with exactly the parameter types of that constructor;
+// dicxx::NamedParameter<P, "name"> stands for a parameter P that receives the component "name".
+struct Mailer {
+    using dicxx_inject = void(Logger&, dicxx::NamedParameter<const std::string&, "sender">, int);
+
+    Mailer(Logger& log, const std::string& sender, int retries = 3)
+        : text(log.prefix + " mail from " + sender + ", " + std::to_string(retries) + " tries") {}
+    explicit Mailer(std::string text) : text(std::move(text)) {}
+
+    std::string text;
+};
+
+// An aggregate is made from one component per data member, in their order. Its alias repeats the
+// types of the members and has no other use than to name components.
+struct Limits {
+    using dicxx_inject = void(dicxx::NamedParameter<int, "retries">, const Config&);
+
+    int retries;
+    const Config& config;
+};
+```
+
+The module, and its verification by the compiler:
+
+```cpp
+// The parameters of a function have no names that both frontends read: the binding names them.
+inline std::string sender_of(const Config& config, const std::string& host) { return host + "@" + config.url; }
+
+constexpr dicxx::Module app() {
+    using namespace dicxx;
+    return module(
+        make<Config>().from_value(Config{}),
+        make<Logger>().from_value(Logger{}),
+        make<Repository>().tagged(Repo::prod).from<Postgres>(),
+        make<Repository>().tagged(Repo::dummy).from<InMemory>(),
+        make<std::string>().named("host").from_value(std::string("shop")),
+        make<std::string>().named("sender").from<&sender_of>().annotate_arg(1, "host"),
+        make<int>().named("retries").tagged(Mode::test).from_value(1),
+        make<int>().named("retries").tagged(Mode::live).from_value(5),
+        make<int>().from_value(2),
+        make<Mailer>(),
+        make<Limits>(),
+        make<Service>());
+}
+
+// Every assembly is verified by the compiler. The report is a constexpr variable; where its text
+// is needed as a std::string_view, it is converted to one.
+constexpr dicxx::StaticReport wiring = dicxx::verify_static(app, dicxx::Verification().roots<Service>());
+static_assert(wiring.ok, wiring.message);
+static_assert(std::string_view(wiring.message).starts_with("verification passed"));
+```
+
+A function that is run with components:
+
+```cpp
+// A closure names its parameters with annotate_arg, also where it is run with components.
+auto described = dicxx::Injector().run(app(), dicxx::Activation{Repo::dummy, Mode::live},
+                                       dicxx::functoid([](Service& service, int retries) {
+                                           return service.describe() + ", " + std::to_string(retries) + " retries";
+                                       }).annotate_arg(1, "retries"));
+```
+
+The rules, in one place:
+
+| Where | Write | Why: without static reflection |
+| --- | --- | --- |
+| an axis | enumerators whose values go up in the order of their declaration, each value once, all from -128 to 127 | the choices are found by their values and stand in that order; a value outside the range is not found (`DICXX_ENUMERATOR_MIN` and `DICXX_ENUMERATOR_MAX` move the range, for every translation unit alike); of two enumerators with one value one is seen |
+| the name of an axis or of a choice, an enumerator that is no choice | `dicxx_axis`, and no `[[=dicxx::named]]` or `[[=dicxx::no_choice]]` | an annotation is no syntax that the compiler knows |
+| a class with one public constructor that takes references or pointers | nothing | it is read as it is |
+| any other class: several constructors, a default argument, a parameter taken by value, a constructor template, a constructor that is inherited | `using dicxx_inject = void(...);` with exactly the parameter types of one public constructor that the class declares itself; or a binding with `constructor_with<T, Ps...>()` or with a function | the constructor is not found, or it is found where reflection finds none |
+| a component with a name | `dicxx::NamedParameter<P, "name">` in `dicxx_inject`; `.annotate_arg(i, "name")` or `.annotate_type<P>("name")` on a binding or a functoid | the parameters of a function, a closure and a constructor carry no annotation |
+| a function | `functoid<&f>()`, `.from<&f>()` | `functoid<^^f>()` is reflection |
+| a function object | one call operator that is `const` and no template, and no other member of that name | a call operator beside a template is not read; none and several of a `final` class are not told apart |
+| the report of `verify_static` or `roles::check_static` | `constexpr auto wiring = ...; static_assert(wiring.ok, wiring.message);`, and `std::string_view(wiring.message)` where the message is printed or searched | the message is a text in the report, of at most `DICXX_STATIC_REPORT_CAPACITY` characters (4096); a longer report is cut and says so |
+| a plan by the compiler | `plan_static`, as with reflection | the plan keeps its tables in itself; one that needs more than `DICXX_STATIC_PLAN_CAPACITY` entries (4096) is not made and says what it needs |
+| a text that a test expects | no name of a closure, of an integer type other than `int`, or of a type that is local to a function | the compilers spell these differently, with either frontend |
+| the build | one frontend for every translation unit of a program; for Clang `-fconstexpr-steps` where the compiler verifies a large module | [compiler-support.md](compiler-support.md) has the numbers |
+
+What such a program does not use is what only reflection has: `[[=dicxx::named]]`,
+`[[=dicxx::inject]]`, `[[=dicxx::no_choice]]` and `functoid<^^f>()`. Everything else of this
+document is the same for both frontends.
 
 ## For those who know distage or Gore
 

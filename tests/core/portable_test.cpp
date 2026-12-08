@@ -1,8 +1,8 @@
-// One source for both frontends: what docs/api.md shows of an application that a compiler with
-// static reflection and one without both compile, and that means the same to both. The pieces
-// are the files of doc/ that the document quotes word for word (the build checks that: the test
-// docs.api.quotes); they are compiled here, by whichever frontend the build has, and every
-// expectation of this file is one text for both.
+// One source for both frontends: what docs/api.md and README.md show of an application that a
+// compiler with static reflection and one without both compile, and that means the same to both.
+// The pieces are the files of doc/ that the documents quote word for word (the build checks that:
+// the tests docs.api.quotes and readme.quotes.portable); they are compiled here, by whichever
+// frontend the build has, and every expectation of this file is one text for both.
 #define DICXX_TEST_MAIN
 #include "support/testing.hpp"
 
@@ -45,6 +45,17 @@ struct Service {
 #include "core/doc/portable_module.inc"
 
 }  // namespace portable
+
+// what README.md shows
+namespace brief {
+
+struct Database {
+    std::string url;
+};
+
+#include "core/doc/portable_short.inc"
+
+}  // namespace brief
 
 namespace {
 
@@ -101,6 +112,19 @@ TEST(the_application_runs_the_same_with_both_frontends) {
 #include "core/doc/portable_run.inc"
     REQUIRE(described.has_value());
     CHECK_EQ(*described, "memory; log mail from shop@db.internal, 2 tries, 5 retries");
+}
+
+TEST(the_short_application_of_the_readme) {
+    CHECK_EQ(Axis<brief::Repo>().name(), "repo");
+    CHECK_EQ(constructor<brief::Replication>().provider().to_string(),
+             "brief::Replication(brief::Database, brief::Database@replica) -> brief::Replication");
+    auto told = Injector().run(brief::app(), Activation{brief::Repo::prod}, [](const std::string& text) { return text; });
+    REQUIRE(told.has_value());
+    CHECK_EQ(*told, "primary -> standby (standby)");
+    told = Injector().run(brief::app(), Activation{brief::Repo::dummy}, [](const std::string& text) { return text; });
+    REQUIRE(told.has_value());
+    CHECK_EQ(*told, "primary -> memory (memory)");
+    CHECK(brief::wiring.ok);
 }
 
 TEST(the_report_of_the_compiler_is_the_report_of_the_program) {
