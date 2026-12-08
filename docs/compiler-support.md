@@ -22,7 +22,7 @@ application declares the rest ([reflection.md](reflection.md), "Without static r
 | Clang 21.1.8 with the same library | not tried apart | but for one test: Clang 21 prints a pointer to a member without the namespace of its class, `int Outer::*`, where `tests/functoid/type_name_test.cpp` expects `int app::Outer::*`, and that program does not build | the same: 213 of 214 tests passed |
 | Clang 23.1.5 with the standard library of LLVM 23.1.5 (libc++), `-std=c++26` | yes | yes, with the frontend without reflection | the suite in the configurations `clang-libcxx` and `clang-libcxx-sanitize`; `nix build .#clang-libcxx` |
 | Clang 23.1.5 with the standard library of GCC 13.5.0 | yes | yes, with the frontend without reflection; two example programs print with `<print>`, which that library does not have, and are not built | the suite in the configuration `clang-libstdcxx13`; `nix build .#clang-libstdcxx13` |
-| Clang 23.1.5 with the standard libraries of GCC 14.4.0 and of GCC 15.3.0 | yes | yes, with the frontend without reflection | the suite, built and run once by hand on 8 December 2026 with a driver for each library ("Standard libraries" below): 221 tests with each, all passed; not part of the suite |
+| Clang 23.1.5 with the standard libraries of GCC 14.4.0 and of GCC 15.3.0 | yes | yes, with the frontend without reflection | the suite, built and run once by hand on 8 December 2026 with a driver for each library ("Standard libraries" below): 232 tests with each, all passed; not part of the suite |
 | GCC 15.3.0 and GCC 14.4.0, `-DDICXX_NO_REFLECTION` | not tried apart | no: neither has a structured binding that introduces a pack (P1061), and `dicxx/version.hpp` stops with an `#error` that says so | the same, one commit earlier |
 | GCC 16.2.0, `-std=c++23` | yes | no: it needs C++26 | `tests/solver/standalone.cpp`, part of the suite |
 | GCC 13.3.0, `-std=c++23` | yes | no | `tests/solver/standalone.cpp`, compiled and run by hand on Ubuntu 24.04 on 7 December 2026; not part of the suite |
@@ -123,8 +123,9 @@ standard library of GCC is in a program that is built with it (`ldd`).
   it is another one no diagnostic says so: [reflection.md](reflection.md), "What the detection
   cannot see".
 - **Sanitizers.** `-fsanitize=address,undefined` and `-fsanitize=thread` are supported and are
-  part of how the library is tested (`sanitize`, `tsan` and `clang-sanitize` below). Under
-  AddressSanitizer the library tells the sanitizer which bytes of a locator hold a live component.
+  part of how the library is tested (`sanitize`, `tsan`, `clang-sanitize` and
+  `clang-libcxx-sanitize` below). Under AddressSanitizer the library tells the sanitizer which
+  bytes of a locator hold a live component.
   Under `-fsanitize=undefined` GCC refuses comparisons of addresses of static objects during
   constant evaluation; the library is written for that (see "What the probes showed" in
   upstream-reference.md). Clang accepts them with and without the sanitizers.
@@ -411,18 +412,22 @@ same flag, so that a small change of the application does not stop its build
 (`dicxx_constexpr_steps` in `cmake/DicxxTesting.cmake`). Everything else compiles with the default.
 
 How many steps an evaluation takes depends on the standard library too: the same text and the
-same list are other code in each. Seven of these translation units were measured in the same way
-with the two other standard libraries of the presets, on 8 December 2026:
+same list are other code in each. The table above is the standard library of GCC 16. Seven of its
+translation units were measured in the same way with the two other standard libraries of the
+presets, on 8 December 2026:
 
-| Translation unit | Standard library of GCC 16 | of LLVM 23 | of GCC 13 |
-| --- | ---: | ---: | ---: |
-| `tests/solver/constexpr_test.cpp` | 2,818,048 | 3,604,480 | 2,490,368 |
-| `tests/core/static_verify_test.cpp` | 1,769,472 | 2,457,600 | 1,474,560 |
-| `examples/shop/launcher.cpp` | 933,888 | 1,277,952 | 802,816 |
-| `tests/roles/check_test.cpp` | 475,136 | 630,784 | 405,504 |
-| `tests/core/static_plan_shape_test.cpp` | 458,752 | 696,320 | 385,024 |
-| `examples/shop/main.cpp` | 393,216 | 565,248 | not built |
-| `examples/quickstart/main.cpp` | 116,736 | 155,648 | not built |
+| Translation unit | Standard library of LLVM 23 | of GCC 13 |
+| --- | ---: | ---: |
+| `tests/solver/constexpr_test.cpp` | 3,604,480 | 2,490,368 |
+| `tests/core/static_verify_test.cpp` | 2,457,600 | 1,474,560 |
+| `examples/shop/launcher.cpp` | 1,277,952 | 802,816 |
+| `tests/roles/check_test.cpp` | 630,784 | 405,504 |
+| `tests/core/static_plan_shape_test.cpp` | 696,320 | 385,024 |
+| `examples/shop/main.cpp` | 565,248 | not built |
+| `examples/quickstart/main.cpp` | 155,648 | not built |
+
+The seven were measured once more with the standard library of GCC 16 on that day: six gave the
+number of the table above, and the launcher of the shop 933,888, within the 2 % of the search.
 
 With the standard library of LLVM an evaluation took 1.3 to 1.5 times as many steps as with that
 of GCC 16, and with that of GCC 13 about a seventh fewer. The check of the launcher of the shop
