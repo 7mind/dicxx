@@ -7,6 +7,8 @@ struct Database {
 // ends.
 class Postgres : public Database {
   public:
+    using dicxx_inject = void(dicxx::roles::Output);
+
     explicit Postgres(dicxx::roles::Output out) : Database{"postgres"}, out_(out) {
         out_.print("connect to postgres\n");
     }
@@ -21,6 +23,8 @@ class Postgres : public Database {
 // Migrate is a task: start does the work and returns.
 class Migrate {
   public:
+    using dicxx_inject = void(Database&, dicxx::roles::Output);
+
     Migrate(Database& database, dicxx::roles::Output out) : database_(database), out_(out) {}
 
     std::expected<void, std::string> start(const dicxx::cli::EntrypointArgs& args) {
@@ -44,6 +48,8 @@ constexpr dicxx::cli::ArgDef listen() {
 // Api is a service: start returns once the service runs, with what stops it.
 class Api {
   public:
+    using dicxx_inject = void(Database&, dicxx::roles::Output);
+
     Api(Database& database, dicxx::roles::Output out) : database_(database), out_(out) {}
 
     std::expected<dicxx::roles::Stop, std::string> start(const dicxx::cli::EntrypointArgs& args) {

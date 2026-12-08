@@ -6,8 +6,10 @@
 //     scene  managed | provided  the data directory is created and removed by the application,
 //                                or given to it
 //
-// Nothing in this file knows about dependency injection: it does not include the library.
-// module.hpp says how the classes fit together under each choice.
+// This file does not include the library. A class that the library constructs says with the
+// member alias dicxx_inject which constructor receives components: without static reflection the
+// library reads no constructor that is not declared to it, and with static reflection the alias
+// is optional. module.hpp says how the classes fit together under each choice.
 #pragma once
 
 #include <chrono>
@@ -84,6 +86,8 @@ class OrderRepository {
 // MemoryRepository keeps orders in memory.
 class MemoryRepository final : public OrderRepository {
   public:
+    using dicxx_inject = void();
+
     std::expected<void, Error> save(const Order& order) override {
         orders_[order.id] = order;
         return {};
@@ -106,6 +110,8 @@ struct DataDir {
 // object and removed with it.
 class TempDataDir : public DataDir {
   public:
+    using dicxx_inject = void(const Logger&);
+
     explicit TempDataDir(const Logger& log) : log_(log) {
         std::string name = (std::filesystem::temp_directory_path() / "shop-orders-XXXXXX").string();
         if (::mkdtemp(name.data()) == nullptr) {
@@ -138,6 +144,8 @@ inline std::expected<DataDir, Error> existing_data_dir(const std::string& path) 
 // FileRepository keeps every order in a file of its own.
 class FileRepository final : public OrderRepository {
   public:
+    using dicxx_inject = void(const DataDir&);
+
     explicit FileRepository(const DataDir& dir) : dir_(dir.path) {}
 
     std::expected<void, Error> save(const Order& order) override {
@@ -203,6 +211,8 @@ class HttpClient {
 // HttpGateway charges through a payment service.
 class HttpGateway final : public PaymentGateway {
   public:
+    using dicxx_inject = void(std::string, HttpClient&);
+
     HttpGateway(std::string url, HttpClient& client) : url_(std::move(url)), client_(client) {}
 
     std::expected<std::string, Error> charge(const std::string& customer, int amount) override {
@@ -236,6 +246,8 @@ class HttpGateway final : public PaymentGateway {
 // RecordingGateway charges nobody and remembers what it was asked to charge.
 class RecordingGateway final : public PaymentGateway {
   public:
+    using dicxx_inject = void();
+
     std::expected<std::string, Error> charge(const std::string& customer, int amount) override {
         charges.push_back(std::format("{}:{}", customer, amount));
         return std::format("recorded-{}", charges.size());
@@ -257,6 +269,8 @@ class Clock {
 
 class SystemClock final : public Clock {
   public:
+    using dicxx_inject = void();
+
     Time now() const override { return std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()); }
 };
 
@@ -295,6 +309,8 @@ using ReceiptPrinter = std::function<Receipt(Order, std::string)>;
 // OrderService takes orders.
 class OrderService {
   public:
+    using dicxx_inject = void(OrderRepository&, PaymentGateway&, ReceiptPrinter);
+
     OrderService(OrderRepository& repository, PaymentGateway& gateway, ReceiptPrinter receipt)
         : repository_(repository), gateway_(gateway), receipt_(std::move(receipt)) {}
 
@@ -375,6 +391,8 @@ inline RequestLog make_request_log(const Logger& log, const Request& request) {
 // its logger; the service behind it is shared.
 class OrderHandler {
   public:
+    using dicxx_inject = void(const Request&, const RequestLog&, OrderService&);
+
     OrderHandler(const Request& request, const RequestLog& log, OrderService& service)
         : request_(request), log_(log.log), service_(service) {}
 

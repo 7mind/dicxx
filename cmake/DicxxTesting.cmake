@@ -3,6 +3,20 @@
 # Warnings are errors for the code of this repository; a consumer of the library is not affected.
 add_library(dicxx_warnings INTERFACE)
 target_compile_options(dicxx_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
+
+# The suite is built with DICXX_CONSTRUCTOR_DETECTION, which a user of the frontend without
+# static reflection does not have unless he asks for it. The fixtures of the suite are those of
+# the frontend with reflection: their classes say nothing about their constructors, and they are
+# what tests the detection. With static reflection the macro changes nothing.
+#
+# What tests the default is built as a user builds, without the macro: a target with the property
+# DICXX_WITHOUT_DETECTION (dicxx_without_detection(<target>...)), and a compile-failure test with
+# the keyword WITHOUT_DETECTION. Everything else that links dicxx_warnings gets the macro here.
+target_compile_definitions(dicxx_warnings INTERFACE
+    $<$<NOT:$<BOOL:$<TARGET_PROPERTY:DICXX_WITHOUT_DETECTION>>>:DICXX_CONSTRUCTOR_DETECTION>)
+function(dicxx_without_detection)
+    set_target_properties(${ARGN} PROPERTIES DICXX_WITHOUT_DETECTION ON)
+endfunction()
 if(DICXX_SANITIZE)
     target_compile_options(dicxx_warnings INTERFACE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
     target_link_options(dicxx_warnings INTERFACE -fsanitize=address,undefined)
@@ -55,11 +69,15 @@ endfunction()
 # the choice of the frontend says with FRONTEND what the compiler is given instead; NONE is nothing.
 function(dicxx_add_compile_failure_test)
     # PARSE_ARGV keeps an argument with a semicolon whole; ${ARGN} would split it into a list
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "NAME;SOURCE;EXPECT" "DEFINITIONS;FRONTEND")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "WITHOUT_DETECTION" "NAME;SOURCE;EXPECT" "DEFINITIONS;FRONTEND")
     if(NOT ARG_NAME OR NOT ARG_SOURCE OR NOT ARG_EXPECT)
         message(FATAL_ERROR "dicxx_add_compile_failure_test needs NAME, SOURCE and EXPECT")
     endif()
     set(definitions "")
+    if(NOT ARG_WITHOUT_DETECTION)
+        # as the rest of the suite, see dicxx_warnings
+        list(APPEND definitions "-DDICXX_CONSTRUCTOR_DETECTION")
+    endif()
     foreach(definition IN LISTS ARG_DEFINITIONS)
         list(APPEND definitions "-D${definition}")
     endforeach()

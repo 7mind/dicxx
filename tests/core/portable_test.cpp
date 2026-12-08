@@ -3,46 +3,21 @@
 // The pieces are the files of doc/ that the documents quote word for word (the build checks that:
 // the tests docs.api.quotes and readme.quotes.portable); they are compiled here, by whichever
 // frontend the build has, and every expectation of this file is one text for both.
+//
+// The program is built as a reader of the documents builds it, without
+// DICXX_CONSTRUCTOR_DETECTION (CMakeLists.txt): without static reflection no constructor is looked
+// for, and every class of this file that is no aggregate declares the constructor that receives
+// components. What the library reads when it is asked to look for a constructor, and where that
+// differs from static reflection, is the subject of detection_test.cpp.
 #define DICXX_TEST_MAIN
 #include "support/testing.hpp"
 
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "dicxx/dicxx.hpp"
-
-// Classes that say nothing about themselves: one public constructor, or an aggregate. Both
-// frontends read them as they are, each in its own way, and must read the same.
-namespace plain {
-
-struct Config {
-    int port = 8080;
-};
-struct Logger {};
-
-struct ByReference {
-    ByReference(Config&, const Logger&) {}
-};
-struct ByPointer {
-    ByPointer(Config*, const Logger*) {}
-};
-struct ByValue {
-    ByValue(Config, std::optional<int>) {}
-};
-// a reference to a pointer: the component is the pointer itself
-struct ByHandle {
-    explicit ByHandle(Config* const&) {}
-};
-struct Wiring {
-    Config& config;
-    const Logger* log;
-    int retries;
-};
-
-}  // namespace plain
 
 namespace portable {
 
@@ -56,15 +31,14 @@ struct Repository {
     virtual ~Repository() = default;
     virtual std::string describe() const = 0;
 };
-struct InMemory : Repository {
-    std::string describe() const override { return "memory"; }
-};
 
 #include "core/doc/portable_axis.inc"
 
 #include "core/doc/portable_classes.inc"
 
 struct Service {
+    using dicxx_inject = void(Repository&, Mailer&, Limits);
+
     Service(Repository& repository, Mailer& mailer, Limits limits)
         : repository(&repository), mailer(&mailer), retries(limits.retries) {}
     std::string describe() const { return repository->describe() + "; " + mailer->text; }
@@ -88,6 +62,23 @@ struct Database {
 
 }  // namespace brief
 
+// what README.md and docs/reflection.md show of a class with a constructor: the alias and the
+// constructor, two lines
+namespace declared {
+
+struct Config {
+    std::string url = "db.internal";
+};
+struct Logger {
+    std::vector<std::string> lines;
+};
+
+#include "core/doc/portable_constructor.inc"
+
+inline Postgres::Postgres(const Config& config, Logger& log) { log.lines.push_back("postgres at " + config.url); }
+
+}  // namespace declared
+
 namespace {
 
 using namespace dicxx;
@@ -103,20 +94,14 @@ std::vector<std::string> names_of(std::span<const char* const> names) {
 
 }  // namespace
 
-TEST(a_class_that_says_nothing_is_read_alike_by_both_frontends) {
-    using dicxx::constructor;
-    using dicxx::key_of;
-    CHECK_EQ(constructor<plain::ByReference>().provider().to_string(),
-             "plain::ByReference(plain::Config, plain::Logger) -> plain::ByReference");
-    CHECK_EQ(constructor<plain::ByPointer>().provider().to_string(),
-             "plain::ByPointer(plain::Config, plain::Logger) -> plain::ByPointer");
-    CHECK_EQ(constructor<plain::ByValue>().provider().to_string(),
-             "plain::ByValue(plain::Config, std::optional<int>) -> plain::ByValue");
-    CHECK_EQ(constructor<plain::ByHandle>().provider().to_string(), "plain::ByHandle(plain::Config*) -> plain::ByHandle");
-    CHECK(constructor<plain::ByHandle>().provider().params().front().key == key_of<plain::Config*>());
-    CHECK(constructor<plain::ByPointer>().provider().params().front().key == key_of<plain::Config>());
-    CHECK_EQ(constructor<plain::Wiring>().provider().to_string(),
-             "plain::Wiring(plain::Config, plain::Logger, int) -> plain::Wiring");
+TEST(a_class_with_a_constructor_declares_it_beside_the_constructor) {
+    CHECK_EQ(constructor<declared::Postgres>().provider().to_string(),
+             "declared::Postgres(declared::Config, declared::Logger) -> declared::Postgres");
+    const Module components = module(make<declared::Config>().from_value(declared::Config{}),
+                                     make<declared::Logger>().from_value(declared::Logger{}), make<declared::Postgres>());
+    const auto lines = Injector().run(components, Activation{}, [](declared::Postgres&, declared::Logger& log) { return log.lines; });
+    REQUIRE(lines.has_value());
+    CHECK(*lines == std::vector<std::string>({"postgres at db.internal"}));
 }
 
 TEST(the_axes_mean_the_same_to_both_frontends) {

@@ -167,6 +167,14 @@ struct Declares {
     explicit Declares(Component&&) {}
 };
 auto f = dicxx::constructor<Declares>();
+#elif defined(MISUSE_INJECT_A_VALUE_THAT_CANNOT_BE_COPIED)
+// A parameter that is taken by value receives a copy of the component. The alias names the
+// constructor and does not change what a parameter can receive: both frontends refuse the class.
+struct Declares {
+    using dicxx_inject = void(OnlyMovable);
+    explicit Declares(OnlyMovable) {}
+};
+auto f = dicxx::constructor<Declares>();
 #elif defined(MISUSE_INJECT_INTO_AN_ABSTRACT_CLASS)
 struct Declares {
     using dicxx_inject = void(Component&);

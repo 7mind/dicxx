@@ -138,6 +138,11 @@ dicxx_functoid_misuse(INJECT_OTHER_MEMBERS "${dicxx_functoid_declared_members}")
 dicxx_functoid_misuse(INJECT_FEWER_MEMBERS "${dicxx_functoid_declared_members}")
 dicxx_functoid_misuse(INJECT_AN_EMPTY_NAME "dicxx: dicxx::NamedParameter needs a name that is not empty")
 dicxx_functoid_misuse(INJECT_AN_RVALUE "a parameter of type misuse::Component&& would take a component by rvalue reference")
+# Found by review: the documents said that a class whose parameter is taken by value and cannot be
+# copied compiles once it declares the constructor. The alias changes nothing of what a parameter
+# can receive.
+dicxx_functoid_misuse(INJECT_A_VALUE_THAT_CANNOT_BE_COPIED
+    "dicxx: a parameter of type misuse::OnlyMovable is taken by value, which copies the component, and that type cannot be copied")
 dicxx_functoid_misuse(INJECT_INTO_AN_ABSTRACT_CLASS "misuse::Declares is abstract and cannot be constructed")
 
 # the control: the same file compiles when the use is correct
@@ -168,18 +173,33 @@ dicxx_functoid_reader_misuse(PRIVATE_CONSTRUCTOR "dicxx: misuse::Private${dicxx_
 dicxx_functoid_reader_misuse(VALUE_THAT_CANNOT_BE_COPIED "dicxx: misuse::UniqueByValue${dicxx_functoid_not_found}")
 dicxx_functoid_reader_misuse(DEFAULT_ARGUMENT
     "dicxx: misuse::DefaultArgument has several constructors, or one with default arguments, and without static reflection nothing says which to use${dicxx_functoid_explicit_forms}")
-# a constructor template that takes any argument has no parameters to read, and it is chosen
-# before a constructor with as many parameters: static reflection reads that constructor
+# a constructor template that takes any argument, or an ellipsis, has no parameters to read; it is
+# chosen before a constructor with as many parameters, and with fewer arguments it is not told
+# from a constructor: static reflection reads the constructor beside it
 set(dicxx_functoid_only_a_template
-    " is constructed by a constructor template that takes an argument of any type, which has no parameters to read; a constructor with as many parameters is not found beside it without static reflection${dicxx_functoid_explicit_forms}")
+    " has a constructor that takes an argument of any type, a constructor template or one with an ellipsis, and without static reflection the constructors of such a class are not read${dicxx_functoid_explicit_forms}")
 dicxx_functoid_reader_misuse(CONSTRUCTOR_TEMPLATE "dicxx: misuse::ForwardingTemplate${dicxx_functoid_only_a_template}")
 dicxx_functoid_reader_misuse(TEMPLATE_BESIDE_A_CONSTRUCTOR
     "dicxx: misuse::TemplateBesideAConstructor${dicxx_functoid_only_a_template}")
+# Found by review: a constructor beside a constructor template that takes any number of arguments
+# was read as the template with no argument, and the file compiled.
+dicxx_functoid_reader_misuse(PACK_BESIDE_A_CONSTRUCTOR "dicxx: misuse::PackBesideAConstructor${dicxx_functoid_only_a_template}")
+# Found by review: of two constructors of which one ends with an ellipsis, Clang 23 read that one,
+# and the file compiled. GCC counts two numbers of arguments first, and says what reflection says.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    dicxx_functoid_reader_misuse(OVERLOADED_ON_AN_ELLIPSIS "dicxx: misuse::OverloadedOnAnEllipsis${dicxx_functoid_only_a_template}")
+else()
+    dicxx_functoid_reader_misuse(OVERLOADED_ON_AN_ELLIPSIS
+        "dicxx: misuse::OverloadedOnAnEllipsis has several constructors, or one with default arguments, and without static reflection nothing says which to use${dicxx_functoid_explicit_forms}")
+endif()
 dicxx_functoid_reader_misuse(RVALUE_PARAMETER_OF_A_CONSTRUCTOR
     "dicxx: a parameter of type misuse::Config&& would take a component by rvalue reference")
+# The default: a class that declares nothing is not read. The message names the explicit forms,
+# and last the macro that lets the library look for the constructor. Built as a user builds,
+# without DICXX_CONSTRUCTOR_DETECTION; before the detection became a choice this file compiled.
 dicxx_functoid_reader_misuse(CONSTRUCTOR_NOT_DECLARED
-    "dicxx: misuse::OneConstructor declares no dicxx_inject, and DICXX_NO_CONSTRUCTOR_DETECTION says not to look for its constructor${dicxx_functoid_explicit_forms}"
-    DICXX_NO_CONSTRUCTOR_DETECTION)
+    "dicxx: misuse::OneConstructor does not say how it is constructed, and without static reflection the library reads no constructor that is not declared to it${dicxx_functoid_explicit_forms}. DICXX_CONSTRUCTOR_DETECTION, defined before the first header of the library in every translation unit, lets the library look for the constructor instead: docs/reflection.md, \"What the detection cannot see\", says what it does not find"
+    WITHOUT_DETECTION)
 dicxx_functoid_reader_misuse(SEVERAL_CALL_OPERATORS
     "dicxx: misuse::Overloaded has several call operators, or a call operator template that is not recognised as one without static reflection: wrap the one to use in a lambda, or declare the types of its parameters")
 dicxx_functoid_reader_misuse(CALL_OPERATORS_OF_A_FINAL_CLASS
@@ -196,12 +216,12 @@ dicxx_functoid_reader_misuse(MEMBER_FUNCTION
 dicxx_functoid_reader_misuse(NULL_FUNCTION "dicxx: functoid<F>() takes a function, and the pointer that it was given is null")
 
 # the controls: the same file compiles when the use is correct, with the search for a constructor
-# and without it (DICXX_NO_CONSTRUCTOR_DETECTION)
+# (DICXX_CONSTRUCTOR_DETECTION, as the suite is built) and without it, as a user builds
 foreach(control IN ITEMS readers_misuse_control readers_misuse_control_without_detection)
     add_executable(functoid_${control} fail/readers_misuse.cpp)
     target_compile_definitions(functoid_${control} PRIVATE MISUSE_NONE DICXX_NO_REFLECTION)
     target_link_libraries(functoid_${control} PRIVATE dicxx::dicxx dicxx_warnings)
 endforeach()
-target_compile_definitions(functoid_readers_misuse_control_without_detection PRIVATE DICXX_NO_CONSTRUCTOR_DETECTION)
+dicxx_without_detection(functoid_readers_misuse_control_without_detection)
 add_test(NAME functoid.readers.misuse.control COMMAND functoid_readers_misuse_control)
 add_test(NAME functoid.readers.misuse.control_without_detection COMMAND functoid_readers_misuse_control_without_detection)

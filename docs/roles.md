@@ -36,6 +36,12 @@ function `start` returns.
 type that a provider may return as an error; the launcher describes it as the library describes
 the error of a provider. What a role throws is caught and reported like an error that it returned.
 
+A class that the library constructs says with the member alias `dicxx_inject` which constructor
+receives components. Without static reflection the library reads no constructor that is not
+declared to it, unless the macro `DICXX_CONSTRUCTOR_DETECTION` asks it to look for one; with static
+reflection the alias is optional ([api.md](api.md), "One source for both frontends"). The build
+compiles the code of this document as a user compiles it, without the macro.
+
 ```cpp
 // A component that both roles use.
 struct Database {
@@ -46,6 +52,8 @@ struct Database {
 // ends.
 class Postgres : public Database {
   public:
+    using dicxx_inject = void(dicxx::roles::Output);
+
     explicit Postgres(dicxx::roles::Output out) : Database{"postgres"}, out_(out) {
         out_.print("connect to postgres\n");
     }
@@ -60,6 +68,8 @@ class Postgres : public Database {
 // Migrate is a task: start does the work and returns.
 class Migrate {
   public:
+    using dicxx_inject = void(Database&, dicxx::roles::Output);
+
     Migrate(Database& database, dicxx::roles::Output out) : database_(database), out_(out) {}
 
     std::expected<void, std::string> start(const dicxx::cli::EntrypointArgs& args) {
@@ -83,6 +93,8 @@ constexpr dicxx::cli::ArgDef listen() {
 // Api is a service: start returns once the service runs, with what stops it.
 class Api {
   public:
+    using dicxx_inject = void(Database&, dicxx::roles::Output);
+
     Api(Database& database, dicxx::roles::Output out) : database_(database), out_(out) {}
 
     std::expected<dicxx::roles::Stop, std::string> start(const dicxx::cli::EntrypointArgs& args) {
@@ -368,6 +380,8 @@ copied and kept by a thread:
 // Worker is a service that does its work in a thread and then asks the application to end.
 class Worker {
   public:
+    using dicxx_inject = void(dicxx::roles::ShutdownInitiator, dicxx::roles::Output);
+
     Worker(dicxx::roles::ShutdownInitiator shutdown, dicxx::roles::Output out) : shutdown_(shutdown), out_(out) {}
 
     dicxx::roles::Stop start(const dicxx::cli::EntrypointArgs&) {
@@ -412,7 +426,7 @@ static assertion failed: verification failed: 1 failure, 0 unused bindings
 missing binding: shop::Dsn
     path: shop::Migrate -> shop::Storage -> shop::Dsn
     needed by:
-        make shop::Storage {repo:prod} := shop::Postgres(shop::Dsn) -> shop::Postgres (fail/unassemblable_role.cpp:41)
+        make shop::Storage {repo:prod} := shop::Postgres(shop::Dsn) -> shop::Postgres (fail/unassemblable_role.cpp:47)
     under: repo:prod
     counterexample: repo:prod
 ```

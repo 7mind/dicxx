@@ -27,6 +27,13 @@ endif()
 dicxx_add_test(test_roles_docs docs_test.cpp)
 add_executable(roles_doc_shop doc/program.cpp)
 target_link_libraries(roles_doc_shop PRIVATE dicxx::dicxx dicxx_warnings)
+# The document shows what a user writes for either frontend, so the two are built as a user
+# builds, without DICXX_CONSTRUCTOR_DETECTION: a class of doc/ that the library constructs says
+# with dicxx_inject which constructor receives components. The two also hold the library to its
+# own rule: the launcher constructs the bundled roles :help, :all-tasks and :all-roles, classes of
+# include/dicxx/roles/bundled.hpp, and without static reflection it reads no constructor that is
+# not declared to it, also not of its own classes.
+dicxx_without_detection(test_roles_docs roles_doc_shop)
 add_test(NAME roles.doc.program COMMAND roles_doc_shop -ll error -u repo:prod :migrate 42)
 set_tests_properties(roles.doc.program PROPERTIES PASS_REGULAR_EXPRESSION
     "^connect to postgres\nmigrate postgres to version 42\ndisconnect from postgres\n$")

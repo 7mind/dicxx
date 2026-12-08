@@ -1,4 +1,4 @@
-dicxx_add_test(example_shop_test shop_test.cpp)
+dicxx_add_example_test(example_shop_test shop_test.cpp)
 
 # main.cpp prints with std::println, as the quickstart does: the program and the tests of what it
 # prints are absent with a standard library that has none (../CMakeLists.txt).
@@ -6,7 +6,7 @@ if(DICXX_STANDARD_LIBRARY_HAS_PRINT)
     dicxx_add_example(shop main.cpp)
     # What the program prints has the names of two closures in it, which the compilers write
     # differently: "shop::logging()::<lambda(std::ostream&)>" and "(lambda at
-    # examples/shop/module.hpp:100:39)". It also has the name of a stream, which Clang writes as
+    # examples/shop/module.hpp:98:39)". It also has the name of a stream, which Clang writes as
     # the standard library declares it: "std::basic_ostream<char>" with that of GCC,
     # "std::ostream" with that of LLVM. There is one recorded output for each.
     if(DICXX_STANDARD_LIBRARY_IS_LIBCXX)
@@ -37,6 +37,11 @@ endif()
 
 # The shop as a role application: one program with several entrypoints, after launcher.go of Gore.
 # http.hpp is the HTTP that the role :api and the payment gateway of the real world speak.
+#
+# Built without DICXX_CONSTRUCTOR_DETECTION, as every example is, the program and its test below
+# also hold the library to its own rule: the launcher constructs the bundled roles :help,
+# :all-tasks and :all-roles, classes of include/dicxx/roles/bundled.hpp, and without static
+# reflection it reads no constructor that is not declared to it, also not of its own classes.
 dicxx_add_example(shop_launcher launcher.cpp)
 # The check of every role under every activation, in a static_assert of launcher.hpp, takes
 # 950,000 steps of constant evaluation with Clang 23.1.5, of the 1,048,576 that Clang allows
@@ -46,13 +51,13 @@ dicxx_add_example(shop_launcher launcher.cpp)
 dicxx_constexpr_steps(example_shop_launcher 4194304)
 
 # the launcher inside the process of a test, and its help text as recorded in launcher_help.txt
-dicxx_add_test(example_shop_launcher_test launcher_test.cpp)
+dicxx_add_example_test(example_shop_launcher_test launcher_test.cpp)
 dicxx_constexpr_steps(example_shop_launcher_test 4194304)
 target_compile_definitions(example_shop_launcher_test PRIVATE
     DICXX_SHOP_LAUNCHER_HELP="${CMAKE_CURRENT_SOURCE_DIR}/launcher_help.txt")
 
 # the program as a user runs it: its output, its exit status, and SIGINT and SIGTERM
-dicxx_add_test(example_shop_launcher_process_test launcher_process_test.cpp)
+dicxx_add_example_test(example_shop_launcher_process_test launcher_process_test.cpp)
 add_dependencies(example_shop_launcher_process_test example_shop_launcher)
 target_compile_definitions(example_shop_launcher_process_test PRIVATE
     DICXX_SHOP_LAUNCHER="$<TARGET_FILE:example_shop_launcher>")

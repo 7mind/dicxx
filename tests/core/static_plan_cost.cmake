@@ -10,7 +10,10 @@
 string(REPEAT "n" 2000 dicxx_long_file_name)
 set(dicxx_static_plan_cost
     ${CMAKE_CXX_COMPILER} -std=c++26 ${DICXX_FRONTEND_FLAGS} -fsyntax-only ${DICXX_PLAIN_DIAGNOSTICS}
-    -I${PROJECT_SOURCE_DIR}/include "-DDICXX_TEST_FILE_NAME=\"${dicxx_long_file_name}.cpp\"")
+    -I${PROJECT_SOURCE_DIR}/include "-DDICXX_TEST_FILE_NAME=\"${dicxx_long_file_name}.cpp\""
+    # as the rest of the suite, see dicxx_warnings in cmake/DicxxTesting.cmake: the classes of the
+    # file say nothing about their constructors
+    -DDICXX_CONSTRUCTOR_DETECTION)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     set(dicxx_static_plan_limit -fconstexpr-steps=800000)
     set(dicxx_static_plan_low_limit -fconstexpr-steps=100000)

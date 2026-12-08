@@ -81,6 +81,16 @@ struct TemplateBesideAConstructor {
     explicit TemplateBesideAConstructor(Config&) {}
     template <class T> explicit TemplateBesideAConstructor(T&&) {}
 };
+// a constructor, and a constructor template that takes any number of arguments
+struct PackBesideAConstructor {
+    explicit PackBesideAConstructor(Config&) {}
+    template <class... Arguments> explicit PackBesideAConstructor(Arguments&&...) {}
+};
+// two constructors, of which one ends with an ellipsis
+struct OverloadedOnAnEllipsis {
+    OverloadedOnAnEllipsis(Config&, Logger&) {}
+    explicit OverloadedOnAnEllipsis(Config&, ...) {}
+};
 
 #if defined(MISUSE_SAME_NUMBER_OF_PARAMETERS)
 auto f = dicxx::constructor<SameNumberOfParameters>();
@@ -95,7 +105,7 @@ auto f = dicxx::constructor<UniqueByValue>();
 #elif defined(MISUSE_RVALUE_PARAMETER_OF_A_CONSTRUCTOR)
 auto f = dicxx::constructor<ByRvalue>();
 #elif defined(MISUSE_CONSTRUCTOR_NOT_DECLARED)
-// compiled with DICXX_NO_CONSTRUCTOR_DETECTION
+// compiled without DICXX_CONSTRUCTOR_DETECTION, as a user compiles
 auto f = dicxx::constructor<OneConstructor>();
 #elif defined(MISUSE_SEVERAL_CALL_OPERATORS)
 auto f = dicxx::functoid(Overloaded{});
@@ -113,6 +123,10 @@ auto f = dicxx::functoid<&WithAMember::member>();
 auto f = dicxx::functoid<no_function>();
 #elif defined(MISUSE_TEMPLATE_BESIDE_A_CONSTRUCTOR)
 auto f = dicxx::constructor<TemplateBesideAConstructor>();
+#elif defined(MISUSE_PACK_BESIDE_A_CONSTRUCTOR)
+auto f = dicxx::constructor<PackBesideAConstructor>();
+#elif defined(MISUSE_OVERLOADED_ON_AN_ELLIPSIS)
+auto f = dicxx::constructor<OverloadedOnAnEllipsis>();
 #elif defined(MISUSE_NONE)
 // the control: what is declared, an aggregate and a function are read with and without the search
 // for a constructor
@@ -120,7 +134,7 @@ auto declared = dicxx::constructor<Declared>();
 auto aggregate = dicxx::constructor<Aggregate>();
 auto function = dicxx::functoid([](Config& config) { return config.port; });
 auto named = dicxx::constructor_with<DefaultArgument, Config&>();
-#if !defined(DICXX_NO_CONSTRUCTOR_DETECTION)
+#if defined(DICXX_CONSTRUCTOR_DETECTION)
 auto found = dicxx::constructor<OneConstructor>();
 #endif
 #else

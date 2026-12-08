@@ -1,6 +1,8 @@
 // Worker is a service that does its work in a thread and then asks the application to end.
 class Worker {
   public:
+    using dicxx_inject = void(dicxx::roles::ShutdownInitiator, dicxx::roles::Output);
+
     Worker(dicxx::roles::ShutdownInitiator shutdown, dicxx::roles::Output out) : shutdown_(shutdown), out_(out) {}
 
     dicxx::roles::Stop start(const dicxx::cli::EntrypointArgs&) {

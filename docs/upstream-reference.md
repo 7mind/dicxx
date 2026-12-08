@@ -70,7 +70,7 @@ of the compiler of the build, and the build checks them):
 | --- | --- | --- | --- | --- |
 | Structured bindings that introduce a pack | [P1061R10](https://wg21.link/P1061R10) | `__cpp_structured_bindings` 202411 | the data members of an aggregate | `declaration_readers.cpp` |
 | `__PRETTY_FUNCTION__`, an extension of GCC that Clang has too | none | none | the names of types and functions, the enumerators of an enumeration | `classic_identity.cpp`, `declaration_readers.cpp` |
-| A friend function that a class template defines when it is instantiated, looked up from elsewhere ("friend injection") | none: [CWG 2118](https://cplusplus.github.io/CWG/issues/2118.html) is open against it | none | the parameter types of a constructor | `constructor_parameters.cpp`, `conversion_access.cpp` |
+| A friend function that a class template defines when it is instantiated, looked up from elsewhere ("friend injection") | none: [CWG 2118](https://cplusplus.github.io/CWG/issues/2118.html) is open against it | none | the parameter types of a constructor that its class does not declare, and only where `DICXX_CONSTRUCTOR_DETECTION` asks for the search | `constructor_parameters.cpp`, `conversion_access.cpp` |
 | Values of class type as template arguments | [P0732R2](https://wg21.link/P0732R2), [P1907R1](https://wg21.link/P1907R1) | `__cpp_nontype_template_args`: 201911 in GCC; Clang announces 201411 and has what is used | where a name stays: one object for every text; `NamedParameter<P, "name">` | `text_as_template_argument.cpp` |
 | User-generated `static_assert` messages | [P2741R3](https://wg21.link/P2741R3) | `__cpp_static_assert` 202306 | the diagnostics of the library and the report of a verification, as values with `data()` and `size()` | `static_assert_text.cpp` |
 | A deleted function with a reason | [P2573R2](https://wg21.link/P2573R2) | `__cpp_deleted_function` 202403 | the annotations of the library, which must not go unread in this frontend | `annotation_without_reflection.cpp` |
@@ -178,10 +178,13 @@ that the build runs.
   specification all the same, and GCC 16.2 has not; and a constructor whose parameter needs a
   deleted conversion function is left aside by Clang for another constructor that fits, where GCC
   chooses it and refuses the call (`conversion_access.cpp`).
-- The parameter types of a constructor are read in the same way by both compilers, by friend
-  injection: a parameter that is taken by value as a reference, a pointer as a reference to a
-  pointer that is not const, a reference to a const pointer as that
-  (`constructor_parameters.cpp`).
+- The parameter types of a constructor are read by friend injection where the library is asked to
+  look for a constructor (`DICXX_CONSTRUCTOR_DETECTION`), and what the probe prints is read in the
+  same way by both compilers: a parameter that is taken by value as a reference, a pointer as a
+  reference to a pointer that is not const, a reference to a const pointer as that
+  (`constructor_parameters.cpp`). They do not count alike where a class has two constructors of
+  which one ends with an ellipsis, for the reason of the point before; the library refuses the
+  class with both, in two wordings (`tests/functoid/readers_test.cpp`, `OverloadedOnAnEllipsis`).
 
 ## What the probes showed about the standard libraries
 

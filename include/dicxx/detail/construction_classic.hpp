@@ -7,14 +7,22 @@
 //      constructor to use, or for an aggregate the names of its data members;
 //   2. for an aggregate, one component per data member, in declaration order; an aggregate with
 //      base classes does not compile;
-//   3. the one constructor that is found by trying: the class can be constructed from exactly one
-//      number of arguments between 0 and DICXX_CONSTRUCTOR_PARAMETERS_MAX, a constructor template
-//      apart, and every argument is converted into its parameter. DICXX_NO_CONSTRUCTOR_DETECTION
-//      switches this step off.
+//   3. only where DICXX_CONSTRUCTOR_DETECTION is defined: the one constructor that is found by
+//      trying. The class can be constructed from exactly one number of arguments between 0 and
+//      DICXX_CONSTRUCTOR_PARAMETERS_MAX, a constructor template apart, and every argument is
+//      converted into its parameter.
 //
-// Step 3 knows less than reflection does, see detail/reflect_classic.hpp. Where it finds no
-// constructor the class does not compile as a component, and the message names the explicit
-// forms: dicxx_inject, constructor_with<T, Ps...>() and a function.
+// By default there is no step 3: a class that is no aggregate and declares nothing does not
+// compile as a component, and the message names the explicit forms, dicxx_inject,
+// constructor_with<T, Ps...>() and a function, and the macro last. A library that wires an
+// application must not do it in another way than its user wrote, and step 3 can: it learns how
+// many converted arguments make the class, and not which declaration takes them. So it is asked
+// for, by a user who has read what it cannot see (docs/reflection.md). The macro is defined
+// before the first header of the library in every translation unit of a program, as
+// DICXX_NO_REFLECTION is; with static reflection it changes nothing.
+//
+// Where step 3 finds no constructor the class does not compile either, and the message names
+// the explicit forms.
 #pragma once
 
 #include <cstddef>
@@ -53,10 +61,12 @@ enum class Construction : std::uint8_t {
     no_public_constructor,
     // the class can be constructed from several numbers of arguments
     several_constructors,
-    // The class is constructed by a constructor template, as far as that is seen: one that takes
-    // any argument is chosen before a constructor with as many parameters, which is then not found.
+    // The class has a constructor that takes an argument as it is, a constructor template or one
+    // with an ellipsis. It is chosen before a constructor with as many parameters, and it may take
+    // fewer arguments as well and is then not told from a constructor: none is read.
     constructor_template,
-    // DICXX_NO_CONSTRUCTOR_DETECTION is defined and the class declares nothing
+    // The class declares nothing, and DICXX_CONSTRUCTOR_DETECTION is not defined: no constructor
+    // is looked for.
     constructor_not_declared,
 };
 
@@ -105,13 +115,19 @@ template <class T> consteval Construction choose_construction() {
     } else if constexpr (std::is_aggregate_v<T>) {
         return aggregate_with_bases<T> ? Construction::aggregate_with_bases : Construction::aggregate;
     } else {
-#if defined(DICXX_NO_CONSTRUCTOR_DETECTION)
+#if !defined(DICXX_CONSTRUCTOR_DETECTION)
         return Construction::constructor_not_declared;
 #else
         if constexpr (constructor_search<T>.readable > 1) {
             return Construction::several_constructors;
         } else if constexpr (constructor_search<T>.readable == 0) {
             return constructor_search<T>.templates > 0 ? Construction::constructor_template : Construction::no_public_constructor;
+        } else if constexpr (constructor_search<T>.templates > 0) {
+            // What takes an argument as it is, a constructor template or an ellipsis, may take
+            // fewer arguments as well: with an empty pack, with a default argument, with nothing
+            // for the ellipsis. The one number of arguments that converts every argument may be
+            // that, and no constructor: nothing is read beside it.
+            return Construction::constructor_template;
         } else if constexpr (!acceptable_list<read_parameters_t<T>>) {
             // check_parameters says which parameter cannot receive a component, and why
             return Construction::constructor;
@@ -151,6 +167,13 @@ inline constexpr std::string_view explicit_forms =
     ": declare the constructor to use in the class, 'using dicxx_inject = void(Config&, Logger&);' with its own "
     "parameter types, or bind the type with constructor_with<T, Parameters...>() or with a function";
 
+// detection_form is the last way on for a class that declares nothing: the search for its
+// constructor, which is asked for because of what it cannot see.
+inline constexpr std::string_view detection_form =
+    ". DICXX_CONSTRUCTOR_DETECTION, defined before the first header of the library in every translation unit, lets the "
+    "library look for the constructor instead: docs/reflection.md, \"What the detection cannot see\", says what it does "
+    "not find";
+
 template <class T> consteval Diagnostic construction_defect() {
     switch (construction_of<T>) {
     case Construction::abstract_type:
@@ -180,14 +203,14 @@ template <class T> consteval Diagnostic construction_defect() {
                                           "reflection nothing says which to use",
                           explicit_forms);
     case Construction::constructor_template:
-        return diagnostic(type_name<T>(), " is constructed by a constructor template that takes an argument of any type, "
-                                          "which has no parameters to read; a constructor with as many parameters is not "
-                                          "found beside it without static reflection",
+        return diagnostic(type_name<T>(), " has a constructor that takes an argument of any type, a constructor template or "
+                                          "one with an ellipsis, and without static reflection the constructors of such a "
+                                          "class are not read",
                           explicit_forms);
     case Construction::constructor_not_declared:
-        return diagnostic(type_name<T>(), " declares no dicxx_inject, and DICXX_NO_CONSTRUCTOR_DETECTION says not to look for "
-                                          "its constructor",
-                          explicit_forms);
+        return diagnostic(type_name<T>(), " does not say how it is constructed, and without static reflection the library "
+                                          "reads no constructor that is not declared to it",
+                          explicit_forms, detection_form);
     case Construction::declared:
     case Construction::aggregate:
     case Construction::constructor:

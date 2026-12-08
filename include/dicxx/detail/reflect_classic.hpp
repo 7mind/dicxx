@@ -344,6 +344,10 @@ template <std::size_t> using NoBaseAt = NoBase;
 // This needs no list of the data members. It is how a base class is seen whose data members are
 // the only ones, which a structured binding reads as if they were those of the class, and one
 // that has data members beside those of the class, which a structured binding refuses.
+//
+// Limit: when the base class has data members and one of the class itself needs an initialiser, a
+// reference, the class cannot be initialised with its bases alone, and the structured binding is
+// reached: the compiler says that the class cannot be decomposed, and not the library.
 template <class T, class Bases> inline constexpr bool initialised_by_bases = false;
 template <class T, std::size_t... Bs>
 inline constexpr bool initialised_by_bases<T, std::index_sequence<Bs...>> =
@@ -588,7 +592,8 @@ struct ConstructorSearch {
     std::size_t readable = 0;
     // parameters is the one such number when readable is 1
     std::size_t parameters = 0;
-    // templates counts the numbers of arguments that a constructor template takes
+    // templates counts the numbers of arguments of which one is taken as it is, by a constructor
+    // template that takes any type or through an ellipsis
     std::size_t templates = 0;
 };
 

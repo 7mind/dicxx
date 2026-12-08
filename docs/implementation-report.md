@@ -13,7 +13,7 @@ data, so that one function builds a module for the compiler, which verifies ever
 | Part | Where | Checked by |
 | --- | --- | --- |
 | Solver: planning and exact verification on integer problems, a transcription of Gore's `internal/solver` | `include/dicxx/solver/` | a port of Gore's solver tests; the recorded answers of distage 1.2.25 (56,459 cases: 52,885 agree, 3,574 differ only by upstream's module-wide check, none otherwise); Gore's own answers on 2,403 generated problems, field by field (28,827 solutions, 4,803 verdicts, no difference); verification against planning under every complete activation on 40,000 random problems per run; the same inside `static_assert` |
-| Functoid: a function with the list of what it needs, read by reflection | `functoid.hpp`, `provider.hpp`, `detail/reflect.hpp` | `tests/functoid/`: extraction from functions, closures, constructors and aggregates, names by annotation, explicit signatures, all combinators, 19 compile-failure tests on the words of the diagnostics |
+| Functoid: a function with the list of what it needs, read by reflection | `functoid.hpp`, `provider.hpp`, `detail/reflect.hpp` | `tests/functoid/`: extraction from functions, closures, constructors and aggregates, names by annotation, explicit signatures, all combinators, 32 compile-failure tests on the words of the diagnostics |
 | Axes, activations, definitions, modules | `axis.hpp`, `binding.hpp`, `module.hpp` | ports of Gore's `module_test.go` and `planner_test.go`; compile-failure tests |
 | Planner and plans | `planner.hpp`, `plan.hpp` | the port of `planner_test.go`; the distage corpus again through the public interface, with a counter that shows that planning and verification call no provider |
 | Provisioning, locators, resources | `locator.hpp`, `injector.hpp`, `resource.hpp`, `set.hpp` | a port of `produce_test.go`; tests of ownership (types that can be neither copied nor moved, multiple and virtual inheritance, stable addresses, alignment, reverse order, a failure at every provider call); everything under AddressSanitizer and UndefinedBehaviorSanitizer; concurrency under ThreadSanitizer |
@@ -22,7 +22,7 @@ data, so that one function builds a module for the compiler, which verifies ever
 | Subcontexts, factories | `subcontext.hpp`, `factory.hpp` | a port of `subcontext_test.go`; tests of the life of a subcontext, also with threads; factory tests |
 | Command line and role launcher: several entrypoints of one application, tasks and services, `-u axis:choice`, bundled roles, stopping on signals, a check of every role under every activation, also in a `static_assert` | `include/dicxx/cli/`, `include/dicxx/roles/` | ports of all 48 tests of Gore's `cli`, `roles` and shop launcher; its recorded command-line corpus (34,425 lines, all agree); the help text byte for byte; the stopping tests under ThreadSanitizer |
 | Examples | `examples/quickstart`, `examples/shop` (also as a role application) | their recorded outputs; the shop's tests, ported from Gore; the shop assembled from its command line |
-| A second frontend, for a compiler without static reflection: Clang 23, and GCC on request | `detail/config.hpp`, `detail/printed.hpp`, `detail/reflect_classic.hpp`, `detail/construction_classic.hpp`, `detail/injection.hpp`, `detail/static_plan_classic.hpp`; `dicxx_inject`, `NamedParameter`, `AxisDeclaration` for both frontends | the whole suite under three more configurations (`no-reflection`, `clang`, `clang-sanitize`); the tests of the readers under every configuration; an application that both frontends compile to the same plans and reports (`tests/core/portable_test.cpp`); 40 deliberate defects; probes for what each compiler does |
+| A second frontend, for a compiler without static reflection: Clang 23, and GCC on request | `detail/config.hpp`, `detail/printed.hpp`, `detail/reflect_classic.hpp`, `detail/construction_classic.hpp`, `detail/injection.hpp`, `detail/static_plan_classic.hpp`; `dicxx_inject`, `NamedParameter`, `AxisDeclaration` for both frontends | the whole suite under three more configurations (`no-reflection`, `clang`, `clang-sanitize`); the tests of the readers under every configuration; an application that both frontends compile to the same plans and reports (`tests/core/portable_test.cpp`), and one whose classes all say how they are constructed (`tests/core/without_detection_test.cpp`), both built without the detection of constructors; the classes that the detection makes otherwise than reflection does (`tests/core/detection_test.cpp`); 42 deliberate defects; probes for what each compiler does |
 | That frontend with the standard libraries that a machine without GCC 16 has: that of LLVM 23, and those of GCC 13 to 15 | `detail/move_only_function.hpp` and `detail/whole_write.hpp`, which stand in where a standard library has no `std::move_only_function` or no `std::osyncstream` that can be used; `roles::write_whole` | the whole suite under three more configurations (`clang-libcxx`, `clang-libcxx-sanitize`, `clang-libstdcxx13`); the tests of the replacements under every configuration, where they are compared with the standard facilities; probes for what each standard library has and does |
 
 `docs/architecture.md` has the map of tests in full. `docs/api.md` is a tour of the interface that
@@ -115,11 +115,48 @@ true of a class with a constructor beside a template. Each correction has a test
 before it, and the programs of two translation units for the second are run under the sanitizers
 of both compilers.
 
+A second reading, of the corrected code, found two more in the reader of constructors. A
+constructor beside a constructor template that takes any number of arguments, or whose last
+parameter has a default argument, was read as the template with the fewest arguments: `Service()`
+for a class that reflection makes from a `Config`, and no diagnostic. And of two constructors of
+which one ends with an ellipsis, Clang read that one since the correction of the third finding,
+where reflection and GCC say that there are several. What takes an argument as it is may take
+fewer arguments too, and is then not told from a constructor; so no constructor is read beside it
+now, and the class says which to use. That refuses two kinds of classes which were read before,
+and read as reflection reads them: a constructor beside a template that takes another number of
+arguments, and a constructor with an ellipsis that is the only one. The same reading found three
+sentences of [reflection.md](reflection.md) that a command contradicted: that `dicxx_inject` is
+enough for every class, that a constructor with an ellipsis is found where reflection finds none,
+and that one compiler has the same names in both frontends.
+
+A third reading looked for classes that the reader of constructors still makes in another way than
+reflection does, without a diagnostic, and found a kind that no further condition closes. Such a
+class has a constructor that reflection reads and the reader cannot see (ambiguous with an
+overload that is deleted, private or protected; a `std::any` taken by value; a deleted template
+before it; seventeen parameters) and, beside it, a constructor that is inherited or a constructor
+template whose parameters all convert. The reader learns how many converted arguments make a
+class, and not which declaration takes them. A library that wires an application must not do it
+in another way than its user wrote, so the search for a constructor is no longer what a user gets.
+Without static reflection a class that is no aggregate is constructed by what it declares with
+`dicxx_inject`, or by what its binding says, and a class that declares nothing does not compile as
+a component. `DICXX_CONSTRUCTOR_DETECTION` asks for the search, and
+[reflection.md](reflection.md), "What the detection cannot see", says what there is to know first.
+`tests/core/detection_test.cpp` has the classes of that reading and holds each to what reflection,
+the detection and the default do with it; `tests/core/without_detection_test.cpp` is an
+application as the default asks for it; and what the documents show as code for both frontends,
+and the examples, are built without the macro. The library's own components of roles (`Help`,
+`RunAllTasks` and `RunAllRoles`) declare their constructors for the same reason: `test_roles_docs`,
+`roles_doc_shop`, `example_shop_launcher` and `example_shop_launcher_test` are built without the
+macro and hold them to the rule. The same reading found that the first of the three sentences
+above was still wrong, as it had been corrected, for one class: a parameter that is taken by value
+and cannot be copied receives no component, and its class is refused by every frontend, with
+`dicxx_inject` as without it (`functoid.misuse.inject_a_value_that_cannot_be_copied`).
+
 Deliberate defects are kept as a tool: `tools/mutants/` applies a fixed list of single changes of
 the library and says which the tests notice: 343 for the code that both frontends share and for
-the frontend with reflection, and 40 for the frontend without. The first list had 23 changes that
+the frontend with reflection, and 42 for the frontend without. The first list had 23 changes that
 no test noticed although one could; tests were written for them. The last run, on the code as it
-is: 379 noticed, 4 that no test can notice, for reasons that the list gives, and none left over
+is: 381 noticed, 4 that no test can notice, for reasons that the list gives, and none left over
 (`tools/mutants/README.md`). One change that survived was not a missing test but a wrong rule: a
 static plan read where a definition stands in its file, which planning does not, and refused
 modules for nothing.
@@ -146,18 +183,24 @@ library lacks a facility: its tests compare it with the standard facility where 
   `std::osyncstream` of LLVM 23 is experimental and does not flush, so the log of the launcher and
   the output of the roles do not go through it. A component that writes to the same stream
   through a `std::osyncstream` of its own is not kept apart from them; `roles::write_whole` is.
-- **Clang reads less.** It has no static reflection, and gets a frontend that reads the one
-  constructor of a class, the data members of an aggregate, one call operator and the enumerators
-  from -128 to 127. No annotation, no names of parameters; two constructors with the same number
-  of parameters are not told apart; the choices of an axis stand in the order of their values. A
-  class and an enumeration say the rest with `dicxx_inject` and `dicxx_axis`, which both frontends
-  read. `docs/api.md`, "One source for both frontends", and `docs/reflection.md`, "Without static
+- **Clang reads less.** It has no static reflection, and gets a frontend that reads a function,
+  the data members of an aggregate, one call operator and the enumerators from -128 to 127. No
+  annotation, no names of parameters, and no constructor that its class does not declare: a class
+  with a constructor has one line more than with reflection,
+  `using dicxx_inject = void(const Config&, Logger&);`, and a class without it does not compile as
+  a component. The choices of an axis stand in the order of their values. A class and an
+  enumeration say the rest with `dicxx_inject` and `dicxx_axis`, which both frontends read.
+  `docs/api.md`, "One source for both frontends", and `docs/reflection.md`, "Without static
   reflection", have every limit with its test.
-- **The constructor of a class is found by friend injection** in that frontend, a technique that
-  the committee has an open issue against (CWG 2118). `DICXX_NO_CONSTRUCTOR_DETECTION` is the
-  library without it.
+- **The detection of constructors is an option with a known hazard.**
+  `DICXX_CONSTRUCTOR_DETECTION` lets that frontend look for the constructor of a class that
+  declares none. For some classes it finds another constructor than reflection reads, and nothing
+  says so (`docs/reflection.md`, "What the detection cannot see"; `tests/core/detection_test.cpp`).
+  It finds a constructor by friend injection, a technique that the committee has an open issue
+  against (CWG 2118). The default uses neither.
 - **Clang verifies less within its default limit.** It stops a constant evaluation after
-  1,048,576 steps: a chain of 92 components is verified without a flag, against 240 with GCC.
+  1,048,576 steps: a chain of about 90 components is verified without a flag, against 240 with
+  GCC.
   `-fconstexpr-steps` lifts the limit; two programs of the suite need it.
 - **What the compiler keeps without reflection has a capacity.** A report of `verify_static` is
   cut at 4096 characters and says so, and a plan of `plan_static` that needs more than 4096

@@ -29,9 +29,11 @@ application declares the rest ([reflection.md](reflection.md), "Without static r
 | MSVC | not tried | not tried | |
 
 The library was written with GCC and brought to Clang afterwards. Everything the first frontend
-does with reflection is in the C++26 working draft as adopted. The second frontend uses two things
-that are not: the text of `__PRETTY_FUNCTION__`, which is why it asks for Clang or GCC, and friend
-injection, against which the committee has an open issue (reflection.md says what depends on it).
+does with reflection is in the C++26 working draft as adopted. The second frontend uses one thing
+that is not, the text of `__PRETTY_FUNCTION__`, which is why it asks for Clang or GCC. Its
+detection of constructors, which runs only where `DICXX_CONSTRUCTOR_DETECTION` asks for it, uses a
+second: friend injection, against which the committee has an open issue (reflection.md says what
+depends on it).
 
 The solver is ordinary C++23: `std::expected`, `constexpr` `std::vector` and `std::string`. It
 includes nothing of the rest of the library and no `<meta>`.
@@ -112,6 +114,14 @@ standard library of GCC is in a program that is built with it (`ldd`).
   frontend `dicxx::named`, `dicxx::inject` and `dicxx::no_choice` are deleted functions: an
   annotation that names one is a compile error whose message says what to write instead, with GCC
   as well, which would otherwise accept the annotation and ignore it.
+- **`DICXX_CONSTRUCTOR_DETECTION`**, a CMake option and a macro, lets the frontend without
+  reflection look for the constructor of a class that declares none. It is off unless it is asked
+  for: without it such a class does not compile as a component, and the message names what to
+  write, `dicxx_inject` first. The macro is defined before the first header of the library, and
+  all translation units of a program must agree on it. With static reflection it changes nothing.
+  What the detection finds is not always the constructor that static reflection reads, and where
+  it is another one no diagnostic says so: [reflection.md](reflection.md), "What the detection
+  cannot see".
 - **Sanitizers.** `-fsanitize=address,undefined` and `-fsanitize=thread` are supported and are
   part of how the library is tested (`sanitize`, `tsan` and `clang-sanitize` below). Under
   AddressSanitizer the library tells the sanitizer which bytes of a locator hold a live component.
@@ -135,17 +145,17 @@ standard library of GCC is in a program that is built with it (`ldd`).
 
 | Preset | Compiler, frontend, standard library | Build | Tests | What it is for |
 | --- | --- | --- | ---: | --- |
-| `default` | GCC, reflection | `-O2 -g` | 252 | everyday |
-| `debug` | GCC, reflection | `-O0 -g` | 252 | a debugger |
-| `release` | GCC, reflection | `-O3` | 252 | what ships |
-| `sanitize` | GCC, reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer, no recovery | 253 | ownership and lifetimes; a program that reads a destroyed component must be stopped |
-| `tsan` | GCC, reflection | `-O2 -g`, ThreadSanitizer | 253 | the concurrency tests; a program with a data race must be reported |
-| `no-reflection` | GCC, without reflection | `-O2 -g` | 249 | the frontend that Clang gets, held to the same tests by the other compiler |
-| `clang` | Clang 23, without reflection, the standard library of GCC 16 | `-O2 -g` | 221 | Clang |
-| `clang-sanitize` | the same | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer | 222 | the same under Clang's sanitizers |
-| `clang-libcxx` | Clang 23, without reflection, the standard library of LLVM 23 | `-O2 -g` | 223 | Clang as a machine without GCC 16 has it |
-| `clang-libcxx-sanitize` | the same | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer | 224 | the replacements of the library, and everything else, under Clang's sanitizers |
-| `clang-libstdcxx13` | Clang 23, without reflection, the standard library of GCC 13 | `-O2 -g` | 216 | the oldest standard library of GCC that was tried |
+| `default` | GCC, reflection | `-O2 -g` | 264 | everyday |
+| `debug` | GCC, reflection | `-O0 -g` | 264 | a debugger |
+| `release` | GCC, reflection | `-O3` | 264 | what ships |
+| `sanitize` | GCC, reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer, no recovery | 265 | ownership and lifetimes; a program that reads a destroyed component must be stopped |
+| `tsan` | GCC, reflection | `-O2 -g`, ThreadSanitizer | 265 | the concurrency tests; a program with a data race must be reported |
+| `no-reflection` | GCC, without reflection | `-O2 -g` | 260 | the frontend that Clang gets, held to the same tests by the other compiler |
+| `clang` | Clang 23, without reflection, the standard library of GCC 16 | `-O2 -g` | 232 | Clang |
+| `clang-sanitize` | the same | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer | 233 | the same under Clang's sanitizers |
+| `clang-libcxx` | Clang 23, without reflection, the standard library of LLVM 23 | `-O2 -g` | 234 | Clang as a machine without GCC 16 has it |
+| `clang-libcxx-sanitize` | the same | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer | 235 | the replacements of the library, and everything else, under Clang's sanitizers |
+| `clang-libstdcxx13` | Clang 23, without reflection, the standard library of GCC 13 | `-O2 -g` | 227 | the oldest standard library of GCC that was tried |
 
 The two configurations with a sanitizer of GCC and the two of Clang each have one test more: a
 program that must be stopped by the sanitizer. `nix build` compiles the release configuration with
@@ -174,16 +184,24 @@ What a user of Clang cannot do:
   `functoid<^^f>()`. `dicxx_inject`, `dicxx_axis` and `annotate_arg` say the same, for both
   frontends;
 - have the names of the parameters of a function or of a closure read from its declaration;
-- have a class read that has several constructors, a default argument, a constructor template
-  that takes any argument, a parameter taken by value whose type cannot be copied or has such a
-  template (`std::any`), or a parameter that is a reference to a pointer that is not const: such
-  a class declares `dicxx_inject`;
+- have the constructor of a class read that the class does not declare. A class with a
+  constructor has two lines there, `using dicxx_inject = void(const Config&, Logger&);` beside
+  `Postgres(const Config& config, Logger& log);`, and a class that cannot be changed is bound with
+  `constructor_with<T, Ps...>()` or with a function (`tests/core/without_detection_test.cpp`).
+  `DICXX_CONSTRUCTOR_DETECTION` lets the library look for the constructor instead, with what that
+  costs: a class with a constructor that the detection cannot see, beside an inherited constructor
+  or a constructor template, is made in another way than with static reflection, and nothing says
+  so (`tests/core/detection_test.cpp`). And with the detection a class still declares
+  `dicxx_inject` when it has several constructors, a default argument, a constructor template that
+  takes any argument or a constructor with an ellipsis (alone or beside a constructor), a
+  parameter taken by value whose type has such a template (`std::any`), or a parameter that is a
+  reference to a pointer that is not const;
 - have the constructor that `dicxx_inject` names checked against the declarations of the class:
   it is checked that the class can be constructed from these types;
-- be told exactly what is wrong in some cases: two constructors with the same number of parameters
-  and a private constructor are both "no constructor that is found", a parameter taken by value
-  that cannot be copied likewise, and a `final` class with no call operator or with several gets
-  one message for both;
+- be told exactly what is wrong in some cases: a `final` class with no call operator or with
+  several gets one message for both; and with the detection, two constructors with the same number
+  of parameters and a private constructor are both "no constructor that is found", and a parameter
+  taken by value that cannot be copied likewise;
 - use an enumerator with a value outside -128 to 127 as a choice without moving the range
   (`DICXX_ENUMERATOR_MIN`, `DICXX_ENUMERATOR_MAX`), have the choices of an axis in the order of
   their declaration when the values say another order, or have an enumeration with two
@@ -193,7 +211,7 @@ What a user of Clang cannot do:
   it; make a plan with `plan_static` that needs more than 4096 entries of a table
   (`DICXX_STATIC_PLAN_CAPACITY`);
 - have the compiler verify, without a flag, a module as large as GCC verifies without a flag: a
-  chain of 92 components against one of 240 (below);
+  chain of about 90 components against one of 240 (below);
 - read the names that GCC gives to closures, to the integer types and to types that are local to
   a function in plans and reports: Clang spells them in its own way.
 
@@ -201,12 +219,14 @@ GCC with `DICXX_NO_REFLECTION` has the same list, except the last two entries, a
 difference in the first: it knows the syntax of an annotation, and the three annotations of the
 library are a compile error there by what they name.
 
-What does not differ, although the two frontends read in different ways: a class with one public
-constructor, whatever its parameters are (references, pointers, values, a reference to a const
-pointer, a `std::optional` taken by value), an aggregate without base classes, a closure, a
-function, and an enumeration whose values go up from 0 give the same keys, the same plans and the
-same reports (`tests/core/portable_test.cpp` holds such classes and one application to one set of
-expectations for both).
+What does not differ, although the two frontends read in different ways: a class that declares its
+constructor, an aggregate without base classes, a closure, a function, and an enumeration whose
+values go up from 0 give the same keys, the same plans and the same reports
+(`tests/core/portable_test.cpp` holds one application to one set of expectations for both, and is
+built without `DICXX_CONSTRUCTOR_DETECTION`). With the detection, a class that declares nothing,
+has one public constructor and no other way to be made is read alike as well, whatever its
+parameters are: references, pointers, values, a reference to a const pointer, a `std::optional`
+taken by value (`tests/core/detection_test.cpp`).
 
 What the suite does not run without reflection:
 
@@ -215,7 +235,7 @@ What the suite does not run without reflection:
 | `functoid.misuse.several_marked` | `no-reflection` and the five presets of Clang | two constructors annotated with `[[=dicxx::inject]]`: there is no annotation |
 | `core.module.misuse.axis_with_one_value_twice` | the same | two enumerators with one value are not seen; `test_core_enumerators_test` shows what happens instead |
 | `core.module.misuse.axis_declaration_of_a_distant_enumerator.compiles` | the same | a declaration that speaks of an enumerator with the value 1000 compiles with reflection; without, it is the compile failure of the same name without `.compiles` |
-| `test_core_names_without_reflection` | the same | the second build of `test_core_names` for the other frontend: there the first build is that already |
+| `test_core_names_without_reflection`, `test_core_detection_without_reflection` | the same | the second builds of `test_core_names` and of `test_core_detection_test` for the other frontend: there the first build is that already |
 | in `test_functoid_extraction`: `a_free_function_given_as_a_reflection_is_the_same_functoid` | the same | `functoid<^^f>()` |
 | in `test_core_axis_declaration_test`: `the_declaration_comes_before_the_annotations`; in `test_functoid_injection`: `the_alias_comes_before_the_annotations` | the same | annotations; the second has `without_reflection_the_alias_names_a_call_and_not_a_declaration` in its place |
 | `frontend.choice.*` (eleven tests) and `probe.annotation_without_reflection.accepted`, `.deleted` and `.undeclared` | the five presets of Clang | they are about a compiler that has reflection behind a flag and accepts an annotation without it. Clang has `probe.annotation_without_reflection.syntax` instead: an annotation is a syntax error |
@@ -241,7 +261,15 @@ expects under `clang-libstdcxx13` that its file does not compile, and that it do
 
 Every other test runs under all eleven presets. Where a fixture names a component, a constructor
 or an axis by an annotation, the annotated declaration stands under `#if DICXX_REFLECTION` and the
-same thing said with `dicxx_inject`, `dicxx_axis` or `annotate_arg` beside it. Where the compilers
+same thing said with `dicxx_inject`, `dicxx_axis` or `annotate_arg` beside it. A fixture that says
+nothing about its constructor stays as it is: the suite is built with
+`DICXX_CONSTRUCTOR_DETECTION`, and such classes are what tests the detection
+(`cmake/DicxxTesting.cmake`). What a user has without the macro is tested by what is built without
+it, under every preset: `test_core_without_detection_test`, an application whose classes all say
+how they are constructed; `test_core_portable_test`, the code that api.md and the README show;
+`test_core_detection_not_asked_for` and `core.detection.not_asked_for.*`, in which the classes that
+the detection would read are refused; `functoid.readers.misuse.constructor_not_declared` and
+`functoid.readers.misuse.control_without_detection`; and the examples. Where the compilers
 print different words, the test has both: the name of a closure and of an integer type
 (`tests/functoid/type_name_test.cpp` has the list), the beginning of a failed assertion ("static
 assertion failed due to requirement 'wiring.ok': " in Clang), and the output of the shop
@@ -249,10 +277,12 @@ assertion failed due to requirement 'wiring.ok': " in Clang), and the output of 
 same: `SPELLED_WITH` in that test, and `examples/shop/output.clang-libcxx.txt`. The tests of the
 second frontend itself
 (`test_functoid_readers`, `test_functoid_reader_decisions`, `test_core_enumerators_test` and its
-second build, `test_core_no_reflection_test`, `test_core_static_capacity_test`,
-`test_core_names_without_reflection`, and the compile failures `functoid.readers.misuse.*` and
-`core.static_capacity.*`) are compiled with `DICXX_NO_REFLECTION` under every preset, so the five
-configurations of GCC with reflection run them too, two of them under GCC's sanitizers.
+second build, `test_core_no_reflection_test`, `test_core_without_detection_test`,
+`test_core_detection_without_reflection`, `test_core_detection_not_asked_for`,
+`test_core_static_capacity_test`, `test_core_names_without_reflection`, and the compile failures
+`functoid.readers.misuse.*`, `core.detection.not_asked_for.*` and `core.static_capacity.*`) are
+compiled with `DICXX_NO_REFLECTION` under every preset, so the five configurations of GCC with
+reflection run them too, two of them under GCC's sanitizers.
 
 What the suite needed for Clang, beside the frontend:
 
@@ -348,8 +378,9 @@ compiles, to 2 %, at 20 and at 40 components; the difference divided by 20):
 | building and `verify_static`, which also keeps the report | about 10,900 | 249,856 | 466,944 |
 | building and `plan_static`, which also keeps the plan and the shape of the module | about 16,600 | 356,352 | 688,128 |
 
-With the default limit, a chain of 92 components is built and verified in one `static_assert`,
-and a chain of 93 is not: Clang allows a module of about two fifths of the size that GCC allows
+With the default limit, a chain of about 90 components is built and verified in one
+`static_assert`: two chains that were written for this stopped after 92 and after 91, and neither
+is in the repository. Clang allows a module of about two fifths of the size that GCC allows
 before a flag is needed. When the limit is reached the compiler says "constexpr evaluation hit
 maximum step limit; possible infinite loop?" and nothing is verified in part
 (`probes/constexpr_steps.cpp`).
@@ -365,6 +396,7 @@ the configuration `clang`; those above 200,000 are listed, and the quickstart:
 | `examples/shop/launcher.cpp`, `launcher_test.cpp` | checks every role of the shop under its eight assemblies | 950,272 |
 | `tests/roles/check_test.cpp` | checks of a role application | 475,136 |
 | `tests/core/static_plan_shape_test.cpp` | plans by the compiler | 458,752 |
+| `tests/core/without_detection_test.cpp` | a verification and a plan | 442,368 |
 | `examples/shop/main.cpp`, `shop_test.cpp` | verifies the eight assemblies of the shop | 393,216 |
 | `tests/roles/docs_test.cpp`, `doc/program.cpp`, `fail/unassemblable_role.cpp` | the check of the application of roles.md | 376,832 |
 | `tests/core/api_tour_test.cpp` | a verification and a plan | 253,952 |
@@ -412,8 +444,9 @@ With the frontend without reflection the same translation unit takes 1.8 s with 
 0.69 s and 0.83 s (the best of three runs on 8 December 2026, on a machine that was busy with
 other work; GCC with reflection took 2.0 s in the same minutes). What the second frontend adds to
 a translation unit beyond that depends on what it is asked to read: about 0.15 s for every
-enumeration that serves as an axis, which is the scan of 256 values, and about 0.01 s for every
-class whose constructor is searched (reflection.md has the measurements).
+enumeration that serves as an axis, which is the scan of 256 values, and, where the detection is
+asked for, about 0.01 s for every class whose constructor is looked for (reflection.md has the
+measurements).
 
 `benchmarks/README.md` has the programs that measure compile time and run time, and what they
 gave on that machine. It measured the same pair again: 2.11 s against 0.74 s. A program

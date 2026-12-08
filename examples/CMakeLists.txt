@@ -1,7 +1,21 @@
-# dicxx_add_example(<name> <source>...): an example program that is built with the tests
+# dicxx_add_example(<name> <source>...): an example program that is built with the tests.
+#
+# An example is built as a user builds a program: without DICXX_CONSTRUCTOR_DETECTION, which the
+# rest of the suite is built with (cmake/DicxxTesting.cmake). Without static reflection the
+# library then reads no constructor that is not declared to it, so an example compiles only while
+# every class that the library constructs says with dicxx_inject which constructor to use. What
+# an example shows is then what a user writes for either frontend.
 function(dicxx_add_example name)
     add_executable(example_${name} ${ARGN})
     target_link_libraries(example_${name} PRIVATE dicxx::dicxx dicxx_warnings)
+    dicxx_without_detection(example_${name})
+endfunction()
+
+# dicxx_add_example_test(<name> <source>...): a test of an example. It compiles the headers of the
+# example and is built like it, without DICXX_CONSTRUCTOR_DETECTION.
+function(dicxx_add_example_test name)
+    dicxx_add_test(${name} ${ARGN})
+    dicxx_without_detection(${name})
 endfunction()
 
 # An example whose output is quoted in the documentation prints what its output.txt says.

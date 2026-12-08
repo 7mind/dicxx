@@ -97,6 +97,8 @@ constexpr dicxx::roles::Descriptor api_role() {
 // Api is the service behind the role :api.
 class Api {
   public:
+    using dicxx_inject = void(Server&, const Logger&, dicxx::roles::Output);
+
     Api(Server& server, const Logger& log, dicxx::roles::Output out) : server_(server), log_(log), out_(out) {}
 
     // start listens, and answers requests in a thread of its own. What it returns stops accepting
@@ -171,6 +173,8 @@ constexpr dicxx::roles::Descriptor seed_role() {
 // Seed is the task behind the role :seed. It needs the order service and nothing of the API.
 class Seed {
   public:
+    using dicxx_inject = void(OrderService&, dicxx::roles::Output);
+
     Seed(OrderService& service, dicxx::roles::Output out) : service_(service), out_(out) {}
 
     std::expected<void, Error> start(const dicxx::cli::EntrypointArgs& args) {
@@ -210,6 +214,8 @@ constexpr dicxx::roles::Descriptor health_role() {
 // Health is the task behind the role :health.
 class Health {
   public:
+    using dicxx_inject = void(const dicxx::Set<HealthCheck>&, dicxx::roles::Output);
+
     Health(const dicxx::Set<HealthCheck>& checks, dicxx::roles::Output out) : checks_(checks), out_(out) {}
 
     std::expected<void, Error> start(const dicxx::cli::EntrypointArgs&) {
@@ -235,6 +241,8 @@ class Health {
 // NetworkClient is the HTTP client of the real world.
 class NetworkClient final : public HttpClient {
   public:
+    using dicxx_inject = void();
+
     std::expected<HttpResponse, Error> get(const std::string& url) override {
         return answer_of(http::call("GET", url, ""));
     }
@@ -261,6 +269,8 @@ class NetworkClient final : public HttpClient {
 // once; the shop logs from one thread at a time.
 class LogLines : public std::ostream {
   public:
+    using dicxx_inject = void(const dicxx::roles::Logger&);
+
     explicit LogLines(const dicxx::roles::Logger& launcher) : std::ostream(&lines_), lines_(launcher.stream()) {}
 
   private:

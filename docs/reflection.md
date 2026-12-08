@@ -147,14 +147,15 @@ error.
 | a closure or a function object, `functoid(callable)` | the type of `&T::operator()`, which is an expression only when the class has one call operator that is no template | parameters, return type, and whether it is called on a const object |
 | an aggregate | a structured binding that introduces a pack (P1061), `auto& [... members] = object;` | the types of its data members in declaration order. Whether it has a base class is asked first, by initialising it with what converts to a base class and to nothing else: a binding reads the data members of a base class as those of a class that has none of its own, and refuses a class whose base class and which itself have some (`readers_test.cpp`, `WithBaseAndNoMember` and `WithMembersInBoth`) |
 | a class with the member alias `dicxx_inject` | the function type that the alias names | the parameter types of the constructor to use, and the names of the components |
-| any other class | constructing it from arguments that convert to anything, see below | the parameter types of its one constructor |
+| any other class | not at all. Where `DICXX_CONSTRUCTOR_DETECTION` asks for it: constructing the class from arguments that convert to anything, see below | nothing: the class is no component by its type alone, and its binding says how it is made. With the macro, the parameter types of its one constructor |
 | an enumeration used as an axis | what the compiler prints for every value from -128 to 127 as a template argument | its enumerators: values and identifiers |
 | every type | `__PRETTY_FUNCTION__` of a function template that has the type as its argument | its printed name |
 
 `tests/functoid/readers_test.cpp` and `tests/core/enumerators_test.cpp` hold every row, and every
 limit below. They are compiled with `DICXX_NO_REFLECTION` by every compiler, so GCC and Clang both
-run them; `probes/constructor_parameters.cpp` and `probes/declaration_readers.cpp` show the
-techniques without the library.
+run them, and with `DICXX_CONSTRUCTOR_DETECTION`, as the suite is: what the macro switches on is
+the subject of most of `readers_test.cpp`. `probes/constructor_parameters.cpp` and
+`probes/declaration_readers.cpp` show the techniques without the library.
 
 ### Which constructor
 
@@ -162,10 +163,30 @@ techniques without the library.
    parameter types of the constructor to use, and for an aggregate the types of its data members;
 2. else, for an aggregate, one component per data member, in declaration order; an aggregate with
    base classes does not compile;
-3. else the one constructor that is found by trying: the class can be constructed from exactly one
-   number of arguments between 0 and `DICXX_CONSTRUCTOR_PARAMETERS_MAX` (16);
-4. else the class does not compile as a component, and the message names the forms that say what
-   was not read: `dicxx_inject`, `constructor_with<T, Ps...>()`, a function.
+3. else the class does not compile as a component. No constructor is read that its class does not
+   declare, and the message names the ways out in this order: `dicxx_inject`,
+   `constructor_with<T, Ps...>()`, a function, and last `DICXX_CONSTRUCTOR_DETECTION`, which lets
+   the library look for the constructor.
+
+`functoid.readers.misuse.constructor_not_declared` has the whole message. A definition of a module
+that needs the constructor gets the same one: `core.detection.not_asked_for.cached` is a
+`make<T>()`, and `core.detection.not_asked_for.audited` a `from<T>()`.
+
+What a class with a constructor writes is two lines, the alias and the constructor
+(`tests/core/doc/portable_constructor.inc`, which `tests/core/portable_test.cpp` compiles):
+
+```cpp
+struct Postgres {
+    using dicxx_inject = void(const Config&, Logger&);
+    Postgres(const Config& config, Logger& log);
+};
+```
+
+A class that takes no component and is no aggregate, for instance because it has a virtual
+function, writes `using dicxx_inject = void();`. The alias is an ordinary member of the class: a
+class that declares it need not include the library (`tests/core/detection_fixtures.hpp` has such
+a class, `CachedAndDeclared`, and includes no header of the library). A name is said in the alias
+as well:
 
 ```cpp
 struct Server {
@@ -185,12 +206,45 @@ be left out of the alias, and a constructor that the class inherits counts. An a
 frontends accept therefore has every parameter of a constructor that the class declares itself
 (`tests/functoid/injection_test.cpp`).
 
-`DICXX_NO_CONSTRUCTOR_DETECTION` switches step 3 off: a class that is no aggregate then declares
-`dicxx_inject` or is bound with a function.
+A class that cannot be changed declares nothing, and its binding says how it is made:
+`constructor_with<T, Ps...>()` with the parameter types of the call, a function, a closure, a
+value. `tests/core/without_detection_test.cpp` is an application that is written in these forms,
+from its definition to the running components: the alias without and with a name, aggregates,
+`constructor_with`, a function, a closure, a factory, a subcontext, and `verify_static` and
+`plan_static` over the module. It is built without `DICXX_CONSTRUCTOR_DETECTION` under every
+preset, and so is the application that [api.md](api.md) shows (`tests/core/portable_test.cpp`).
+
+### The detection
+
+`DICXX_CONSTRUCTOR_DETECTION` switches on a search for the constructor of a class that declares
+none, which this file calls the detection. The macro is defined before the first header of the
+library in every translation unit of a program, as `DICXX_NO_REFLECTION` must be; the CMake option
+of the same name defines it on the target `dicxx::dicxx`. With static reflection it changes
+nothing. Where it is defined, the third step of the rule above is these two:
+
+3. else the one constructor that is found by trying: the class can be constructed from exactly one
+   number of arguments between 0 and `DICXX_CONSTRUCTOR_PARAMETERS_MAX` (16) that each convert to
+   a parameter, and from no number with an argument that is taken as it is, by a constructor
+   template that takes any type or through an ellipsis;
+4. else the class does not compile as a component, and the message names the forms that say what
+   was not read: `dicxx_inject`, `constructor_with<T, Ps...>()`, a function.
+
+The detection is asked for, and is not what a user gets, for one reason. It learns how many
+converted arguments make a class, and not which declaration takes them. For a class with one
+public constructor and no other way to be made, the two are the same: the detection reads that
+constructor, or it refuses the class and says so. For some classes they are not the same: both
+frontends then compile the class and construct it by different constructors, and neither says
+anything. A library that wires an application must not wire it in another way than its user wrote.
+Whoever defines the macro has the convenience, and needs to have read "What the detection cannot
+see" below.
+
+The tests of the library are built with the macro, but for those of the default that this file
+names: their classes are those of the frontend with reflection and say nothing about their
+constructors, and they are what tests the detection (`cmake/DicxxTesting.cmake`).
 
 ### How a constructor is found
 
-An argument that converts to a reference to anything fits every parameter:
+With the detection, an argument that converts to a reference to anything fits every parameter:
 
 ```cpp
 template <class T> struct AnyArgument {
@@ -205,7 +259,7 @@ type of the parameter. To learn which it chose, the conversion functions have an
 specification that the compiler evaluates for a function that overload resolution selected, and
 evaluating it instantiates a class template that defines a friend function whose return type is
 the type converted to. The reader then asks for the return type of that function. The technique
-is known as friend injection (the next section).
+is known as friend injection (see "Friend injection" below).
 
 Two things keep the reader from taking something else for a parameter:
 
@@ -226,9 +280,73 @@ Two things keep the reader from taking something else for a parameter:
   noted for an argument, whether the class can still be constructed when that one conversion is
   deleted. The conversion without which it cannot is the one into the parameter. When the class
   can do without every one of them, the constructor takes the argument as it is: a constructor
-  template, which has no parameter to read.
+  template or an ellipsis, which has no parameter to read.
 
-What it cannot tell, each with what happens instead:
+### What the detection cannot see
+
+The detection does not read declarations. It learns from how many arguments that convert to
+anything a class can be constructed, and what each of them was converted to. For a class with one
+public constructor and no other way to be made, that is the constructor: the detection reads it as
+static reflection does (`tests/core/detection_test.cpp`,
+`a_class_with_one_constructor_is_read_alike_by_static_reflection_and_by_the_detection`), or cannot
+see it and refuses the class, for one of the reasons in the table at the end of this section. It
+is otherwise for a class that has both of these:
+
+- a constructor that static reflection reads and that cannot be called with the arguments of the
+  detection;
+- another way to be made from such arguments, which static reflection does not count as a
+  constructor of the class.
+
+The detection finds the other way, takes it for the constructor, and reports nothing. This is such
+a class (`tests/core/doc/unseen_constructor.inc`):
+
+```cpp
+struct Cached : Repository {             // Repository(const Config&, Logger&)
+    using Repository::Repository;
+    explicit Cached(const Config&);
+    explicit Cached(Config&&) = delete;
+};
+```
+
+Static reflection constructs it by `Cached(const Config&)`: a deleted constructor and an inherited
+one are no candidates of its rule. The detection constructs it by the inherited constructor, from a
+`Config` and a `Logger`. Its argument converts to `const Config&` and to `Config&&` alike, so the
+call with one argument is ambiguous and counts for nothing, and two arguments are the one number
+that is left. Both frontends compile the program. The plan of the one says `Cached(Config)`, the
+plan of the other `Cached(Config, Logger)`, and the component is made by another constructor
+(`a_constructor_that_is_ambiguous_with_a_deleted_overload_beside_an_inherited_one`).
+
+A review looked for such classes, and these are the kinds that it found. Each is a class of
+`tests/core/detection_fixtures.hpp`, and `tests/core/detection_test.cpp` holds each to what the two
+frontends do with it: the call that a plan shows, and the constructor that runs.
+
+| Class | The constructor that the detection cannot see | Static reflection | The detection |
+| --- | --- | --- | --- |
+| `Cached` | `Cached(const Config&)`: the call is ambiguous with the deleted `Cached(Config&&)` | `Cached(Config)` | `Cached(Config, Logger)`, the inherited constructor |
+| `BesideAPrivateOverload`, `BesideAProtectedOverload` | one beside an overload with as many parameters that is private, or protected: the compiler chooses among the overloads before it asks which of them may be called, and the call is ambiguous | the public constructor, `(Config)` | `(Config, Logger)`, the inherited constructor |
+| `Audited` | `Audited(const Config&, Logger&, std::any)`: a parameter taken by value whose type has a constructor template that takes any argument | `Audited(Config, Logger, std::any)` | `Audited(Config, Logger)`, the inherited constructor: the `std::any` is not asked for |
+| `BehindADeletedTemplate` | one behind a deleted constructor template that takes any argument, which is chosen before it | `(Config)` | `(Config, Logger)`, the inherited constructor |
+| `WithSeventeenParameters` | one with more parameters than `DICXX_CONSTRUCTOR_PARAMETERS_MAX` | all seventeen | `(Config, Logger)`, the inherited constructor |
+| `Cache` | `Cache(std::any)` | `Cache(std::any)` | `Cache(Config, Logger)`: a constructor template of which no parameter is deduced, so that every argument converts as for a constructor |
+| `BesideAnEmptyPack` | `BesideAnEmptyPack(std::any)` | `(std::any)` | `()`: a constructor template with a pack of lvalue references, which takes no argument of the detection |
+| `TwoOfWhichOneIsSeen` | `(Config&, std::any)`, beside `(Config&)` | refuses the class: several constructors | `(Config)` |
+| `OnlyATemplate` | none: the class has a constructor template alone, of which no parameter is deduced | refuses the class: no constructor that is no template | `(Config)`, the template |
+
+In the first seven rows both frontends compile the class and construct it by different
+constructors. In the last two the detection reads a class that static reflection refuses: a
+program that was written with the detection need not compile with static reflection. No further
+condition of the detection closes the kind, because of what the detection learns: a number of
+arguments, and no declaration.
+
+Without the macro none of these classes is a component by its type alone. Each is refused with the
+message of step 3 (`test_core_detection_not_asked_for`, which is `detection_test.cpp` built
+without the macro, and `core.detection.not_asked_for.*` for the words). A class that declares the
+constructor is made by it in every frontend (`CachedAndDeclared`,
+`a_class_that_declares_its_constructor_is_made_by_it`), and so is a class whose binding names the
+parameter types (`a_binding_that_names_the_parameter_types_makes_the_class_by_that_constructor`).
+
+The limits of the detection one at a time, each with what happens to a class that has that one
+alone:
 
 | Declaration | Read as | Test |
 | --- | --- | --- |
@@ -239,11 +357,20 @@ What it cannot tell, each with what happens instead:
 | two constructors with the same number of parameters | no constructor is found: the construction is ambiguous | `functoid.readers.misuse.same_number_of_parameters` |
 | two constructors with different numbers of parameters, or one with a default argument | "several constructors": the two cases are not told apart | `functoid.readers.misuse.default_argument` |
 | a private or protected constructor | not seen | `functoid.readers.misuse.private_constructor` |
-| a constructor template | one that takes `T&&` or `const T&` is recognised and left aside, as reflection leaves it aside, unless a constructor has as many parameters: the template is chosen before that constructor, and the class is refused where reflection reads the constructor. One whose constraint asks what its argument converts to is left aside in either case; one that takes `T&` is not seen | `functoid.readers.misuse.constructor_template`; `readers_test.cpp`, `BesideConvertibleToInt` and `OnlyAConvertibleTemplate` |
+| a constructor template that takes an argument of any type, `T&&` or `const T&` | it has no parameters to read, and no constructor is read beside it: the class is refused where reflection leaves the template aside and reads the constructor. The template is chosen before a constructor with as many parameters; and with a pack that is empty or a default argument it takes fewer arguments too, and is then not told from a constructor, so a constructor with another number of parameters is not read either. A template whose constraint asks what its argument converts to is left aside, as reflection leaves it aside; one that takes `T&` is not seen | `functoid.readers.misuse.constructor_template`, `functoid.readers.misuse.template_beside_a_constructor`, `functoid.readers.misuse.pack_beside_a_constructor`; `readers_test.cpp`, `TemplateBesideAConstructor`, `PackAfterAParameter`, `DefaultedTemplateBesideAConstructor`, `BesideConvertibleToInt` and `OnlyAConvertibleTemplate` |
+| a constructor with an ellipsis, `Service(Config&, ...)` | refused like a template that takes any argument: the ellipsis takes an argument as it is. Reflection reads the parameters before the ellipsis. Beside a second constructor reflection says "several constructors", and so does GCC here, which counts two numbers of arguments first; Clang 23 gives the refusal of the ellipsis | `readers_test.cpp`, `WithAnEllipsis` and `OverloadedOnAnEllipsis`; `functoid.readers.misuse.overloaded_on_an_ellipsis` |
 | more than 16 parameters | not tried | `readers_test.cpp`, `Seventeen` |
-| a constructor that the class inherits; a constructor template with an empty pack; parameters before an ellipsis | found, where reflection finds none | `readers_test.cpp`, `Inheriting`, `PackOfReferences`, `WithAnEllipsis` |
+| a constructor that the class inherits; a constructor template with a pack of lvalue references, `Ts&...`, which is empty and takes no argument of the reader | found, where reflection finds none | `readers_test.cpp`, `Inheriting`, `PackOfReferences` |
 
-In every row the class compiles in both frontends once it declares `dicxx_inject`.
+A class of these rows compiles in both frontends once it declares with `dicxx_inject` a public
+constructor that it declares itself and that is no template, with one exception: a parameter that
+is taken by value and whose type cannot be copied can receive no component, and the class stays
+refused by both frontends, with the alias as without it
+(`functoid.misuse.inject_a_value_that_cannot_be_copied`). The alias makes no constructor either: a
+private one stays refused by both frontends (`functoid.misuse.inject_a_private_constructor`), and
+one that is inherited, or a constructor template, is accepted without reflection only, where the
+class must just be constructible from the declared types (`tests/functoid/injection_test.cpp`,
+`DeclaresAnInheritedOne` and `DeclaresATemplate`).
 
 ### Friend injection
 
@@ -259,11 +386,14 @@ undetermined." The issue is still open, and Clang 23 and GCC 16 both accept the 
 
 What follows from that for the library:
 
-- Only step 3 of the rule above depends on it. Functions, closures, aggregates, enumerations and
-  everything that `dicxx_inject` says are read without it.
-- If a compiler refuses it one day, `DICXX_NO_CONSTRUCTOR_DETECTION` is the library without it, and
-  a build with that macro is part of the tests (`functoid.readers.misuse.control_without_detection`
-  and `functoid.readers.misuse.constructor_not_declared`).
+- Only the detection depends on it. Functions, closures, aggregates, enumerations and everything
+  that `dicxx_inject` says are read without it.
+- So the default does not depend on it. In a program that does not define
+  `DICXX_CONSTRUCTOR_DETECTION` the reader is instantiated for no class:
+  `detail/construction_classic.hpp` names it under the macro alone. Builds without the macro are
+  part of the tests (`test_core_without_detection_test`, `test_core_portable_test`,
+  `functoid.readers.misuse.control_without_detection` and
+  `functoid.readers.misuse.constructor_not_declared`).
 - What is read does not depend on the order in which anything is instantiated. For a class, a
   number of arguments and a position the notes are a set of types, and the type of the parameter
   is the one of them without which the class cannot be constructed: the same in every translation
@@ -327,14 +457,20 @@ the annotations (`tests/core/axis_declaration_test.cpp`). The two costs were mea
 enumerations of three enumerators in one translation unit, each used as an axis (Clang 23.1.5:
 5.1 s against 2.0 s without them; GCC 16.2 with `DICXX_NO_REFLECTION`: 5.0 s against 1.7 s; with
 reflection 3.4 s against 2.1 s; the best of three runs on a shared machine, 8 December 2026). The
-search for the constructor of a class costs about 0.01 s per class (20 classes: 2.3 s against 2.1 s
-with Clang).
+detection, where it is asked for, costs about 0.01 s per class whose constructor is looked for (20
+classes: 2.3 s against 2.1 s with Clang).
 
 ### Names and identity of types
 
 The name of a type is what the compiler prints for it in `__PRETTY_FUNCTION__`
-(`detail/printed.hpp`). GCC prints there what `std::meta::display_string_of` gives, so one compiler
-has the same names in both frontends. Clang spells differently; its names are brought to those of
+(`detail/printed.hpp`). GCC prints there what `std::meta::display_string_of` gives for the types
+of `test_type_name`, which has one expectation for both frontends of GCC. Both follow what the
+translation unit wrote: a template argument that is a default is printed when the unit wrote it
+out before the name was asked for, and left out when it did not
+(`a_default_template_argument_is_printed_by_gcc_when_the_unit_wrote_it_out_before`; the comment of
+that case has the type of the standard library that showed it). A name with such an argument can
+therefore differ between two translation units, and between the two frontends of GCC, whose
+headers do not write the same types. Clang never prints such an argument. Clang spells differently; its names are brought to those of
 GCC where that costs little (`const Server&` for `const Server &`, `{anonymous}` for `(anonymous
 namespace)`, `int(Server&)` for `int (Server &)`, `std::string`), and stay different for closures
 (`(lambda at file.cpp:3:9)` against `<lambda(int)>`), the integer types (`unsigned long` against
