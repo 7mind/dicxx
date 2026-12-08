@@ -74,11 +74,10 @@ struct Cache {
     std::string text;
 };
 
-// a class whose constructor is not read, because of a std::variant that it takes by value: it
-// declares the constructor
+// a class that takes a std::variant by value: its constructor is found like any other, although
+// the variant has a constructor template that asks what its argument converts to
 struct Notifier {
     using Target = std::variant<int, std::string>;
-    using dicxx_inject = void(Target, Mailer&);
 
     Notifier(Target target, Mailer& mailer) : text(mailer.text + " to " + std::get<std::string>(target)) {}
     std::string text;
