@@ -92,8 +92,8 @@ include/dicxx/
 The first phase has two implementations. A compiler with static reflection reads declarations
 with it; a compiler without, Clang 23, reads what template argument deduction, a structured
 binding and the printed name of a function give, and the application says the rest in forms that
-both read. Everything after the first phase is the same code for both
-([reflection.md](reflection.md), "Without static reflection").
+both read: among it, which constructor of a class receives components. Everything after the first
+phase is the same code for both ([reflection.md](reflection.md), "Without static reflection").
 
 `dicxx::solver` knows nothing about C++ types, constructors or modules. A problem has keys and
 axes numbered from zero, bindings with a kind (define, mutate, element), tags and dependencies, and
@@ -261,6 +261,7 @@ The configuration `tsan` runs the suite under ThreadSanitizer.
 | Negative controls | a failing check, a use after close under AddressSanitizer, a data race under ThreadSanitizer: each must be reported | `tests/support/`, `tests/core/fail/use_after_close.cpp` |
 | Several translation units | one identity per type across the units of a program; a name that two units print differently | `tests/core/tu/` |
 | The frontend without static reflection | what its readers read, refuse and cannot tell; which compiler gets it; one application for both frontends. Compiled with `DICXX_NO_REFLECTION` under every configuration, and the whole suite under three configurations of their own | `tests/functoid/readers_test.cpp`, `reader_decisions_test.cpp`, `injection_test.cpp`, `fail/readers_misuse.cpp`, `fail/frontend_choice.cpp`; `tests/core/enumerators_test.cpp`, `no_reflection_test.cpp`, `static_capacity_test.cpp`, `portable_test.cpp`; [compiler-support.md](compiler-support.md) |
+| The detection of constructors, which that frontend has on request | an application whose classes all say how they are constructed, and the code that the documents show for both frontends, built without `DICXX_CONSTRUCTOR_DETECTION`; classes that the detection makes by another constructor than static reflection does, held to what each of the two does and refused without the macro | `tests/core/without_detection_test.cpp`, `portable_test.cpp`, `detection_test.cpp`, `fail/detection_not_asked_for.cpp` |
 | The solver alone | compiled as C++23, without reflection | `tests/solver/standalone.cpp` |
 | Documents | the code that the documents show, compiled and run; the quickstart as quoted in the README | `tests/core/api_tour_test.cpp`, `tests/core/docs_examples_test.cpp`, `examples/CMakeLists.txt` |
 | Command line and roles | ports of Gore's `cli_test.go`, `roles_test.go` and `check_test.go`; the recorded command-line corpus (34,425 lines); the shop as a role application, also as a process that receives signals | `tests/cli/`, `tests/roles/` (its README says where every test of Gore went), `examples/shop/launcher_test.cpp`, `examples/shop/launcher_process_test.cpp` |

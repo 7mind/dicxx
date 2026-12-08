@@ -5,6 +5,9 @@
 //
 // This program is always compiled with DICXX_NO_REFLECTION, also by a compiler that has static
 // reflection: the frontend is the same code for every compiler, and is tested under every preset.
+// It is built with DICXX_CONSTRUCTOR_DETECTION, as the suite is (cmake/DicxxTesting.cmake): a
+// constructor is found only where that macro asks the library to look for it. The application
+// that a user writes without the macro is without_detection_test.cpp.
 #define DICXX_TEST_MAIN
 #include "support/testing.hpp"
 

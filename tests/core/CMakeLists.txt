@@ -14,9 +14,15 @@ dicxx_constexpr_steps(test_core_static_verify_test 4194304)
 # The tests of the frontend without static reflection: it is the same code for every compiler, so
 # they are compiled with DICXX_NO_REFLECTION by a compiler that has reflection too, and run under
 # every preset.
-foreach(name IN ITEMS enumerators_test no_reflection_test static_capacity_test)
+foreach(name IN ITEMS enumerators_test no_reflection_test static_capacity_test without_detection_test)
     target_compile_definitions(test_core_${name} PRIVATE DICXX_NO_REFLECTION)
 endforeach()
+# What a user of that frontend has by default: no constructor is looked for, and a class says how
+# it is constructed. without_detection_test.cpp is an application that is written so, and
+# portable_test.cpp is the code that docs/api.md and README.md show as what both frontends
+# compile; a reader of the documents builds it without a macro. The rest of the suite is built with
+# DICXX_CONSTRUCTOR_DETECTION (cmake/DicxxTesting.cmake).
+dicxx_without_detection(test_core_without_detection_test test_core_portable_test)
 # what the compiler keeps without static storage, with capacities that an ordinary report and an
 # ordinary plan exceed
 target_compile_definitions(test_core_static_capacity_test PRIVATE

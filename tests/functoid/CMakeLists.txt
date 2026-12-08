@@ -138,6 +138,11 @@ dicxx_functoid_misuse(INJECT_OTHER_MEMBERS "${dicxx_functoid_declared_members}")
 dicxx_functoid_misuse(INJECT_FEWER_MEMBERS "${dicxx_functoid_declared_members}")
 dicxx_functoid_misuse(INJECT_AN_EMPTY_NAME "dicxx: dicxx::NamedParameter needs a name that is not empty")
 dicxx_functoid_misuse(INJECT_AN_RVALUE "a parameter of type misuse::Component&& would take a component by rvalue reference")
+# Found by review: the documents said that a class whose parameter is taken by value and cannot be
+# copied compiles once it declares the constructor. The alias changes nothing of what a parameter
+# can receive.
+dicxx_functoid_misuse(INJECT_A_VALUE_THAT_CANNOT_BE_COPIED
+    "dicxx: a parameter of type misuse::OnlyMovable is taken by value, which copies the component, and that type cannot be copied")
 dicxx_functoid_misuse(INJECT_INTO_AN_ABSTRACT_CLASS "misuse::Declares is abstract and cannot be constructed")
 
 # the control: the same file compiles when the use is correct

@@ -4,7 +4,10 @@
 //
 // This program is always compiled with DICXX_NO_REFLECTION, also by a compiler that has static
 // reflection: the readers are the same code for every compiler, and are tested under every preset.
-// What a class says with dicxx_inject is the subject of injection_test.cpp.
+// It is built with DICXX_CONSTRUCTOR_DETECTION, as the suite is (cmake/DicxxTesting.cmake): the
+// reader of constructors runs only where that macro asks for it. What a class says with
+// dicxx_inject is the subject of injection_test.cpp, and the classes that the reader makes by
+// another constructor than static reflection does are in tests/core/detection_test.cpp.
 #define DICXX_TEST_MAIN
 #include "support/testing.hpp"
 

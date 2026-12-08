@@ -8,7 +8,11 @@ and run with the tests.
 ## The application
 
 Ordinary classes. Nothing here includes the library, except the two types that an application
-receives from it: a set and a subcontext.
+receives from it: a set and a subcontext. They are written for static reflection, which reads the
+one constructor of a class. Without static reflection no constructor is read that its class does
+not declare: there each of these classes that is no aggregate has one line more, the member alias
+`dicxx_inject`, as "One source for both frontends" below shows. The test of this tour is built with
+`DICXX_CONSTRUCTOR_DETECTION`, which lets the library look for the constructors instead.
 
 ```cpp
 struct Config { std::string dsn; int pool = 4; };
@@ -194,7 +198,7 @@ everywhere they take functions.
 | `functoid<&f>()`, `functoid<^^f>()` | from a function, with its declaration; the second form needs static reflection |
 | `functoid(callable)` | from a closure, a function object or a pointer to a function |
 | `functoid<R(Ps...)>(callable)` | from a generic or overloaded callable, the signature declared |
-| `constructor<T>()`, `constructor_with<T, Ps...>()` | from a class: by its `dicxx_inject`, its data members or its one constructor; by the constructor that takes `Ps` |
+| `constructor<T>()`, `constructor_with<T, Ps...>()` | from a class: by its `dicxx_inject`, its data members or, with static reflection, its one constructor; by the constructor that takes `Ps` |
 | `pure(value)`, `reference(object)`, `identity<T>()` | a constant, a borrowed object, the component itself |
 | `.map(f)`, `.map2(other, f)`, `.zip(other)`, `.ap(other)`, `.flat_ap(other)` | composition; the result needs what both need |
 | `.add_dependency<T>()`, `.annotate_arg(i, "n")`, `.annotate_type<P>("n")`, `.annotate_all<P>("n")` | changes of what is needed |
@@ -204,11 +208,13 @@ everywhere they take functions.
 
 The library reads the declarations of an application with static reflection where the compiler has
 it (GCC 16), and with a second frontend where it has none (Clang 23).
-[reflection.md](reflection.md) says how each of them reads. What the second cannot read, an
-application says in a form that both read. An application that keeps to the forms of this section
+[reflection.md](reflection.md) says how each of them reads. What the second does not read, an
+application says in a form that both read: the name of an axis, the name of a component, and which
+constructor of a class receives components. An application that keeps to the forms of this section
 compiles with both and means the same to both: the same keys, the same names, the same order of
 choices, the same plans. The code is that of `tests/core/portable_test.cpp`, which every build
-compiles, with whichever frontend it has, and holds to one set of expectations.
+compiles, with whichever frontend it has and without `DICXX_CONSTRUCTOR_DETECTION`, and holds to
+one set of expectations.
 
 Axes:
 
@@ -229,17 +235,28 @@ constexpr auto dicxx_axis(Repo) {
 Classes:
 
 ```cpp
-// A class with one public constructor that takes its components by reference or by pointer is
-// read as it is, by both frontends.
+// A class says which constructor receives components: the member alias dicxx_inject is a function
+// type with exactly the parameter types of that constructor. Static reflection would read the one
+// constructor of this class without the alias; without static reflection no constructor is read
+// that its class does not declare.
 struct Postgres : Repository {
+    using dicxx_inject = void(const Config&, Logger&);
+
     Postgres(const Config& config, Logger& log) : text(log.prefix + " postgres at " + config.url) {}
     std::string describe() const override { return text; }
     std::string text;
 };
 
-// A class says which constructor receives components when it has several, when one has a default
-// argument, or when a component has a name. The member alias dicxx_inject is a function type with
-// exactly the parameter types of that constructor; dicxx::NamedParameter<P, "name"> stands for a
+// A class that takes no component says that too, unless it is an aggregate. This one has a virtual
+// function, and so is none.
+struct InMemory : Repository {
+    using dicxx_inject = void();
+
+    std::string describe() const override { return "memory"; }
+};
+
+// The alias chooses among several constructors, has every parameter of a constructor with a
+// default argument, and names a component: dicxx::NamedParameter<P, "name"> stands for a
 // parameter P that receives the component "name".
 struct Mailer {
     using dicxx_inject = void(Logger&, dicxx::NamedParameter<const std::string&, "sender">, int);
@@ -251,8 +268,8 @@ struct Mailer {
     std::string text;
 };
 
-// An aggregate is made from one component per data member, in their order. Its alias repeats the
-// types of the members and has no other use than to name components.
+// An aggregate is made from one component per data member, in their order, and needs no alias.
+// When it has one, the alias repeats the types of the members, and its use is to name components.
 struct Limits {
     using dicxx_inject = void(dicxx::NamedParameter<int, "retries">, const Config&);
 
@@ -307,8 +324,8 @@ The rules, in one place:
 | --- | --- | --- |
 | an axis | enumerators whose values go up in the order of their declaration, each value once, all from -128 to 127 | the choices are found by their values and stand in that order; a value outside the range is not found (`DICXX_ENUMERATOR_MIN` and `DICXX_ENUMERATOR_MAX` move the range, for every translation unit alike); of two enumerators with one value one is seen |
 | the name of an axis or of a choice, an enumerator that is no choice | `dicxx_axis`, and no `[[=dicxx::named]]` or `[[=dicxx::no_choice]]` | an annotation is no syntax that Clang 23 knows; GCC knows it, and the three annotations of the library do not compile in this frontend |
-| a class with one public constructor | nothing | it is read as it is: references, pointers, and values, which are read as references and copied all the same |
-| any other class: several constructors, a default argument, a constructor template that takes any argument or a constructor with an ellipsis (alone or beside a constructor), a parameter taken by value whose type has such a template (`std::any`), a parameter that is a reference to a pointer that is not const, a constructor that is inherited | `using dicxx_inject = void(...);` with exactly the parameter types of one public constructor that the class declares itself; or a binding with `constructor_with<T, Ps...>()` or with a function | the constructor is not found or not read, or it is found where reflection finds none |
+| a class that is made from components and is no aggregate | `using dicxx_inject = void(...);` with exactly the parameter types of one public constructor that the class declares itself and that is no template, `void()` for a class that takes none; for a class that cannot be changed, a binding with `constructor_with<T, Ps...>()` or with a function | no constructor is read that its class does not declare, and a class without the alias does not compile as a component; static reflection reads the one public constructor of a class without it |
+| `DICXX_CONSTRUCTOR_DETECTION` | not defined | the macro lets the second frontend look for the constructor of a class that declares none, and what it finds is not always the constructor that static reflection reads: [reflection.md](reflection.md), "What the detection cannot see" |
 | a component with a name | `dicxx::NamedParameter<P, "name">` in `dicxx_inject`; `.annotate_arg(i, "name")` or `.annotate_type<P>("name")` on a binding or a functoid | the parameters of a function, a closure and a constructor carry no annotation |
 | a function | `functoid<&f>()`, `.from<&f>()` | `functoid<^^f>()` is reflection |
 | a function object | one call operator that is `const` and no template, and no other member of that name | a call operator beside a template is not read; none and several of a `final` class are not told apart |
@@ -318,8 +335,9 @@ The rules, in one place:
 | the build | one frontend for every translation unit of a program: GCC with `-freflection`, or with `DICXX_NO_REFLECTION` for the frontend that Clang gets, and the library does not compile with neither; for Clang `-fconstexpr-steps` where the compiler verifies a large module | [compiler-support.md](compiler-support.md) has the flags and the numbers |
 
 What such a program does not use is what only reflection has: `[[=dicxx::named]]`,
-`[[=dicxx::inject]]`, `[[=dicxx::no_choice]]` and `functoid<^^f>()`. Everything else of this
-document is the same for both frontends.
+`[[=dicxx::inject]]`, `[[=dicxx::no_choice]]`, `functoid<^^f>()`, and a class that is made by a
+constructor which it does not declare. Everything else of this document is the same for both
+frontends.
 
 ## For those who know distage or Gore
 
