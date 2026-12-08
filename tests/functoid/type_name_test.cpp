@@ -30,6 +30,10 @@ enum class Mode { test, prod };
 template <class T> struct Box {};
 template <class T, class U = int> struct Pair {};
 template <auto V> struct Number {};
+// a template argument with a default, and one specialisation that is written with it before its
+// name is asked for
+template <class T, int N = 7> struct WithDefault {};
+using WrittenOut = WithDefault<long, 7>;
 
 namespace {
 struct Hidden {};
@@ -176,6 +180,18 @@ TEST(what_has_no_name_of_its_own) {
 #endif
     // a type that is local to a function is named with the function by GCC, and without by Clang
     SPELLED_BY("app::local()::Local", "Local", decltype(app::local()));
+}
+
+// Found by review: the documents said that one compiler has the same names in both frontends,
+// and std::span<const int> was "std::span<const int, 18446744073709551615>" with static
+// reflection and "std::span<const int>" without, in a unit that includes the whole library. GCC
+// prints a template argument that is a default when the translation unit wrote it out before, in
+// __PRETTY_FUNCTION__ and in std::meta::display_string_of alike, and the headers of the two
+// frontends do not write the same types. Clang never prints it.
+TEST(a_default_template_argument_is_printed_by_gcc_when_the_unit_wrote_it_out_before) {
+    SPELLED("app::WithDefault<int>", app::WithDefault<int>);
+    SPELLED_BY("app::WithDefault<long int, 7>", "app::WithDefault<long>", app::WithDefault<long>);
+    SPELLED_BY("app::WithDefault<char, 7>", "app::WithDefault<char>", app::WithDefault<char, 7>);
 }
 
 TEST(a_key_is_written_with_the_name_of_its_type) {

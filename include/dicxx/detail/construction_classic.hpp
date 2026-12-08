@@ -53,8 +53,9 @@ enum class Construction : std::uint8_t {
     no_public_constructor,
     // the class can be constructed from several numbers of arguments
     several_constructors,
-    // The class is constructed by a constructor template, as far as that is seen: one that takes
-    // any argument is chosen before a constructor with as many parameters, which is then not found.
+    // The class has a constructor that takes an argument as it is, a constructor template or one
+    // with an ellipsis. It is chosen before a constructor with as many parameters, and it may take
+    // fewer arguments as well and is then not told from a constructor: none is read.
     constructor_template,
     // DICXX_NO_CONSTRUCTOR_DETECTION is defined and the class declares nothing
     constructor_not_declared,
@@ -112,6 +113,12 @@ template <class T> consteval Construction choose_construction() {
             return Construction::several_constructors;
         } else if constexpr (constructor_search<T>.readable == 0) {
             return constructor_search<T>.templates > 0 ? Construction::constructor_template : Construction::no_public_constructor;
+        } else if constexpr (constructor_search<T>.templates > 0) {
+            // What takes an argument as it is, a constructor template or an ellipsis, may take
+            // fewer arguments as well: with an empty pack, with a default argument, with nothing
+            // for the ellipsis. The one number of arguments that converts every argument may be
+            // that, and no constructor: nothing is read beside it.
+            return Construction::constructor_template;
         } else if constexpr (!acceptable_list<read_parameters_t<T>>) {
             // check_parameters says which parameter cannot receive a component, and why
             return Construction::constructor;
@@ -180,9 +187,9 @@ template <class T> consteval Diagnostic construction_defect() {
                                           "reflection nothing says which to use",
                           explicit_forms);
     case Construction::constructor_template:
-        return diagnostic(type_name<T>(), " is constructed by a constructor template that takes an argument of any type, "
-                                          "which has no parameters to read; a constructor with as many parameters is not "
-                                          "found beside it without static reflection",
+        return diagnostic(type_name<T>(), " has a constructor that takes an argument of any type, a constructor template or "
+                                          "one with an ellipsis, and without static reflection the constructors of such a "
+                                          "class are not read",
                           explicit_forms);
     case Construction::constructor_not_declared:
         return diagnostic(type_name<T>(), " declares no dicxx_inject, and DICXX_NO_CONSTRUCTOR_DETECTION says not to look for "

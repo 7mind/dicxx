@@ -56,6 +56,10 @@ inline Server make_server(const Config& config) { return Server(config, 1000); }
 
 // one ordinary constructor and a constructor template: the template is no candidate
 struct WithTemplate {
+#if !DICXX_REFLECTION
+    // without static reflection no constructor is read beside a template that takes any argument
+    using dicxx_inject = void(const Config&);
+#endif
     explicit WithTemplate(const Config& config) : port(config.port) {}
     template <class Anything> WithTemplate(const Anything&, int) : port(-1) {}
     int port;

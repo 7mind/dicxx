@@ -158,7 +158,9 @@ that the build runs.
   specification all the same, and GCC 16.2 has not; and a constructor whose parameter needs a
   deleted conversion function is left aside by Clang for another constructor that fits, where GCC
   chooses it and refuses the call (`conversion_access.cpp`).
-- The parameter types of a constructor are read in the same way by both compilers, by friend
-  injection: a parameter that is taken by value as a reference, a pointer as a reference to a
-  pointer that is not const, a reference to a const pointer as that
-  (`constructor_parameters.cpp`).
+- The parameter types of a constructor are read by friend injection, and what the probe prints
+  is read in the same way by both compilers: a parameter that is taken by value as a reference, a
+  pointer as a reference to a pointer that is not const, a reference to a const pointer as that
+  (`constructor_parameters.cpp`). They do not count alike where a class has two constructors of
+  which one ends with an ellipsis, for the reason of the point before; the library refuses the
+  class with both, in two wordings (`tests/functoid/readers_test.cpp`, `OverloadedOnAnEllipsis`).

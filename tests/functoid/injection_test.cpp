@@ -111,6 +111,21 @@ struct SameAsBase : Server {
     using Server::Server;
 };
 
+// An alias that names a constructor which the class inherits, and one that names what only a
+// constructor template takes: the class has no constructor of its own with these parameters.
+struct BaseOfDeclaring {
+    explicit BaseOfDeclaring(Config& config) : port(config.port) {}
+    int port;
+};
+struct DeclaresAnInheritedOne : BaseOfDeclaring {
+    using dicxx_inject = void(Config&);
+    using BaseOfDeclaring::BaseOfDeclaring;
+};
+struct DeclaresATemplate {
+    using dicxx_inject = void(Config&);
+    template <class T> explicit DeclaresATemplate(T&) {}
+};
+
 #if DICXX_REFLECTION
 // With static reflection the alias comes before the annotation, and a name that the alias does
 // not give is read from the parameter.
@@ -165,6 +180,17 @@ static_assert(how_made<app::Wiring>() == dicxx::detail::Construction::declared);
 static_assert(how_made<app::Monitored>() == dicxx::detail::Construction::declared);
 // a class without the alias is made as before
 static_assert(how_made<app::Config>() == dicxx::detail::Construction::aggregate);
+// Found by review: the documents said that every class which the frontend without reflection
+// reads otherwise compiles in both frontends once it declares the alias. The alias makes no
+// constructor: with static reflection it names one that the class declares itself and that is no
+// template; without, the class must just be constructible from the declared types.
+#if DICXX_REFLECTION
+static_assert(how_made<app::DeclaresAnInheritedOne>() == dicxx::detail::Construction::declared_constructor_missing);
+static_assert(how_made<app::DeclaresATemplate>() == dicxx::detail::Construction::declared_constructor_missing);
+#else
+static_assert(how_made<app::DeclaresAnInheritedOne>() == dicxx::detail::Construction::declared);
+static_assert(how_made<app::DeclaresATemplate>() == dicxx::detail::Construction::declared);
+#endif
 
 }  // namespace
 

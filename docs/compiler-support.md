@@ -75,14 +75,14 @@ includes nothing of the rest of the library and no `<meta>`.
 
 | Preset | Compiler, frontend | Build | Tests | What it is for |
 | --- | --- | --- | ---: | --- |
-| `default` | GCC, reflection | `-O2 -g` | 245 | everyday |
-| `debug` | GCC, reflection | `-O0 -g` | 245 | a debugger |
-| `release` | GCC, reflection | `-O3` | 245 | what ships |
-| `sanitize` | GCC, reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer, no recovery | 246 | ownership and lifetimes; a program that reads a destroyed component must be stopped |
-| `tsan` | GCC, reflection | `-O2 -g`, ThreadSanitizer | 246 | the concurrency tests; a program with a data race must be reported |
-| `no-reflection` | GCC, without reflection | `-O2 -g` | 242 | the frontend that Clang gets, held to the same tests by the other compiler |
-| `clang` | Clang 23, without reflection | `-O2 -g` | 214 | Clang |
-| `clang-sanitize` | Clang 23, without reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer | 215 | the same under Clang's sanitizers |
+| `default` | GCC, reflection | `-O2 -g` | 247 | everyday |
+| `debug` | GCC, reflection | `-O0 -g` | 247 | a debugger |
+| `release` | GCC, reflection | `-O3` | 247 | what ships |
+| `sanitize` | GCC, reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer, no recovery | 248 | ownership and lifetimes; a program that reads a destroyed component must be stopped |
+| `tsan` | GCC, reflection | `-O2 -g`, ThreadSanitizer | 248 | the concurrency tests; a program with a data race must be reported |
+| `no-reflection` | GCC, without reflection | `-O2 -g` | 244 | the frontend that Clang gets, held to the same tests by the other compiler |
+| `clang` | Clang 23, without reflection | `-O2 -g` | 216 | Clang |
+| `clang-sanitize` | Clang 23, without reflection | `-O0 -g`, AddressSanitizer and UndefinedBehaviorSanitizer | 217 | the same under Clang's sanitizers |
 
 The two configurations with a sanitizer of GCC and the one of Clang each have one test more: a
 program that must be stopped by the sanitizer. `nix build` compiles the release configuration with
@@ -105,9 +105,10 @@ What a user of Clang cannot do:
   frontends;
 - have the names of the parameters of a function or of a closure read from its declaration;
 - have a class read that has several constructors, a default argument, a constructor template
-  that takes any argument, a parameter taken by value whose type cannot be copied or has such a
-  template (`std::any`), or a parameter that is a reference to a pointer that is not const: such
-  a class declares `dicxx_inject`;
+  that takes any argument or a constructor with an ellipsis (alone or beside a constructor), a
+  parameter taken by value whose type cannot be copied or has such a template (`std::any`), or a
+  parameter that is a reference to a pointer that is not const: such a class declares
+  `dicxx_inject`;
 - have the constructor that `dicxx_inject` names checked against the declarations of the class:
   it is checked that the class can be constructed from these types;
 - be told exactly what is wrong in some cases: two constructors with the same number of parameters
@@ -123,7 +124,7 @@ What a user of Clang cannot do:
   it; make a plan with `plan_static` that needs more than 4096 entries of a table
   (`DICXX_STATIC_PLAN_CAPACITY`);
 - have the compiler verify, without a flag, a module as large as GCC verifies without a flag: a
-  chain of 92 components against one of 240 (below);
+  chain of about 90 components against one of 240 (below);
 - read the names that GCC gives to closures, to the integer types and to types that are local to
   a function in plans and reports: Clang spells them in its own way.
 
@@ -263,8 +264,9 @@ components; the difference divided by 20):
 | building and `verify_static`, which also keeps the report | about 10,900 | 249,856 | 466,944 |
 | building and `plan_static`, which also keeps the plan and the shape of the module | about 16,600 | 356,352 | 688,128 |
 
-With the default limit, a chain of 92 components is built and verified in one `static_assert`,
-and a chain of 93 is not: Clang allows a module of about two fifths of the size that GCC allows
+With the default limit, a chain of about 90 components is built and verified in one
+`static_assert`: two chains that were written for this stopped after 92 and after 91, and neither
+is in the repository. Clang allows a module of about two fifths of the size that GCC allows
 before a flag is needed. When the limit is reached the compiler says "constexpr evaluation hit
 maximum step limit; possible infinite loop?" and nothing is verified in part
 (`probes/constexpr_steps.cpp`).

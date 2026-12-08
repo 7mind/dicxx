@@ -1952,6 +1952,9 @@ classic.noticed('construction: a class that only a constructor template makes is
                 CONSTRUCTION, (READERS_TEST,),
                 '''            return constructor_search<T>.templates > 0 ? Construction::constructor_template : Construction::no_public_constructor;''',
                 '''            return Construction::no_public_constructor;''')
+classic.noticed('construction: a constructor is read beside what takes an argument as it is', CONSTRUCTION, (READERS_TEST,),
+                '''        } else if constexpr (constructor_search<T>.templates > 0) {''',
+                '''        } else if constexpr (false) {''')
 classic.noticed('construction: DICXX_NO_CONSTRUCTOR_DETECTION does not switch the search off', CONSTRUCTION,
                 ('functoid.readers.misuse.control_without_detection', 'functoid.readers.misuse.constructor_not_declared'),
                 '''#if defined(DICXX_NO_CONSTRUCTOR_DETECTION)

@@ -385,9 +385,33 @@ struct Abstract {
 struct PackOfReferences {
     template <class... Ts> explicit PackOfReferences(Ts&...) {}
 };
+
+// ---- where something takes an argument as it is, and no constructor is read beside it ----
+
 struct WithAnEllipsis {
     explicit WithAnEllipsis(Config& config, ...) : port(config.port) {}
     int port;
+};
+// a constructor, and a constructor template that takes any number of arguments: none as well
+struct PackBesideAConstructor {
+    explicit PackBesideAConstructor(Config& config) : port(config.port) {}
+    template <class... Arguments> explicit PackBesideAConstructor(Arguments&&...) {}
+    int port = 0;
+};
+// the same with a first parameter that is no part of the pack
+struct PackAfterAParameter {
+    PackAfterAParameter(Config&, Logger&) {}
+    template <class... Arguments> explicit PackAfterAParameter(Config&, Arguments&&...) {}
+};
+// a constructor, and a constructor template whose last parameter has a default argument
+struct DefaultedTemplateBesideAConstructor {
+    DefaultedTemplateBesideAConstructor(Config&, Logger&) {}
+    template <class Any = int> explicit DefaultedTemplateBesideAConstructor(Config&, Any&& = 0) {}
+};
+// two constructors, of which one ends with an ellipsis
+struct OverloadedOnAnEllipsis {
+    OverloadedOnAnEllipsis(Config&, Logger&) {}
+    explicit OverloadedOnAnEllipsis(Config&, ...) {}
 };
 
 }  // namespace app
@@ -609,11 +633,13 @@ static_assert(read_as<app::NoDeclaredConstructor>);
 static_assert(read_as<app::WithCopyAndMove, app::Config&>);
 static_assert(read_as<app::Unmovable, app::Pinned&>);
 static_assert(read_as<app::Sixteen, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&>);
-// a constructor that is deleted or private is left aside, as with reflection, and so is a
-// constructor template that takes another number of arguments than the constructor
+// a constructor that is deleted or private is left aside, as with reflection
 static_assert(read_as<app::WithADeletedOne, app::Config&, app::Logger&>);
 static_assert(read_as<app::WithAPrivateOne, app::Config&>);
-static_assert(read_as<app::TemplateBesideAConstructor, app::Config&>);
+// Limit: no constructor is read beside a constructor template that takes any argument, also when
+// the template takes another number of arguments than the constructor. Reflection reads the
+// constructor; here the class is refused, and declares it.
+static_assert(construction_of<app::TemplateBesideAConstructor> == Construction::constructor_template);
 // A constructor template that takes as many arguments as the constructor, and whose constraint
 // asks what its argument converts to, is left aside too. The arguments of the reader convert only
 // where the reader constructs the class: no constraint is met by converting one.
@@ -787,6 +813,29 @@ static_assert(construction_of<app::Private> == Construction::no_public_construct
 static_assert(construction_of<app::ForwardingTemplate> == Construction::constructor_template);
 static_assert(construction_of<app::ConstReferenceTemplate> == Construction::constructor_template);
 static_assert(construction_of<app::ReferenceTemplate> == Construction::no_public_constructor);
+// Found by review: a constructor beside a constructor template that takes any number of
+// arguments, or whose last parameter has a default argument, was read as the template called with
+// the fewest arguments: PackBesideAConstructor() where reflection reads
+// PackBesideAConstructor(Config&), and no diagnostic. What takes an argument as it is may take
+// fewer arguments too, so a number of arguments that converts every one says nothing of a
+// constructor beside it. Such a class is refused, and declares the constructor.
+static_assert(construction_of<app::PackBesideAConstructor> == Construction::constructor_template);
+static_assert(construction_of<app::PackAfterAParameter> == Construction::constructor_template);
+static_assert(construction_of<app::DefaultedTemplateBesideAConstructor> == Construction::constructor_template);
+static_assert(!constructible_from_components<app::PackBesideAConstructor>());
+static_assert(!constructible_from_components<app::PackAfterAParameter>());
+static_assert(!constructible_from_components<app::DefaultedTemplateBesideAConstructor>());
+// Found by review: of two constructors of which one ends with an ellipsis, Clang 23 read the one
+// with the ellipsis, where reflection and GCC say that there are several. An ellipsis takes an
+// argument as it is, like a template. GCC counts two numbers of arguments first and says
+// "several constructors"; both compilers refuse the class.
+static_assert(!constructs(construction_of<app::OverloadedOnAnEllipsis>));
+static_assert(!constructible_from_components<app::OverloadedOnAnEllipsis>());
+#if defined(__clang__)
+static_assert(construction_of<app::OverloadedOnAnEllipsis> == Construction::constructor_template);
+#else
+static_assert(construction_of<app::OverloadedOnAnEllipsis> == Construction::several_constructors);
+#endif
 // Limit: more parameters than DICXX_CONSTRUCTOR_PARAMETERS_MAX are not tried.
 static_assert(construction_of<app::Seventeen> == Construction::no_public_constructor);
 // what is no class that can be constructed is told as with reflection
@@ -830,11 +879,12 @@ TEST(a_constructor_that_is_not_found_is_named_with_its_parameter_types) {
 }
 
 // Where this reader finds a constructor and reflection finds none: a constructor that the class
-// inherits, a constructor template whose pack is empty, and a constructor with an ellipsis, of
-// which the parameters before the ellipsis are read.
+// inherits, and a constructor template whose pack is empty and takes no argument of the reader.
 static_assert(read_as<app::Inheriting, app::Config&>);
 static_assert(read_as<app::PackOfReferences>);
-static_assert(read_as<app::WithAnEllipsis, app::Config&>);
+// Limit: a constructor with an ellipsis takes an argument as it is, like a template that takes
+// any. Reflection reads the parameters before the ellipsis; here the class is refused.
+static_assert(construction_of<app::WithAnEllipsis> == Construction::constructor_template);
 
 TEST(an_inherited_constructor_is_found) {
     app::Config config{5};

@@ -168,13 +168,25 @@ dicxx_functoid_reader_misuse(PRIVATE_CONSTRUCTOR "dicxx: misuse::Private${dicxx_
 dicxx_functoid_reader_misuse(VALUE_THAT_CANNOT_BE_COPIED "dicxx: misuse::UniqueByValue${dicxx_functoid_not_found}")
 dicxx_functoid_reader_misuse(DEFAULT_ARGUMENT
     "dicxx: misuse::DefaultArgument has several constructors, or one with default arguments, and without static reflection nothing says which to use${dicxx_functoid_explicit_forms}")
-# a constructor template that takes any argument has no parameters to read, and it is chosen
-# before a constructor with as many parameters: static reflection reads that constructor
+# a constructor template that takes any argument, or an ellipsis, has no parameters to read; it is
+# chosen before a constructor with as many parameters, and with fewer arguments it is not told
+# from a constructor: static reflection reads the constructor beside it
 set(dicxx_functoid_only_a_template
-    " is constructed by a constructor template that takes an argument of any type, which has no parameters to read; a constructor with as many parameters is not found beside it without static reflection${dicxx_functoid_explicit_forms}")
+    " has a constructor that takes an argument of any type, a constructor template or one with an ellipsis, and without static reflection the constructors of such a class are not read${dicxx_functoid_explicit_forms}")
 dicxx_functoid_reader_misuse(CONSTRUCTOR_TEMPLATE "dicxx: misuse::ForwardingTemplate${dicxx_functoid_only_a_template}")
 dicxx_functoid_reader_misuse(TEMPLATE_BESIDE_A_CONSTRUCTOR
     "dicxx: misuse::TemplateBesideAConstructor${dicxx_functoid_only_a_template}")
+# Found by review: a constructor beside a constructor template that takes any number of arguments
+# was read as the template with no argument, and the file compiled.
+dicxx_functoid_reader_misuse(PACK_BESIDE_A_CONSTRUCTOR "dicxx: misuse::PackBesideAConstructor${dicxx_functoid_only_a_template}")
+# Found by review: of two constructors of which one ends with an ellipsis, Clang 23 read that one,
+# and the file compiled. GCC counts two numbers of arguments first, and says what reflection says.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    dicxx_functoid_reader_misuse(OVERLOADED_ON_AN_ELLIPSIS "dicxx: misuse::OverloadedOnAnEllipsis${dicxx_functoid_only_a_template}")
+else()
+    dicxx_functoid_reader_misuse(OVERLOADED_ON_AN_ELLIPSIS
+        "dicxx: misuse::OverloadedOnAnEllipsis has several constructors, or one with default arguments, and without static reflection nothing says which to use${dicxx_functoid_explicit_forms}")
+endif()
 dicxx_functoid_reader_misuse(RVALUE_PARAMETER_OF_A_CONSTRUCTOR
     "dicxx: a parameter of type misuse::Config&& would take a component by rvalue reference")
 dicxx_functoid_reader_misuse(CONSTRUCTOR_NOT_DECLARED

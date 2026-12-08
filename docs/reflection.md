@@ -163,7 +163,9 @@ techniques without the library.
 2. else, for an aggregate, one component per data member, in declaration order; an aggregate with
    base classes does not compile;
 3. else the one constructor that is found by trying: the class can be constructed from exactly one
-   number of arguments between 0 and `DICXX_CONSTRUCTOR_PARAMETERS_MAX` (16);
+   number of arguments between 0 and `DICXX_CONSTRUCTOR_PARAMETERS_MAX` (16) that each convert to
+   a parameter, and from no number with an argument that is taken as it is, by a constructor
+   template that takes any type or through an ellipsis;
 4. else the class does not compile as a component, and the message names the forms that say what
    was not read: `dicxx_inject`, `constructor_with<T, Ps...>()`, a function.
 
@@ -226,7 +228,7 @@ Two things keep the reader from taking something else for a parameter:
   noted for an argument, whether the class can still be constructed when that one conversion is
   deleted. The conversion without which it cannot is the one into the parameter. When the class
   can do without every one of them, the constructor takes the argument as it is: a constructor
-  template, which has no parameter to read.
+  template or an ellipsis, which has no parameter to read.
 
 What it cannot tell, each with what happens instead:
 
@@ -239,11 +241,17 @@ What it cannot tell, each with what happens instead:
 | two constructors with the same number of parameters | no constructor is found: the construction is ambiguous | `functoid.readers.misuse.same_number_of_parameters` |
 | two constructors with different numbers of parameters, or one with a default argument | "several constructors": the two cases are not told apart | `functoid.readers.misuse.default_argument` |
 | a private or protected constructor | not seen | `functoid.readers.misuse.private_constructor` |
-| a constructor template | one that takes `T&&` or `const T&` is recognised and left aside, as reflection leaves it aside, unless a constructor has as many parameters: the template is chosen before that constructor, and the class is refused where reflection reads the constructor. One whose constraint asks what its argument converts to is left aside in either case; one that takes `T&` is not seen | `functoid.readers.misuse.constructor_template`; `readers_test.cpp`, `BesideConvertibleToInt` and `OnlyAConvertibleTemplate` |
+| a constructor template that takes an argument of any type, `T&&` or `const T&` | it has no parameters to read, and no constructor is read beside it: the class is refused where reflection leaves the template aside and reads the constructor. The template is chosen before a constructor with as many parameters; and with a pack that is empty or a default argument it takes fewer arguments too, and is then not told from a constructor, so a constructor with another number of parameters is not read either. A template whose constraint asks what its argument converts to is left aside, as reflection leaves it aside; one that takes `T&` is not seen | `functoid.readers.misuse.constructor_template`, `functoid.readers.misuse.template_beside_a_constructor`, `functoid.readers.misuse.pack_beside_a_constructor`; `readers_test.cpp`, `TemplateBesideAConstructor`, `PackAfterAParameter`, `DefaultedTemplateBesideAConstructor`, `BesideConvertibleToInt` and `OnlyAConvertibleTemplate` |
+| a constructor with an ellipsis, `Service(Config&, ...)` | refused like a template that takes any argument: the ellipsis takes an argument as it is. Reflection reads the parameters before the ellipsis. Beside a second constructor reflection says "several constructors", and so does GCC here, which counts two numbers of arguments first; Clang 23 gives the refusal of the ellipsis | `readers_test.cpp`, `WithAnEllipsis` and `OverloadedOnAnEllipsis`; `functoid.readers.misuse.overloaded_on_an_ellipsis` |
 | more than 16 parameters | not tried | `readers_test.cpp`, `Seventeen` |
-| a constructor that the class inherits; a constructor template with an empty pack; parameters before an ellipsis | found, where reflection finds none | `readers_test.cpp`, `Inheriting`, `PackOfReferences`, `WithAnEllipsis` |
+| a constructor that the class inherits; a constructor template with a pack of lvalue references, `Ts&...`, which is empty and takes no argument of the reader | found, where reflection finds none | `readers_test.cpp`, `Inheriting`, `PackOfReferences` |
 
-In every row the class compiles in both frontends once it declares `dicxx_inject`.
+A class of these rows compiles in both frontends once it declares with `dicxx_inject` a public
+constructor that it declares itself and that is no template. The alias makes no constructor: a
+private one stays refused by both frontends (`functoid.misuse.inject_a_private_constructor`), and
+one that is inherited, or a constructor template, is accepted without reflection only, where the
+class must just be constructible from the declared types (`tests/functoid/injection_test.cpp`,
+`DeclaresAnInheritedOne` and `DeclaresATemplate`).
 
 ### Friend injection
 
@@ -333,8 +341,14 @@ with Clang).
 ### Names and identity of types
 
 The name of a type is what the compiler prints for it in `__PRETTY_FUNCTION__`
-(`detail/printed.hpp`). GCC prints there what `std::meta::display_string_of` gives, so one compiler
-has the same names in both frontends. Clang spells differently; its names are brought to those of
+(`detail/printed.hpp`). GCC prints there what `std::meta::display_string_of` gives for the types
+of `test_type_name`, which has one expectation for both frontends of GCC. Both follow what the
+translation unit wrote: a template argument that is a default is printed when the unit wrote it
+out before the name was asked for, and left out when it did not
+(`a_default_template_argument_is_printed_by_gcc_when_the_unit_wrote_it_out_before`; the comment of
+that case has the type of the standard library that showed it). A name with such an argument can
+therefore differ between two translation units, and between the two frontends of GCC, whose
+headers do not write the same types. Clang never prints such an argument. Clang spells differently; its names are brought to those of
 GCC where that costs little (`const Server&` for `const Server &`, `{anonymous}` for `(anonymous
 namespace)`, `int(Server&)` for `int (Server &)`, `std::string`), and stay different for closures
 (`(lambda at file.cpp:3:9)` against `<lambda(int)>`), the integer types (`unsigned long` against

@@ -114,6 +114,20 @@ true of a class with a constructor beside a template. Each correction has a test
 before it, and the programs of two translation units for the second are run under the sanitizers
 of both compilers.
 
+A second reading, of the corrected code, found two more in the reader of constructors. A
+constructor beside a constructor template that takes any number of arguments, or whose last
+parameter has a default argument, was read as the template with the fewest arguments: `Service()`
+for a class that reflection makes from a `Config`, and no diagnostic. And of two constructors of
+which one ends with an ellipsis, Clang read that one since the correction of the third finding,
+where reflection and GCC say that there are several. What takes an argument as it is may take
+fewer arguments too, and is then not told from a constructor; so no constructor is read beside it
+now, and the class says which to use. That refuses two kinds of classes which were read before,
+and read as reflection reads them: a constructor beside a template that takes another number of
+arguments, and a constructor with an ellipsis that is the only one. The same reading found three
+sentences of [reflection.md](reflection.md) that a command contradicted: that `dicxx_inject` is
+enough for every class, that a constructor with an ellipsis is found where reflection finds none,
+and that one compiler has the same names in both frontends.
+
 Deliberate defects are kept as a tool: `tools/mutants/` applies a fixed list of single changes of
 the library and says which the tests notice: 343 for the code that both frontends share and for
 the frontend with reflection, and 40 for the frontend without. The first list had 23 changes that
@@ -149,7 +163,8 @@ their author; their tests are ports of Gore's.
   the committee has an open issue against (CWG 2118). `DICXX_NO_CONSTRUCTOR_DETECTION` is the
   library without it.
 - **Clang verifies less within its default limit.** It stops a constant evaluation after
-  1,048,576 steps: a chain of 92 components is verified without a flag, against 240 with GCC.
+  1,048,576 steps: a chain of about 90 components is verified without a flag, against 240 with
+  GCC.
   `-fconstexpr-steps` lifts the limit; two programs of the suite need it.
 - **What the compiler keeps without reflection has a capacity.** A report of `verify_static` is
   cut at 4096 characters and says so, and a plan of `plan_static` that needs more than 4096
