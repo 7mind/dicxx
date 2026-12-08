@@ -243,10 +243,21 @@ TEST(check_finds_bindings_that_are_never_used) {
     CHECK(report.examined != 0);
 }
 
+// Without static reflection an enumeration that is declared inside a function cannot be given the
+// name of its axis: the function that says it has to stand in a namespace.
+#if !DICXX_REFLECTION
+namespace {
+enum class Mail { real, none };
+constexpr auto dicxx_axis(Mail) { return dicxx::AxisDeclaration<Mail>().named("mail"); }
+}  // namespace
+#endif
+
 // check finds a role that cannot be assembled under some activation, without running anything.
 // After ExampleApp_Check.
 TEST(example_app_check) {
+#if DICXX_REFLECTION
     enum class [[= dicxx::named("mail")]] Mail { real, none };
+#endif
     // Mailing is a task that needs a mail server, which only one choice of an axis binds.
     struct Mailing {
         std::string smtp;

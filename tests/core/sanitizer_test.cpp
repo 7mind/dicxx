@@ -8,13 +8,23 @@
 #define DICXX_TEST_MAIN
 #include "support/testing.hpp"
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
 #include "dicxx/dicxx.hpp"
 
 #if defined(__SANITIZE_ADDRESS__)
+#if __has_include(<sanitizer/asan_interface.h>)
 #include <sanitizer/asan_interface.h>
+#else
+// as in dicxx/detail/sanitizer.hpp: an installation with the runtime of the sanitizer and without
+// its header (the Clang 23 of nixpkgs). The two questions are declared as the header declares them.
+extern "C" {
+int __asan_address_is_poisoned(void const volatile* addr);
+void* __asan_region_is_poisoned(void* beg, std::size_t size);
+}
+#endif
 #endif
 
 namespace {

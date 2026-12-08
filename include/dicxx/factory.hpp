@@ -2,6 +2,8 @@
 // what its caller passes and from components.
 #pragma once
 
+#include "dicxx/version.hpp"
+
 #include <array>
 #include <cstddef>
 #include <functional>
@@ -261,6 +263,7 @@ constexpr auto factory_from_callable(Callable constructor, std::source_location 
         }
         return made;
     } else {
+#if DICXX_REFLECTION
         static constexpr CallOperator op = call_operator_of(^^Callable);
         static_assert(op.functions == 1 && (std::meta::is_const(op.function) || std::meta::is_static_member(op.function)),
                       "dicxx: the function of a factory needs exactly one call operator, which is const and not a template");
@@ -268,11 +271,22 @@ constexpr auto factory_from_callable(Callable constructor, std::source_location 
         return make_factory<Signature, CallTarget<Callable>, Params, MatchOf<Params, Given, Positions>::value>(
             parameter_names_of(op.function), text(type_name<Callable>()), origin,
             Rc<StateOf<Callable>>::make(std::move(constructor)));
+#else
+        static constexpr CallOperatorKind kind = call_operator_kind<Callable>();
+        static_assert(kind == CallOperatorKind::readable,
+                      "dicxx: the function of a factory needs exactly one call operator, which is const and not a template");
+        if constexpr (kind == CallOperatorKind::readable) {
+            using Params = typename call_operator_t<Callable>::Params;
+            return make_factory<Signature, CallTarget<Callable>, Params, MatchOf<Params, Given, Positions>::value>(
+                no_names<Params::size>(), text(type_name<Callable>()), origin, Rc<StateOf<Callable>>::make(std::move(constructor)));
+        }
+#endif
     }
 }
 
 template <class Signature, class T, class Positions> constexpr auto factory_from_class(std::source_location origin) {
     using Given = typename FactorySignature<Signature>::Given;
+#if DICXX_REFLECTION
     static constexpr Construction how = construction_of<T>.how;
     if constexpr (how == Construction::constructor) {
         static constexpr std::meta::info chosen = construction_of<T>.constructor;
@@ -283,9 +297,24 @@ template <class Signature, class T, class Positions> constexpr auto factory_from
         using Members = [:member_list_of(^^T):];
         return make_factory<Signature, ConstructTarget<T, true>, Members, MatchOf<Members, Given, Positions>::value>(
             member_names_of(^^T), text(type_name<T>()), origin, {});
+    } else if constexpr (how == Construction::declared) {
+        using Params = typename DeclaredSignature<typename T::dicxx_inject>::Params;
+        return make_factory<Signature, ConstructTarget<T, std::is_aggregate_v<T>>, Params,
+                            MatchOf<Params, Given, Positions>::value>(declared_names<T>(), text(type_name<T>()), origin, {});
     } else {
         static_assert(false, construction_defect<T>());
     }
+#else
+    static constexpr Construction how = construction_of<T>;
+    if constexpr (constructs(how)) {
+        using Params = typename ConstructionParameters<T>::Params;
+        return make_factory<Signature, ConstructTarget<T, std::is_aggregate_v<T>>, Params,
+                            MatchOf<Params, Given, Positions>::value>(ConstructionParameters<T>::names(), text(type_name<T>()),
+                                                                      origin, {});
+    } else {
+        static_assert(false, construction_defect<T>());
+    }
+#endif
 }
 
 }  // namespace detail

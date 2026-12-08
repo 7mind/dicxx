@@ -235,8 +235,14 @@ TEST(sets_and_modifications_are_produced) {
         // in place
         modify<std::string>().named("k").by([](std::string& s) { s += "1"; }),
         // replaced, with a further dependency
+#if DICXX_REFLECTION
         modify<std::string>().named("k").tagged(Repo::prod).by(
             [](const std::string& s, [[=dicxx::named("extra")]] const std::string& e) { return s + e; }),
+#else
+        // the parameter of a closure cannot be named where it is declared: annotate_arg names it
+        modify<std::string>().named("k").tagged(Repo::prod).by(
+            functoid([](const std::string& s, const std::string& e) { return s + e; }).annotate_arg(1, "extra")),
+#endif
         modify<std::string>().named("k").tagged(Repo::dummy).by([](const std::string& s) { return s + "X"; }),
         modify<std::string>().named("k").by([](const std::string& s) -> Fallible { return s + "3"; }),
         make<std::string>().named("extra").from_value("2"));
@@ -521,9 +527,15 @@ TEST(a_failed_constructor_releases_what_was_acquired) {
         CHECK(error.cause.exception == nullptr);
         CHECK(error.cleanup.empty());
         CHECK_EQ(journal.text(), "open a,open b,try,close b,close a");
-        // the provider is named as the compiler names the closure: a member of this function
+        // the provider is named as the compiler names the closure: a member of this function for
+        // GCC, the place where it stands for Clang
         const std::string message = error.to_string();
+#if defined(__clang__)
+        CHECK(message.starts_with("cannot make std::string@fail with (lambda at "));
+        CHECK(message.contains("core/produce_test.cpp:" + std::to_string(at) + ":"));
+#else
         CHECK(message.starts_with("cannot make std::string@fail with a_failed_constructor_releases_what_was_acquired"));
+#endif
         CHECK(message.ends_with(" (core/produce_test.cpp:" + std::to_string(at) + "): boom"));
     }
 
@@ -654,10 +666,19 @@ TEST(an_injector_inherits_a_locator) {
     CHECK_EQ(shadow.get<std::string>("shared"), "local");
     CHECK(shadow.plan().imports().empty());
     // a grandchild sees both
+#if DICXX_REFLECTION
     const Module below = module(make<int>().from(
         []([[=dicxx::named("own")]] const std::string& a, [[=dicxx::named("shared")]] const std::string& b) {
             return static_cast<int>((a + b).size());
         }));
+#else
+    const Module below = module(make<int>()
+                                    .from([](const std::string& a, const std::string& b) {
+                                        return static_cast<int>((a + b).size());
+                                    })
+                                    .annotate_arg(0, "own")
+                                    .annotate_arg(1, "shared"));
+#endif
     Locator grand = must_produce(Injector(*sibling), below, Activation{}, roots<int>());
     CHECK_EQ(grand.get<int>(), static_cast<int>(std::string_view("ownshared").size()));
     CHECK(&grand.get<std::string>("shared") == &parent.get<std::string>("shared"));
@@ -705,8 +726,11 @@ TEST(run_makes_the_parameters_of_a_function_and_ends_them) {
         }));
     const Injector injector;
 
-    // the parameters are the roots; an error of the function is the error of run
+    // The parameters are the roots; an error of the function is the error of run. Without static
+    // reflection the parameters of a closure have no names where they are declared: the function
+    // is given as a functoid, and annotate_arg names them.
     {
+#if DICXX_REFLECTION
         auto ran = injector.run(m, Activation{},
                                 [&journal]([[=dicxx::named("b")]] const std::string& b,
                                            [[=dicxx::named("watch")]] const std::string& watch,
@@ -714,6 +738,16 @@ TEST(run_makes_the_parameters_of_a_function_and_ends_them) {
                                     journal.add("run " + b + " " + watch + " " + log.prefix);
                                     return std::unexpected("boom");
                                 });
+#else
+        auto ran = injector.run(m, Activation{},
+                                functoid([&journal](const std::string& b, const std::string& watch,
+                                                    Logger& log) -> std::expected<void, std::string> {
+                                    journal.add("run " + b + " " + watch + " " + log.prefix);
+                                    return std::unexpected("boom");
+                                })
+                                    .annotate_arg(0, "b")
+                                    .annotate_arg(1, "watch"));
+#endif
         REQUIRE(!ran.has_value());
         const Failure* failure = std::get_if<Failure>(&ran.error().cause);
         REQUIRE(failure != nullptr);
@@ -728,9 +762,15 @@ TEST(run_makes_the_parameters_of_a_function_and_ends_them) {
     // the value of the function outlives the components
     journal.reset();
     {
+#if DICXX_REFLECTION
         auto ran = injector.run(m, Activation{}, [](const Logger& log, [[=dicxx::named("a")]] const std::string& a) {
             return log.prefix + "/" + a;
         });
+#else
+        auto ran = injector.run(m, Activation{}, functoid([](const Logger& log, const std::string& a) {
+                                                     return log.prefix + "/" + a;
+                                                 }).annotate_arg(1, "a"));
+#endif
         REQUIRE(ran.has_value());
         CHECK_EQ(*ran, "L/a");
         CHECK_EQ(journal.text(), "open a,close a");
@@ -751,8 +791,13 @@ TEST(run_makes_the_parameters_of_a_function_and_ends_them) {
     {
         const Module leaky = module(make<std::string>().named("x").from_resource(
             [] { return std::string("x"); }, [](std::string&) { throw std::runtime_error("boom"); }));
+#if DICXX_REFLECTION
         auto ran = injector.run(leaky, Activation{},
                                 [&journal]([[=dicxx::named("x")]] const std::string& x) { journal.add("run " + x); });
+#else
+        auto ran = injector.run(leaky, Activation{},
+                                functoid([&journal](const std::string& x) { journal.add("run " + x); }).annotate_arg(0, "x"));
+#endif
         REQUIRE(!ran.has_value());
         const std::vector<ReleaseError>* errors = std::get_if<std::vector<ReleaseError>>(&ran.error().cause);
         REQUIRE(errors != nullptr);
@@ -765,9 +810,15 @@ TEST(run_makes_the_parameters_of_a_function_and_ends_them) {
     // an exception of the function passes through, after the components were released
     journal.reset();
     try {
+#if DICXX_REFLECTION
         static_cast<void>(injector.run(m, Activation{}, []([[=dicxx::named("b")]] const std::string&, Logger&) {
             throw std::runtime_error("stop");
         }));
+#else
+        static_cast<void>(injector.run(m, Activation{}, functoid([](const std::string&, Logger&) {
+                                                            throw std::runtime_error("stop");
+                                                        }).annotate_arg(0, "b")));
+#endif
         unreachable("run returned although its function threw");
     } catch (const std::runtime_error& thrown) {
         CHECK_EQ(std::string_view(thrown.what()), "stop");

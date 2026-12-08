@@ -9,9 +9,19 @@
 
 namespace forms {
 
+// Names and the enumerator that is no choice are said by annotations. Without static reflection,
+// where an annotation cannot be written, an AxisDeclaration says the same.
+#if DICXX_REFLECTION
 enum class [[=dicxx::named("repo")]] Repo { prod, dummy [[=dicxx::named("fake")]] };
 // the last enumerator counts the others and is no choice
 enum class Mode { test, prod, count [[=dicxx::no_choice]] };
+#else
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo").choice(Repo::dummy, "fake"); }
+// the last enumerator counts the others and is no choice
+enum class Mode { test, prod, count };
+constexpr auto dicxx_axis(Mode) { return dicxx::AxisDeclaration<Mode>().no_choice(Mode::count); }
+#endif
 enum class World { real, mock };
 
 inline constexpr dicxx::Axis<Repo> repo;

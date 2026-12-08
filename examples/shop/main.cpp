@@ -80,6 +80,6 @@ int main(int argc, char** argv) {
     for (const auto& [name, result] : server.health()) {
         std::println("health of {}: {}", name, result.has_value() ? "ok" : result.error());
     }
-    std::println("{}", shop::wiring.message);
+    std::println("{}", std::string_view(shop::wiring.message));
     return 0;
 }

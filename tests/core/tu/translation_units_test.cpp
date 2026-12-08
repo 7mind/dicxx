@@ -25,6 +25,30 @@ TEST(two_types_of_one_name_in_two_translation_units_are_two_types) {
     CHECK(!(one.id == other.id));
 }
 
+TEST(a_closure_of_a_shared_header_is_one_type_in_every_translation_unit) {
+    CHECK(definitions::stamp_type() == use::stamp_type());
+    CHECK(definitions::stamp_type() == dicxx::type_id<decltype(shared::stamp)>());
+    CHECK_EQ(definitions::stamp_type().hash(), use::stamp_type().hash());
+}
+
+TEST(two_closures_of_one_form_in_two_translation_units_are_two_types) {
+    const shared::LocalType one = definitions::local_closure();
+    const shared::LocalType other = use::local_closure();
+    CHECK(!(one.id == other.id));
+#if defined(__clang__)
+    // Clang names a closure by the file that it stands in
+    CHECK(one.name != other.name);
+#else
+    // GCC names it by its parameters: the two print alike
+    CHECK_EQ(one.name, other.name);
+#endif
+}
+
+TEST(an_alias_of_one_translation_unit_is_the_type_of_the_other) {
+    CHECK(use::part_type() == definitions::widget_type());
+    CHECK_EQ(use::part_type().hash(), definitions::widget_type().hash());
+}
+
 // Found by review: the identity of a type held the position of its declaration, which is another
 // one in a unit that sees only a forward declaration. Two units then computed two descriptions of
 // one type, and whichever the linker dropped left its hash behind in the code of its unit.

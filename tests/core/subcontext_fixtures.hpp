@@ -14,6 +14,9 @@
 #include <vector>
 
 #include "dicxx/annotations.hpp"
+#if !DICXX_REFLECTION
+#include "dicxx/axis.hpp"
+#endif
 
 namespace fixtures {
 
@@ -83,6 +86,12 @@ struct LocalRecursive {
 
 // Tx is what a transaction works with: the request it belongs to, the user of that request and
 // the database.
+//
+// Its members have their names from annotations. Without static reflection, where an annotation
+// cannot be written, the member alias dicxx_inject says the same, and an AxisDeclaration names an
+// axis.
+#if DICXX_REFLECTION
+
 struct Tx {
     [[=dicxx::named("request")]] std::string request;
     [[=dicxx::named("user")]] std::string user;
@@ -94,6 +103,27 @@ enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
 enum class [[=dicxx::named("world")]] World { real, mock };
 // OtherRepo is another enumeration with the axis name of Repo.
 enum class [[=dicxx::named("repo")]] OtherRepo { prod, other };
+
+#else
+
+struct Tx {
+    using dicxx_inject = void(dicxx::NamedParameter<std::string, "request">, dicxx::NamedParameter<std::string, "user">,
+                              dicxx::NamedParameter<std::string, "db">);
+    std::string request;
+    std::string user;
+    std::string db;
+};
+
+// The axes of the tests.
+enum class Repo { prod, dummy };
+enum class World { real, mock };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+constexpr auto dicxx_axis(World) { return dicxx::AxisDeclaration<World>().named("world"); }
+// OtherRepo is another enumeration with the axis name of Repo.
+enum class OtherRepo { prod, other };
+constexpr auto dicxx_axis(OtherRepo) { return dicxx::AxisDeclaration<OtherRepo>().named("repo"); }
+
+#endif
 
 // Journal records what constructors, destructors and release functions did, in order. It may be
 // written from several threads.

@@ -30,8 +30,15 @@ struct DiskCheck : Check {
     int port;
     std::string name() const override { return "disk"; }
 };
+// Monitor names one of its components: by an annotation, and without static reflection by the
+// member alias dicxx_inject.
 struct Monitor {
+#if DICXX_REFLECTION
     Monitor(const Set<Check>& checks, Logger& log, [[=dicxx::named("region")]] const std::string& region) {
+#else
+    using dicxx_inject = void(const Set<Check>&, Logger&, dicxx::NamedParameter<const std::string&, "region">);
+    Monitor(const Set<Check>& checks, Logger& log, const std::string& region) {
+#endif
         for (const Check& check : checks) {
             names += check.name() + " ";
         }

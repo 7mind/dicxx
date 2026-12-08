@@ -18,7 +18,6 @@
 #include <cstddef>
 #include <expected>
 #include <format>
-#include <meta>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -586,16 +585,20 @@ constexpr std::string failed_verifier_expectations() {
 }
 
 // Each list of failures is computed once and kept: a failed assertion names what failed.
+#if DICXX_DEFINE_STATIC
 constexpr std::string_view plan_failures = static_text::stored(failed_plans());
-static_assert(plan_failures.empty(), plan_failures);
-
 constexpr std::string_view verification_failures = static_text::stored(failed_verifications());
-static_assert(verification_failures.empty(), verification_failures);
-
 constexpr std::string_view injector_failures = static_text::stored(failed_injector_expectations());
-static_assert(injector_failures.empty(), injector_failures);
-
 constexpr std::string_view verifier_failures = static_text::stored(failed_verifier_expectations());
+#else
+constexpr std::string_view plan_failures = static_text::kept<&failed_plans>();
+constexpr std::string_view verification_failures = static_text::kept<&failed_verifications>();
+constexpr std::string_view injector_failures = static_text::kept<&failed_injector_expectations>();
+constexpr std::string_view verifier_failures = static_text::kept<&failed_verifier_expectations>();
+#endif
+static_assert(plan_failures.empty(), plan_failures);
+static_assert(verification_failures.empty(), verification_failures);
+static_assert(injector_failures.empty(), injector_failures);
 static_assert(verifier_failures.empty(), verifier_failures);
 
 // path_follows_parents checks the path to a key of the first plan: Db was reached through Repo,
@@ -641,7 +644,22 @@ constexpr void write(Numbers& out, bool value) { out.push_back(value ? 1 : 0); }
 constexpr void write(Numbers& out, solver::Status value) { out.push_back(static_cast<Index>(value)); }
 constexpr void write(Numbers& out, solver::IssueKind value) { out.push_back(static_cast<Index>(value)); }
 
-template <class T> constexpr void write(Numbers& out, const std::vector<T>& values);
+// The vector is defined before anything writes one, and what it may hold is declared before it:
+// Clang instantiates a constexpr function template where it is first used, with what is defined
+// by then, and calls a function "undefined" in a constant expression when the definition of its
+// template came later (GCC instantiates it when the constant expression needs it).
+constexpr void write(Numbers& out, const solver::Issue& issue);
+constexpr void write(Numbers& out, const solver::Finding& finding);
+constexpr void write(Numbers& out, const Solution& s);
+constexpr void write(Numbers& out, const Verdict& v);
+
+// A vector is written as its length and its elements.
+template <class T> constexpr void write(Numbers& out, const std::vector<T>& values) {
+    write(out, static_cast<Index>(values.size()));
+    for (const auto& value : values) {
+        write(out, static_cast<const T&>(value));
+    }
+}
 
 constexpr void write(Numbers& out, const solver::Issue& issue) {
     write(out, issue.kind);
@@ -684,14 +702,6 @@ constexpr void write(Numbers& out, const Answers& a) {
     write(out, a.verdicts);
 }
 
-// A vector is written as its length and its elements.
-template <class T> constexpr void write(Numbers& out, const std::vector<T>& values) {
-    write(out, static_cast<Index>(values.size()));
-    for (const auto& value : values) {
-        write(out, static_cast<const T&>(value));
-    }
-}
-
 // Reader takes the integers of a written value one by one.
 struct Reader {
     std::span<const Index> numbers;
@@ -710,7 +720,21 @@ constexpr void read(Reader& in, bool& value) { value = in.next() != 0; }
 constexpr void read(Reader& in, solver::Status& value) { value = static_cast<solver::Status>(in.next()); }
 constexpr void read(Reader& in, solver::IssueKind& value) { value = static_cast<solver::IssueKind>(in.next()); }
 
-template <class T> constexpr void read(Reader& in, std::vector<T>& values);
+// as for write: the vector before anything reads one, and what it may hold declared before it
+constexpr void read(Reader& in, solver::Issue& issue);
+constexpr void read(Reader& in, solver::Finding& finding);
+constexpr void read(Reader& in, Solution& s);
+constexpr void read(Reader& in, Verdict& v);
+
+template <class T> constexpr void read(Reader& in, std::vector<T>& values) {
+    const Index length = in.next();
+    values.clear();
+    for (Index i = 0; i < length; ++i) {
+        T value{};
+        read(in, value);
+        values.push_back(std::move(value));
+    }
+}
 
 constexpr void read(Reader& in, solver::Issue& issue) {
     read(in, issue.kind);
@@ -753,16 +777,6 @@ constexpr void read(Reader& in, Answers& a) {
     read(in, a.verdicts);
 }
 
-template <class T> constexpr void read(Reader& in, std::vector<T>& values) {
-    const Index length = in.next();
-    values.clear();
-    for (Index i = 0; i < length; ++i) {
-        T value{};
-        read(in, value);
-        values.push_back(std::move(value));
-    }
-}
-
 constexpr Numbers written(const Answers& a) {
     Numbers out;
     write(out, a);
@@ -789,7 +803,11 @@ constexpr bool answers_survive_writing() {
 static_assert(answers_survive_writing());
 
 // The answers of constant evaluation, in static storage.
+#if DICXX_DEFINE_STATIC
 constexpr std::span<const Index> answers_of_the_compiler = std::define_static_array(written(answers()));
+#else
+constexpr std::span<const Index> answers_of_the_compiler = static_text::kept_values<[] { return written(answers()); }>();
+#endif
 
 // ---- the same at run time ----
 

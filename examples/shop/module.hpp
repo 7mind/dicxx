@@ -16,13 +16,22 @@ namespace shop {
 
 // The axes of the application. An axis is an enumeration, so the choices of one axis cannot be
 // taken for those of another.
-enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
-enum class [[=dicxx::named("world")]] World { real, mock };
-enum class [[=dicxx::named("scene")]] Scene { managed, provided };
+enum class Repo { prod, dummy };
+enum class World { real, mock };
+enum class Scene { managed, provided };
+
+// The names of the axes where choices are printed and read: "repo:prod". dicxx_axis is the form
+// that every compiler reads; with static reflection the annotation [[=dicxx::named("repo")]] on
+// the enumeration says the same.
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+constexpr auto dicxx_axis(World) { return dicxx::AxisDeclaration<World>().named("world"); }
+constexpr auto dicxx_axis(Scene) { return dicxx::AxisDeclaration<Scene>().named("scene"); }
 
 // Server is the root of the application: it handles requests and reports health.
 class Server {
   public:
+    using dicxx_inject = void(dicxx::Subcontext<OrderHandler>&, const dicxx::Set<HealthCheck>&);
+
     Server(dicxx::Subcontext<OrderHandler>& handlers, const dicxx::Set<HealthCheck>& checks)
         : handlers_(handlers), checks_(checks) {}
 

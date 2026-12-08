@@ -4,7 +4,9 @@ A port of [distage](https://izumi.7mind.io/distage/), the dependency injection l
 project [Izumi](https://github.com/7mind/izumi), to C++26. It follows the Go port,
 [Gore](https://github.com/7mind/gore), and adds what C++26 makes possible: the dependencies of a
 constructor are read by static reflection, and the same planner and verifier that run in the
-program run inside the compiler.
+program run inside the compiler. A compiler that has no static reflection yet, Clang 23, gets a
+second frontend: it reads what can be read without it, and a class says which constructor receives
+its components.
 
 A module describes not one object graph but a family of them. **Axes** name the ways in which an
 application can be assembled (`repo: prod | dummy`), bindings say under which choices they apply,
@@ -32,10 +34,13 @@ has established is that none of them is broken.
 // both by the compiler, and a run of each.
 #include <print>
 #include <string>
+#include <string_view>
 
 #include "dicxx/dicxx.hpp"
 
-// The application. Its types and constructors do not refer to the library.
+// The application. A class that the library constructs says with the member alias dicxx_inject
+// which constructor receives components: without static reflection the library reads no
+// constructor that is not declared to it. With static reflection the alias is optional.
 
 struct Repository {
     virtual ~Repository() = default;
@@ -49,6 +54,8 @@ struct Config {
 // Postgres holds a connection for as long as it lives.
 class Postgres : public Repository {
   public:
+    using dicxx_inject = void(const Config&);
+
     explicit Postgres(const Config& config) : dsn_(config.dsn) { std::println("connect to {}", dsn_); }
     ~Postgres() override { std::println("disconnect from {}", dsn_); }
     std::string describe() const override { return "postgres at " + dsn_; }
@@ -59,11 +66,15 @@ class Postgres : public Repository {
 
 class InMemory : public Repository {
   public:
+    using dicxx_inject = void();
+
     std::string describe() const override { return "memory"; }
 };
 
 class Service {
   public:
+    using dicxx_inject = void(Repository&);
+
     explicit Service(Repository& repository) : repository_(repository) {}
     void serve() const { std::println("serving from {}", repository_.describe()); }
 
@@ -72,8 +83,11 @@ class Service {
 };
 
 // The ways to assemble it: one axis with two choices, and a binding of the repository for each.
+// dicxx_axis names the axis for what is printed and read; where the compiler has static
+// reflection, the annotation [[=dicxx::named("repo")]] on the enumeration says the same.
 
-enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
 
 constexpr dicxx::Module app() {
     using namespace dicxx;
@@ -99,7 +113,7 @@ static_assert(wiring.ok, wiring.message);
 
 int main() {
     using namespace dicxx;
-    std::println("{}", mistake.message);
+    std::println("{}", std::string_view(mistake.message));
 
     // the same verification at run time, for a module that is known only then
     std::println("{}", verify(fixed(), Verification().roots<Service>()).to_string());
@@ -126,7 +140,7 @@ verification failed: 1 failure, 0 unused bindings
 missing binding: Config
     path: Service -> Repository -> Config
     needed by:
-        make Repository {repo:prod} := Postgres(Config) -> Postgres (quickstart/main.cpp:51)
+        make Repository {repo:prod} := Postgres(Config) -> Postgres (quickstart/main.cpp:63)
     under: repo:prod
     counterexample: repo:prod
 verification passed: every permitted activation gives a plan (5 pairs of a key and a partial activation examined)
@@ -158,9 +172,16 @@ example_shop "repo:nope"                            # unknown choice "nope" of t
   and calls it directly. Where there is nothing to read (a generic lambda, an overloaded call
   operator, a class with several constructors) the signature is declared. Functoids compose: `map`,
   `map2`, `zip`, `ap`, `flat_ap`.
-- **Ordinary classes.** A constructor needs no macro, no base class and no registration, and the
-  code of an application need not include the library. A dependency is named with
-  `[[=dicxx::named("primary")]]` on the parameter, or from outside on the binding.
+- **Ordinary classes.** With static reflection a constructor needs no macro, no base class and no
+  registration, and the code of an application need not include the library. A dependency is named
+  with `[[=dicxx::named("primary")]]` on the parameter, or from outside on the binding. Without
+  static reflection a class with a constructor has one line more, a member alias with the
+  parameter types of that constructor.
+- **Two frontends.** With static reflection the library reads a declaration as it is written.
+  Without it, it reads a function, the data members of an aggregate, the call operator of a closure
+  and the enumerators of an enumeration by other means, and it reads no constructor that its class
+  does not declare. A class and an enumeration say the rest in forms that both frontends read: the
+  member alias `dicxx_inject`, the function `dicxx_axis`.
 - **Axes and activations.** An axis is an enumeration; a choice is an enumerator. Bindings are
   selected by strict inclusion of their tags, as in distage. An activation is a value of the
   running program, built from enumerators or read from text (`parse_activation`).
@@ -189,10 +210,10 @@ example_shop "repo:nope"                            # unknown choice "nope" of t
 
 ## Using it
 
-The library is header-only and needs GCC 16 with `-std=c++26 -freflection`
-([docs/compiler-support.md](docs/compiler-support.md) says what was tried with which compiler, and
-what verification inside the compiler costs). The solver alone, `dicxx/solver/`, is C++23 and
-needs no reflection.
+The library is header-only and needs C++26: GCC 16 with `-std=c++26 -freflection`, or Clang 23
+with `-std=c++26` ([docs/compiler-support.md](docs/compiler-support.md) says what was tried with
+which compiler, and what verification inside the compiler costs). The solver alone,
+`dicxx/solver/`, is C++23 and needs no reflection.
 
 ```cmake
 add_subdirectory(dicxx)
@@ -202,6 +223,87 @@ target_link_libraries(app PRIVATE dicxx::dicxx)
 ```cpp
 #include "dicxx/dicxx.hpp"
 ```
+
+The CMake target asks the compiler whether it has static reflection and passes `-freflection` only
+then. `DICXX_NO_REFLECTION`, as a CMake option or as a macro, chooses the frontend without
+reflection for a compiler that has it. GCC 16 with neither the flag nor the macro does not compile
+the library: it would accept the annotations of an application and read none of them.
+`DICXX_CONSTRUCTOR_DETECTION`, a CMake option and a macro as well, lets the frontend without
+reflection look for the constructor of a class that declares none; the next section says why that
+is asked for and is not the default.
+
+## Without static reflection
+
+Clang 23 knows no annotation and has no `^^`, and without static reflection the library reads no
+constructor that its class does not declare. A class with a constructor says which one receives
+components in a member alias, a function type with the parameter types of that constructor. That
+is two lines, the alias and the constructor (`tests/core/doc/portable_constructor.inc`):
+
+```cpp
+struct Postgres {
+    using dicxx_inject = void(const Config&, Logger&);
+    Postgres(const Config& config, Logger& log);
+};
+```
+
+Both frontends read the alias, and a class needs no header of the library for it. The quickstart
+above has it in its classes and compiles with Clang as it is; so does every program that says in
+these forms what the other frontend reads from annotations (`tests/core/doc/portable_short.inc`,
+compiled and run by every build, without a macro):
+
+```cpp
+// An axis gets its name from a function beside the enumeration.
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+
+// A class says which constructor receives components, and which of them has a name.
+struct Replication {
+    using dicxx_inject = void(Database&, dicxx::NamedParameter<Database&, "replica">);
+
+    Replication(Database& primary, Database& replica) : text(primary.url + " -> " + replica.url) {}
+    explicit Replication(std::string text) : text(std::move(text)) {}
+
+    std::string text;
+};
+
+// The parameters of a function are named where the function is bound.
+inline std::string describe(const Replication& replication, const Database& replica) {
+    return replication.text + " (" + replica.url + ")";
+}
+
+constexpr dicxx::Module app() {
+    using namespace dicxx;
+    return module(make<Database>().from_value(Database{"primary"}),
+                  make<Database>().named("replica").tagged(Repo::prod).from_value(Database{"standby"}),
+                  make<Database>().named("replica").tagged(Repo::dummy).from_value(Database{"memory"}),
+                  make<Replication>(),
+                  make<std::string>().from<&describe>().annotate_arg(1, "replica"));
+}
+
+constexpr dicxx::StaticReport wiring = dicxx::verify_static(app, dicxx::Verification().roots<std::string>());
+static_assert(wiring.ok, wiring.message);
+```
+
+`verify_static` and `plan_static` work as with reflection; what they return keeps its text and its
+tables in itself, up to a capacity that a macro sets. What the second frontend does not read is
+short: a parameter of a function has no name, a constructor is read only where its class declares
+it, an enumerator outside -128 to 127 is not found, and the choices of an axis stand in the order
+of their values. A class that is no aggregate and declares no constructor does not compile as a
+component, and the message names what to write (the test
+`functoid.readers.misuse.constructor_not_declared` has its words). [docs/api.md](docs/api.md), "One
+source for both frontends", has the rules for a program that both compile, and
+[docs/reflection.md](docs/reflection.md) how the reading works and where it ends.
+
+`DICXX_CONSTRUCTOR_DETECTION`, defined before the first header of the library in every translation
+unit of a program, or switched on as the CMake option of that name, lets the library look for the
+constructor of a class that declares none. The search does not read declarations: it learns how
+many arguments make a class, and not which constructor takes them. For a class with one public
+constructor and no other way to be made, it finds that constructor or refuses the class. It is not
+the default because of other classes: one that has a constructor which the search cannot see, and
+beside it an inherited constructor or a constructor template, is constructed in another way than
+static reflection constructs it, and no diagnostic says so.
+[docs/reflection.md](docs/reflection.md), "What the detection cannot see", has such classes, and
+`tests/core/detection_test.cpp` holds each of them to what the two frontends do with it.
 
 ## Documentation
 
@@ -215,11 +317,12 @@ target_link_libraries(app PRIVATE dicxx::dicxx)
 - [docs/ownership.md](docs/ownership.md): what a parameter receives, what a provider may return,
   when a component is constructed and destroyed, and what the library does not guarantee.
 - [docs/reflection.md](docs/reflection.md): what is read from declarations, how a constructor is
-  chosen, and where reflection ends.
+  chosen, where reflection ends, how the frontend without reflection reads, and what its detection
+  of constructors cannot see.
 - [docs/design-decisions.md](docs/design-decisions.md): what was decided and rejected, what is not
   ported, and the known limits.
 - [docs/compiler-support.md](docs/compiler-support.md): compilers, flags, build configurations, the
-  limits of constant evaluation.
+  limits of constant evaluation, and what does not run without reflection.
 - [docs/upstream-reference.md](docs/upstream-reference.md): the revisions of the references, the
   language proposals, and what the probes showed about the compiler.
 - [docs/implementation-report.md](docs/implementation-report.md): what is done, what is not, and
@@ -236,14 +339,19 @@ adapted from: Gore (MIT) and izumi (BSD 2-Clause).
 
 ## Development
 
-`nix develop` provides the compiler, CMake and Ninja.
+`nix develop` provides GCC 16, CMake and Ninja, and Clang 23 as `clang++`.
 
 ```sh
 cmake --preset default && cmake --build --preset default && ctest --preset default
 cmake --preset sanitize && cmake --build --preset sanitize && ctest --preset sanitize
 cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan
+cmake --preset clang && cmake --build --preset clang && ctest --preset clang
 ```
 
 `default` is an optimised build; `sanitize` builds everything with AddressSanitizer and
-UndefinedBehaviorSanitizer, `tsan` with ThreadSanitizer; `debug` and `release` exist too.
-`nix build` builds and tests the library the way a consumer of the flake gets it.
+UndefinedBehaviorSanitizer, `tsan` with ThreadSanitizer; `debug` and `release` exist too. `clang`
+and `clang-sanitize` build with Clang 23, and `no-reflection` with GCC and the frontend that Clang
+gets. The tests are built with `DICXX_CONSTRUCTOR_DETECTION`, because their classes say nothing
+about their constructors; the examples, and the tests of what a user has without the macro, are
+built without it. `nix build` builds and tests the library the way a consumer of the flake gets
+it, and `nix build .#clang` does the same with Clang.

@@ -1,5 +1,9 @@
 // The application types of the functoid tests. None of them refers to the library except through
 // annotations.
+//
+// Without static reflection an annotation cannot be written. A class then says the same with the
+// member alias dicxx_inject; a function has no way to name a parameter, and the tests of its
+// names say what they expect without them.
 #pragma once
 
 #include <expected>
@@ -22,8 +26,13 @@ struct Config {
 // Database can be neither copied nor moved and has one constructor with a named parameter.
 class Database {
   public:
+#if DICXX_REFLECTION
     Database(Logger& log, [[=dicxx::named("primary")]] const std::string& url, const Config* config)
         : log_(&log), url_(url), port_(config->port) {}
+#else
+    using dicxx_inject = void(Logger&, dicxx::NamedParameter<const std::string&, "primary">, const Config*);
+    Database(Logger& log, const std::string& url, const Config* config) : log_(&log), url_(url), port_(config->port) {}
+#endif
     Database(const Database&) = delete;
     Database& operator=(const Database&) = delete;
 
@@ -43,14 +52,24 @@ struct Server {
     std::string host;
 
     explicit Server(int p) : port(p), host("unmarked") {}
+#if DICXX_REFLECTION
     [[=dicxx::inject]] Server(const Config& config, [[=dicxx::named("host")]] std::string h)
         : port(config.port), host(std::move(h)) {}
+#else
+    using dicxx_inject = void(const Config&, dicxx::NamedParameter<std::string, "host">);
+    Server(const Config& config, std::string h) : port(config.port), host(std::move(h)) {}
+#endif
 };
 
 // Wiring is an aggregate: every data member is a dependency.
 struct Wiring {
     Logger& log;
+#if DICXX_REFLECTION
     [[=dicxx::named("replica")]] Database* replica;
+#else
+    using dicxx_inject = void(Logger&, dicxx::NamedParameter<Database*, "replica">, Config);
+    Database* replica;
+#endif
     Config config;
 };
 
@@ -73,7 +92,11 @@ struct Square : Shape {
     int corners() const override { return 4; }
 };
 
+#if DICXX_REFLECTION
 inline int add(int a, [[=dicxx::named("rhs")]] int b, const Logger& log) {
+#else
+inline int add(int a, int b, const Logger& log) {
+#endif
     return a + b + static_cast<int>(log.prefix.size());
 }
 

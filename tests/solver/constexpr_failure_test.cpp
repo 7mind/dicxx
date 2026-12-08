@@ -85,9 +85,15 @@ constexpr std::string_view circle_report =
     "the module does not verify: missing binding of Z under repo:dummy; dependency cycle of X under repo:prod; ";
 
 // Each report is computed once and kept.
+#if DICXX_DEFINE_STATIC
 constexpr std::string_view report_of_holes = static_text::stored(report(holes()));
 constexpr std::string_view report_of_circle = static_text::stored(report(circle()));
 constexpr std::string_view report_of_covered = static_text::stored(report(covered()));
+#else
+constexpr std::string_view report_of_holes = static_text::kept<[] { return report(holes()); }>();
+constexpr std::string_view report_of_circle = static_text::kept<[] { return report(circle()); }>();
+constexpr std::string_view report_of_covered = static_text::kept<[] { return report(covered()); }>();
+#endif
 
 static_assert(report_of_holes == holes_report);
 static_assert(report_of_circle == circle_report);

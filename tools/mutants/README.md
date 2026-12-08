@@ -24,8 +24,10 @@ In a shell that has the toolchain of the project (`nix develop`: cmake, ninja, t
 The groups are `solver` (the activation rules), `planner` (the translation of a module into a
 problem of the solver and of its answer into a plan), `ownership`, `definitions`, `static-plan`
 (the check that a module has the shape of the one a static plan was made from), `report` (what
-`verify` makes of the verdict of the solver) and `identity` (when two types, and two names of
-keys, are the same).
+`verify` makes of the verdict of the solver), `identity` (when two types, and two names of
+keys, are the same) and `without-reflection` (the frontend for a compiler without static
+reflection: which constructor a class is made by, what `dicxx_inject` and `dicxx_axis` say, the
+scan of enumerators, the names of types, and what the compiler keeps of a report and of a plan).
 
 | Option | Meaning |
 | --- | --- |
@@ -48,7 +50,10 @@ interrupted or sent SIGTERM ends what it started and removes its scratch directo
    and the one fragment of the entry is replaced in the copy.
 2. The copy is configured with the preset of the entry. That is `default`, except for the few
    changes that only a sanitizer can see: they name `sanitize` (AddressSanitizer and
-   UndefinedBehaviorSanitizer) or, one of them, `tsan` (ThreadSanitizer).
+   UndefinedBehaviorSanitizer) or, one of them, `tsan` (ThreadSanitizer). The group
+   `without-reflection` is built with `no-reflection`, GCC with the frontend that a compiler
+   without static reflection gets, and two of its entries with `clang`: they change what only
+   Clang compiles.
 3. The tests that the entry names are taken in the order of the entry: what the test needs is
    built, then `ctest` runs it. The first test that notices ends the entry.
 4. An entry that is expected to survive goes through every test of the preset instead.
@@ -99,8 +104,8 @@ When an entry is added:
 ## Results
 
 `python3 tools/mutants/run.py`, 32 jobs, on a machine with 128 hardware threads that other work
-shared: 343 entries in 901 seconds (15 minutes), exit status 0. That is the unchanged tree built and
-tested with the three presets, the 339 entries that end with the first test that notices, and the 4
+shared: 385 entries in 1250 seconds (21 minutes), exit status 0. That is the unchanged tree built and
+tested with the five presets, the 381 entries that end with the first test that notices, and the 4
 entries that are expected to survive, each of which builds and runs every test. `--named-tests`
 leaves that last part out. One entry alone takes two to three minutes, most of it the unchanged
 tree.
@@ -114,11 +119,28 @@ tree.
 | static-plan | 26 | 25 | 1 | 0 | 0 |
 | report | 22 | 22 | 0 | 0 | 0 |
 | identity | 5 | 5 | 0 | 0 | 0 |
-| total | 343 | 339 | 4 | 0 | 0 |
+| without-reflection | 42 | 42 | 0 | 0 | 0 |
+| total | 385 | 381 | 4 | 0 | 0 |
 
-No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 339
-that are noticed, 284 are noticed by a test that fails, 52 by a static assertion of a test, and 3 by
+No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 379
+that are noticed, 300 are noticed by a test that fails, 76 by a static assertion of a test, and 3 by
 a test that does not end in time (in the verifier of the solver).
+
+The group `without-reflection` alone (`--group without-reflection`) takes three minutes: 16 of its
+entries are noticed by a test that fails and 26 by a static assertion of a test. Many of its rules
+are decisions of the readers of that frontend, and a change to one of them often makes the library
+refuse a class of the test that states the rule, which is no failed assertion of a test and would
+make the entry invalid. `tests/functoid/reader_decisions_test.cpp` therefore states such decisions
+as static assertions alone, with no functoid made from the classes, and the entries name it.
+
+Six of its entries are the rules that the corrections after a review of that frontend made: which
+compiler gets the frontend, that an annotation does not go unread in it, that an argument with
+which a constructor is read converts for the reader alone, which of the conversions that were
+noted is the parameter, that a reference to a const pointer is no pointer, and that a class whose
+data members are those of a base class has a base class. One correction has no entry. The name of
+a type was a variable whose size a translation unit decided; it is a text of its own now, and no
+single change of the new code makes it such a variable again. `test_core_names`, a program of two
+translation units, holds the property.
 
 The entries that are expected to survive were also tried against every test of the preset `sanitize`
 (`--preset sanitize`): they survive there too. The one entry that needs ThreadSanitizer depends on

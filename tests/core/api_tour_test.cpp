@@ -79,7 +79,14 @@ struct Service {
 
 // ---- the wiring ----
 
+// The axis has its name from an annotation; without static reflection, where an annotation cannot
+// be written, from an AxisDeclaration.
+#if DICXX_REFLECTION
 enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
+#else
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+#endif
 enum class Mode { test, live };
 
 constexpr dicxx::Module requests() {

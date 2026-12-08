@@ -53,10 +53,16 @@ std::expected<PostgresRepository, std::string> open(Dsn dsn) {
     return repository;
 }
 
-// Label is an aggregate: the factory fills its members.
+// Label is an aggregate: the factory fills its members. One of them has a name: from an
+// annotation, and without static reflection from the member alias dicxx_inject.
 struct Label {
     Logger& log;
+#if DICXX_REFLECTION
     [[=dicxx::named("printer")]] const std::string& printer;
+#else
+    using dicxx_inject = void(Logger&, dicxx::NamedParameter<const std::string&, "printer">, int);
+    const std::string& printer;
+#endif
     int number;
 };
 
@@ -105,10 +111,18 @@ TEST(a_factory_from_a_function_and_from_a_closure) {
     CHECK(from_pointer.provider().params().empty());
 
     Module m = module(make<Logger>().from_value(Logger{"!"}),
+#if DICXX_REFLECTION
                       make<std::function<std::string(int)>>().from(
                           factory<std::string(int)>([](int n, [[=dicxx::named("audit")]] const Logger& log) {
                               return std::to_string(n) + log.prefix;
                           })),
+#else
+                      // the parameter of a closure cannot be named where it is declared:
+                      // annotate_arg names the one component of the factory
+                      make<std::function<std::string(int)>>().from(
+                          factory<std::string(int)>([](int n, const Logger& log) { return std::to_string(n) + log.prefix; })
+                              .annotate_arg(0, "audit")),
+#endif
                       make<Logger>().named("audit").from_value(Logger{"?"}),
                       make<std::function<std::expected<PostgresRepository, std::string>(Dsn)>>().from(from_pointer));
     auto locator = Injector().produce(

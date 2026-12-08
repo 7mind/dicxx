@@ -81,8 +81,19 @@ include/dicxx/
   roles/                    roles.hpp: roles, the launcher, its check, roles::main (not part of
                             dicxx.hpp; needs POSIX for signals)
   detail/                   reference counting, a hash table and text helpers that work during
-                            constant evaluation; the reflection queries; what AddressSanitizer is told
+                            constant evaluation; the reflection queries; what AddressSanitizer is told;
+                            config.hpp, which chooses the frontend, and the frontend for a compiler
+                            without static reflection: printed.hpp (names), reflect_classic.hpp and
+                            construction_classic.hpp (functions, constructors, aggregates,
+                            enumerations), injection.hpp (the alias dicxx_inject, for both
+                            frontends), static_plan_classic.hpp (the tables of a StaticPlan)
 ```
+
+The first phase has two implementations. A compiler with static reflection reads declarations
+with it; a compiler without, Clang 23, reads what template argument deduction, a structured
+binding and the printed name of a function give, and the application says the rest in forms that
+both read: among it, which constructor of a class receives components. Everything after the first
+phase is the same code for both ([reflection.md](reflection.md), "Without static reflection").
 
 `dicxx::solver` knows nothing about C++ types, constructors or modules. A problem has keys and
 axes numbered from zero, bindings with a kind (define, mutate, element), tags and dependencies, and
@@ -183,15 +194,20 @@ constant expression when it must not assume that addresses are not null, which
 `-fsanitize=undefined` implies (`probes/static_addresses.cpp`). There the two functions decide:
 one throws a tag of the type, the other reports whether a given function throws the tag of its own
 type, which it finds out by catching. The language matches the types, exactly; names and positions
-play no part, so two types that print alike are two types to the compiler as well.
+play no part, so two types that print alike are two types to the compiler as well. A compiler
+without exceptions during constant evaluation, Clang 23, compares the pointers there too, which it
+accepts with and without the sanitizer (`probes/classic_identity.cpp`).
 
 The descriptor is an inline variable, so the linker makes it one for all translation units of a
 program: its address and its two functions are the same whatever a unit sees of the type
 (`tests/core/tu/` has a type that one unit defines and another only declares). Its printed name is
 not always the same: GCC prints a specialisation the way a unit first wrote it
-(`tests/core/tu/spelling_test.cpp`). So the hash of a type, which only speeds up lookups, is made
-of the address of the descriptor in a running program, and of the name only during constant
-evaluation, which happens within one unit. The two differ; nothing carries one into the other.
+(`tests/core/tu/spelling_test.cpp`), and Clang names a closure by its file as the file was given
+to it. Each name is a text of its own with its own length, never an object whose size a unit
+decides for the others (`tests/core/tu/names_test.cpp`). So the hash of a type, which only speeds
+up lookups, is made of the address of the descriptor in a running program, and of the name only
+during constant evaluation, which happens within one unit. The two differ; nothing carries one
+into the other.
 
 A place in a source file is kept as plain data (`dicxx::Position`: file, line, column) where it
 belongs to a static object: GCC does not link two translation units that have an inline variable
@@ -243,7 +259,9 @@ The configuration `tsan` runs the suite under ThreadSanitizer.
 | Diagnostics | programs that must not compile, and the words the compiler must print | `tests/*/fail/`, `tests/core/*_fail.cmake`, `tests/core/*_misuse.cmake` |
 | Ownership | immovable types, base-pointer adjustment under multiple and virtual inheritance, stable addresses, reverse destruction, a failure at every provider call | `tests/core/produce_test.cpp`, `tests/core/ownership_test.cpp`, `tests/core/virtual_inheritance_test.cpp`, `tests/core/sanitizer_test.cpp` |
 | Negative controls | a failing check, a use after close under AddressSanitizer, a data race under ThreadSanitizer: each must be reported | `tests/support/`, `tests/core/fail/use_after_close.cpp` |
-| Several translation units | one identity per type across the units of a program | `tests/core/tu/` |
+| Several translation units | one identity per type across the units of a program; a name that two units print differently | `tests/core/tu/` |
+| The frontend without static reflection | what its readers read, refuse and cannot tell; which compiler gets it; one application for both frontends. Compiled with `DICXX_NO_REFLECTION` under every configuration, and the whole suite under three configurations of their own | `tests/functoid/readers_test.cpp`, `reader_decisions_test.cpp`, `injection_test.cpp`, `fail/readers_misuse.cpp`, `fail/frontend_choice.cpp`; `tests/core/enumerators_test.cpp`, `no_reflection_test.cpp`, `static_capacity_test.cpp`, `portable_test.cpp`; [compiler-support.md](compiler-support.md) |
+| The detection of constructors, which that frontend has on request | an application whose classes all say how they are constructed, and the code that the documents show for both frontends, built without `DICXX_CONSTRUCTOR_DETECTION`; classes that the detection makes by another constructor than static reflection does, held to what each of the two does and refused without the macro | `tests/core/without_detection_test.cpp`, `portable_test.cpp`, `detection_test.cpp`, `fail/detection_not_asked_for.cpp` |
 | The solver alone | compiled as C++23, without reflection | `tests/solver/standalone.cpp` |
 | Documents | the code that the documents show, compiled and run; the quickstart as quoted in the README | `tests/core/api_tour_test.cpp`, `tests/core/docs_examples_test.cpp`, `examples/CMakeLists.txt` |
 | Command line and roles | ports of Gore's `cli_test.go`, `roles_test.go` and `check_test.go`; the recorded command-line corpus (34,425 lines); the shop as a role application, also as a process that receives signals | `tests/cli/`, `tests/roles/` (its README says where every test of Gore went), `examples/shop/launcher_test.cpp`, `examples/shop/launcher_process_test.cpp` |

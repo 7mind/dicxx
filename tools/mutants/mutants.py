@@ -1886,3 +1886,235 @@ compared = Group('identity', SANITIZE)
 compared.noticed('identity: during constant evaluation it is the address of the descriptor', TYPE_ID, (TYPE_ID_TEST,),
                  '''return a.descriptor_->hash == b.descriptor_->hash && a.descriptor_->recognise(b.descriptor_->announce);''',
                  '''return a.descriptor_ == b.descriptor_;''')
+
+# ---------------------------------------------------------------------------------------------
+# The frontend without static reflection: what replaces detail/reflect.hpp for a compiler that has
+# none (Clang 23), and what an application declares instead of annotations. The entries are built
+# with the preset `no-reflection`, GCC with DICXX_NO_REFLECTION, which compiles the same code as
+# Clang does, and two of them with the preset `clang`: what they change only Clang compiles.
+# docs/reflection.md, "Without static reflection", states the rules.
+# ---------------------------------------------------------------------------------------------
+
+NO_REFLECTION = 'no-reflection'
+CLANG = 'clang'
+
+VERSION = 'include/dicxx/version.hpp'
+ANNOTATIONS = 'include/dicxx/annotations.hpp'
+READERS = 'include/dicxx/detail/reflect_classic.hpp'
+CONSTRUCTION = 'include/dicxx/detail/construction_classic.hpp'
+INJECTION = 'include/dicxx/detail/injection.hpp'
+PRINTED = 'include/dicxx/detail/printed.hpp'
+FIXED_TEXT = 'include/dicxx/detail/fixed_text.hpp'
+STATIC_TABLES = 'include/dicxx/detail/static_plan_classic.hpp'
+ROLES_CHECK = 'include/dicxx/roles/check.hpp'
+
+READERS_TEST = 'test_functoid_readers'
+# the decisions of the readers as static assertions alone: a change that makes the library refuse
+# a class of readers_test.cpp or of injection_test.cpp does not compile there, and is noticed here
+DECISIONS_TEST = 'test_functoid_reader_decisions'
+INJECTION_TEST = 'test_functoid_injection'
+TYPE_NAME_TEST = 'test_type_name'
+ENUMERATORS_TEST = 'test_core_enumerators_test'
+AXIS_DECLARATION_TEST = 'test_core_axis_declaration_test'
+CAPACITY_TEST = 'test_core_static_capacity_test'
+ROLES_CHECK_TEST = 'test_roles_check'
+READERS_MISUSE_CONTROL = 'functoid.readers.misuse.control'
+
+classic = Group('without-reflection', NO_REFLECTION)
+
+# ---- how a class is made: detail/construction_classic.hpp ----
+classic.noticed('construction: the alias dicxx_inject decides for an aggregate only', CONSTRUCTION, (DECISIONS_TEST,),
+                '''    } else if constexpr (declares_injection<T>) {
+        using Declared = DeclaredSignature<typename T::dicxx_inject>;''',
+                '''    } else if constexpr (declares_injection<T> && std::is_aggregate_v<T>) {
+        using Declared = DeclaredSignature<typename T::dicxx_inject>;''')
+classic.noticed('construction: an alias that is no function type is not refused', CONSTRUCTION,
+                (FUNCTOID_MISUSE_CONTROL, 'functoid.misuse.inject_not_a_signature'),
+                '''        if constexpr (!Declared::is_signature) {''', '''        if constexpr (false && !Declared::is_signature) {''')
+classic.noticed('construction: the alias of an aggregate is not held to its data members', CONSTRUCTION,
+                (FUNCTOID_MISUSE_CONTROL, 'functoid.misuse.inject_fewer_members', 'functoid.misuse.inject_other_members'),
+                '''                return names_the_members<typename Declared::Params, members_t<T>> ? Construction::declared
+                                                                                   : Construction::declared_members_differ;''',
+                '''                return Construction::declared;''')
+classic.noticed('construction: a class that cannot be constructed from what its alias says is not refused', CONSTRUCTION,
+                (FUNCTOID_MISUSE_CONTROL, 'functoid.misuse.inject_no_such_constructor'),
+                '''        } else if constexpr (!constructible_from_parameters<T, typename Declared::Params>) {''',
+                '''        } else if constexpr (false && !constructible_from_parameters<T, typename Declared::Params>) {''')
+classic.noticed('construction: an aggregate with base classes is made member by member', CONSTRUCTION, (READERS_TEST,),
+                '''        return aggregate_with_bases<T> ? Construction::aggregate_with_bases : Construction::aggregate;''',
+                '''        return Construction::aggregate;''')
+classic.noticed('construction: of two numbers of arguments the larger is taken', CONSTRUCTION, (READERS_TEST,),
+                '''        if constexpr (constructor_search<T>.readable > 1) {
+            return Construction::several_constructors;
+        } else if constexpr (constructor_search<T>.readable == 0) {''',
+                '''        if constexpr (constructor_search<T>.readable == 0) {''')
+classic.noticed('construction: a class that only a constructor template makes is said to have no constructor',
+                CONSTRUCTION, (READERS_TEST,),
+                '''            return constructor_search<T>.templates > 0 ? Construction::constructor_template : Construction::no_public_constructor;''',
+                '''            return Construction::no_public_constructor;''')
+classic.noticed('construction: a constructor is read beside what takes an argument as it is', CONSTRUCTION, (READERS_TEST,),
+                '''        } else if constexpr (constructor_search<T>.templates > 0) {''',
+                '''        } else if constexpr (false) {''')
+classic.noticed('construction: a constructor that nothing declares is looked for unasked', CONSTRUCTION,
+                ('functoid.readers.misuse.control_without_detection', 'functoid.readers.misuse.constructor_not_declared'),
+                '''#if !defined(DICXX_CONSTRUCTOR_DETECTION)
+        return Construction::constructor_not_declared;''',
+                '''#if 0
+        return Construction::constructor_not_declared;''')
+classic.noticed('construction: DICXX_CONSTRUCTOR_DETECTION does not switch the search on', CONSTRUCTION, (DECISIONS_TEST,),
+                '''#if !defined(DICXX_CONSTRUCTOR_DETECTION)
+        return Construction::constructor_not_declared;''',
+                '''#if 1
+        return Construction::constructor_not_declared;''')
+
+# ---- what is read from a declaration: detail/reflect_classic.hpp ----
+classic.noticed('constructor: the search stops one short of DICXX_CONSTRUCTOR_PARAMETERS_MAX', READERS, (DECISIONS_TEST,),
+                '''search_constructors<T>(std::make_index_sequence<constructor_parameters_max + 1>{});''',
+                '''search_constructors<T>(std::make_index_sequence<constructor_parameters_max>{});''')
+classic.noticed('constructor: a parameter that is a pointer is read as a reference to a pointer', READERS,
+                (READERS_TEST,),
+                '''struct ReadParameter<U&> {
+    using type = U;''', '''struct ReadParameter<U&> {
+    using type = U&;''')
+classic.noticed('call operator: one that cannot be called on a const object is read', READERS, (READERS_TEST,),
+                '''            return Traits::is_const ? CallOperatorKind::readable : CallOperatorKind::not_const;''',
+                '''            return CallOperatorKind::readable;''')
+classic.noticed('enumerators: the scan stops one value short of DICXX_ENUMERATOR_MAX', READERS, (ENUMERATORS_TEST,),
+                '''static_cast<std::size_t>(enumerator_max - enumerator_min) + 1;''',
+                '''static_cast<std::size_t>(enumerator_max - enumerator_min);''')
+classic.noticed('enumerators: a value that no enumerator has is taken for one', READERS, (ENUMERATORS_TEST,),
+                '''            return at + 1 < printed.size() && printed[at + 1] == ':';''', '''            return true;''')
+classic.noticed('enumerators: an enumerator is named with its enumeration', PRINTED, (DECISIONS_TEST,),
+                '''        if (printed[at] == ':' && printed[at - 1] == ':') {
+            return at + 1;
+        }''', '''        if (printed[at] == ':' && printed[at - 1] == ':') {
+            return 0;
+        }''')
+classic.noticed('functoid<&f>: a function is named by the type of its pointer', FUNCTOID, (READERS_TEST,),
+                '''                                    detail::text(detail::printed_function<Function>()), origin,''',
+                '''                                    detail::text(detail::type_name<decltype(Function)>()), origin,''')
+classic.noticed('names: the closing brackets of nested templates stay apart', PRINTED, (TYPE_NAME_TEST,),
+                '''    for (std::size_t before = size + 1; size != before;) {
+        before = size;
+        size = replace_every(text, size, "> >", ">>");
+    }
+''', '')
+
+# ---- what a class declares: detail/injection.hpp ----
+classic.noticed('dicxx_inject: the name of a NamedParameter is dropped', INJECTION, (INJECTION_TEST,),
+                '''    using Type = P;
+    static constexpr const char* name = Name.text;''', '''    using Type = P;
+    static constexpr const char* name = "";''')
+classic.noticed('dicxx_inject: a NamedParameter with an empty name is accepted', INJECTION,
+                (FUNCTOID_MISUSE_CONTROL, 'functoid.misuse.inject_an_empty_name'),
+                '''    static_assert(Name.text[0] != '\\0', "dicxx: dicxx::NamedParameter needs a name that is not empty");''',
+                '''    static_assert(Name.text[0] != '\\0' || true, "dicxx: dicxx::NamedParameter needs a name that is not empty");''')
+classic.noticed('dicxx_inject of an aggregate: a member that is const is another type than its parameter', INJECTION,
+                (DECISIONS_TEST,),
+                '''using as_parameter_t = std::conditional_t<std::is_reference_v<Member>, Member, std::remove_cv_t<Member>>;''',
+                '''using as_parameter_t = Member;''')
+
+# ---- an enumeration as an axis: the scan of its enumerators, and its AxisDeclaration ----
+classic.noticed('axis declaration: the name that it gives the axis is not read', AXIS, (AXIS_DECLARATION_TEST,),
+                '''        if (axis_declaration<E>.has_name()) {
+            name = axis_declaration<E>.name();
+        }
+        declared = axis_declaration<E>.declared();''', '''        declared = axis_declaration<E>.declared();''')
+classic.noticed('axis declaration: an enumerator that it keeps out stays a choice', AXIS, (AXIS_DECLARATION_TEST,),
+                '''                out.choice = out.choice && entry.choice;''', '''                out.choice = true;''')
+classic.noticed('axis declaration: the name that it gives a choice is not read', AXIS, (AXIS_DECLARATION_TEST,),
+                '''            names[at++] = declared.named ? declared.name : enumerators<E>.names[i];''',
+                '''            names[at++] = enumerators<E>.names[i];''')
+classic.noticed('axis declaration: it may speak of a value that no enumerator has', AXIS,
+                (MODULE_MISUSE_CONTROL, 'core.module.misuse.axis_declaration_of_no_enumerator'),
+                '''            if (!found) {
+                return false;
+            }''', '''            static_cast<void>(found);''')
+# ---- what the compiler computed and keeps without static storage ----
+classic.noticed('static report: a report that does not fit ends without the line that says so', FIXED_TEXT,
+                (CAPACITY_TEST,),
+                '''        out.append(text.substr(0, mark.size() < Capacity ? Capacity - mark.size() : 0));
+        out.append(mark);''', '''        out.append(text.substr(0, Capacity));
+        static_cast<void>(mark);''')
+classic.noticed('static report: the report of a verification that failed is ok', REPORT,
+                (CAPACITY_TEST, STATIC_VERIFY_TEST),
+                '''    return StaticReport{report.ok(), detail::static_text(report.to_string())};''',
+                '''    return StaticReport{true, detail::static_text(report.to_string())};''')
+classic.noticed('static report: the check of the roles that failed is ok', ROLES_CHECK, (ROLES_CHECK_TEST,),
+                '''    return StaticReport{report.ok(), dicxx::detail::static_text(report.to_string())};''',
+                '''    return StaticReport{true, dicxx::detail::static_text(report.to_string())};''')
+classic.noticed('static plan: a plan is joined with a module of another shape', STATIC_TABLES,
+                (SHAPE_TEST, STATIC_PLAN_TEST),
+                '''        if (!detail::same_shape(in, shape)) {''',
+                '''        if (static_cast<void>(detail::same_shape(in, shape)), false) {''')
+classic.noticed('static plan: the types of a module are compared by what they print', STATIC_TABLES,
+                (SHAPE_TEST, STATIC_PLAN_TEST),
+                '''        same = same && i < read.types.size() && type == read.types[i];''',
+                '''        same = same && i < read.types.size() && type.name() == read.types[i].name();''')
+classic.noticed('static plan: the plan of the runs of a subcontext is not joined', STATIC_TABLES, (STATIC_PLAN_TEST,),
+                '''            step.subplan = read_plan(in, activation, bindings);''',
+                '''            static_cast<void>(read_plan(in, activation, bindings));''')
+classic.noticed('static plan: the dependencies of a step are lost', STATIC_TABLES, (STATIC_PLAN_TEST,),
+                '''        step.dependencies = in.keys();''', '''        static_cast<void>(in.keys());''')
+classic.noticed('static plan: a plan that does not fit its tables is kept all the same', STATIC_TABLES, (CAPACITY_TEST,),
+                '''    if (!detail::fits(record)) {''', '''    if (false && !detail::fits(record)) {''')
+classic.noticed('static plan: the compiler makes the text of a plan that it made', STATIC_TABLES,
+                (STATIC_PLAN_TEST, CAPACITY_TEST),
+                '''    out.tables_ = detail::keep(record);
+    out.ok_ = true;''', '''    out.tables_ = detail::keep(record);
+    out.message_ = detail::static_text(planned->to_string());
+    out.ok_ = true;''')
+
+# ---- what a review of the frontend found, and the rule that each correction made ----
+# A constructor template whose constraint asks what its argument converts to was read as the
+# constructor; a reference to a const pointer as the pointer; a class whose data members are those
+# of a base class as an aggregate without one; GCC without -freflection got this frontend unasked,
+# and an annotation went unread in it. That the name of a type is a text with its own length, and
+# no variable whose size a translation unit decides, is a matter of structure: no single change
+# of the code brings that defect back, and test_core_names holds the property.
+classic.noticed('frontend: a compiler that was not asked for its static reflection gets this frontend unasked', VERSION,
+                ('frontend.choice.flag_given', 'frontend.choice.flag_forgotten'),
+                '''#if !defined(DICXX_NO_REFLECTION) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 16''',
+                '''#if !defined(DICXX_NO_REFLECTION) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 99''')
+classic.noticed('annotations: dicxx::named is accepted in this frontend, where nothing reads it', ANNOTATIONS,
+                ('frontend.choice.on_request', 'frontend.choice.annotation_named.with_the_flag',
+                 'frontend.choice.annotation_named.without_the_flag'),
+                '''void named(std::string_view) = delete(
+    "dicxx::named is an annotation, and annotations are read with static reflection only; this is the frontend without "
+    "it: name a parameter in the member alias dicxx_inject, 'using dicxx_inject = void(Database&, "
+    "dicxx::NamedParameter<Database&, \\"replica\\">)', or with annotate_arg where the function is bound, and an axis or a "
+    "choice in the function dicxx_axis");''',
+                '''constexpr int named(std::string_view) { return 0; }''')
+classic.noticed('constructor: the arguments that note what they are converted to convert for everybody', READERS,
+                (DECISIONS_TEST,),
+                '''template <class T, std::size_t Arity, std::size_t Index> class NotedArgument {''',
+                '''template <class T, std::size_t Arity, std::size_t Index> struct NotedArgument {''')
+classic.noticed('constructor: the first conversion that was noted is taken for the parameter', READERS, (DECISIONS_TEST,),
+                '''                      !ConstructorProbe::without<T, noted_t<T, Arity, Index, Turn>, Index, std::make_index_sequence<Arity>>,''',
+                '''                      true || !ConstructorProbe::without<T, noted_t<T, Arity, Index, Turn>, Index, std::make_index_sequence<Arity>>,''')
+classic.noticed('constructor: a reference to a const pointer is read as the pointer', READERS, (DECISIONS_TEST,),
+                '''    requires std::is_pointer_v<U> && std::same_as<U, std::remove_cv_t<U>>
+struct ReadParameter<U&> {
+    using type = U;''',
+                '''    requires std::is_pointer_v<U>
+struct ReadParameter<U&> {
+    using type = std::remove_cv_t<U>;''')
+classic.noticed('aggregate: a class whose data members are those of a base class has no base class', READERS,
+                (DECISIONS_TEST,),
+                '''    if constexpr ((initialised_by_bases<T, std::make_index_sequence<Counts + 1>> || ...)) {''',
+                '''    if constexpr (false && (initialised_by_bases<T, std::make_index_sequence<Counts + 1>> || ...)) {''')
+
+# What only Clang compiles: without exceptions during constant evaluation (P3068) the identity of
+# a type is the address of its descriptor there too, and the names that Clang prints are brought
+# to the spelling of GCC.
+clang_only = Group('without-reflection', CLANG)
+
+clang_only.noticed('identity: without exceptions in constant evaluation two types that print alike are one type',
+                   TYPE_ID, (TYPE_ID_TEST,),
+                   '''        // the two functions of the descriptors are not called: nothing can be thrown here
+        return a.descriptor_ == b.descriptor_;''',
+                   '''        // the two functions of the descriptors are not called: nothing can be thrown here
+        return a.descriptor_->hash == b.descriptor_->hash;''')
+clang_only.noticed('names: a namespace without a name is spelled as Clang spells it', PRINTED, (TYPE_NAME_TEST,),
+                   '''    size = replace_every(text, size, "(anonymous namespace)", "{anonymous}");
+''', '')

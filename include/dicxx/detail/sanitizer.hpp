@@ -12,7 +12,17 @@
 #include <cstddef>
 
 #if defined(__SANITIZE_ADDRESS__)
+#if __has_include(<sanitizer/asan_interface.h>)
 #include <sanitizer/asan_interface.h>
+#else
+// The header comes with the runtime of the sanitizer, and an installation may have the runtime
+// without it: the Clang 23 of nixpkgs links a program with AddressSanitizer and does not find the
+// header. The two functions that the library calls are declared here as the header declares them.
+extern "C" {
+void __asan_poison_memory_region(void const volatile* addr, std::size_t size);
+void __asan_unpoison_memory_region(void const volatile* addr, std::size_t size);
+}
+#endif
 #endif
 
 namespace dicxx::detail {

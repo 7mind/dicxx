@@ -11,10 +11,19 @@
 #include <utility>
 
 #include "dicxx/annotations.hpp"
+#if !DICXX_REFLECTION
+#include "dicxx/axis.hpp"
+#endif
 
 namespace fixtures {
 
 // ---- axes ----
+//
+// An axis has its name from an annotation of its enumeration. Without static reflection an
+// annotation cannot be written, and the enumeration says the same with an AxisDeclaration; the
+// place of that declaration is then what a report about the axis points at.
+
+#if DICXX_REFLECTION
 
 enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
 inline constexpr std::uint_least32_t line_of_repo = __LINE__ - 1;
@@ -43,6 +52,53 @@ enum class [[=dicxx::named("ax5")]] Ax5 { on, off };
 enum class [[=dicxx::named("p")]] P { p0, p1, p2 };
 enum class [[=dicxx::named("q")]] Q { q0, q1 };
 enum class [[=dicxx::named("r")]] R { r0, r1 };
+
+#else
+
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+inline constexpr std::uint_least32_t line_of_repo = __LINE__ - 1;
+enum class World { real, mock };
+constexpr auto dicxx_axis(World) { return dicxx::AxisDeclaration<World>().named("world"); }
+enum class Mode { fast, slow };
+constexpr auto dicxx_axis(Mode) { return dicxx::AxisDeclaration<Mode>().named("mode"); }
+
+// Scene is named by its identifier, and one of its choices by its declaration.
+enum class Scene { managed, provided };
+constexpr auto dicxx_axis(Scene) { return dicxx::AxisDeclaration<Scene>().choice(Scene::provided, "given"); }
+
+// RepoAgain and RepoOnceMore are further enumerations with the name of Repo: they cannot be told
+// apart in what is printed. The line of a declaration is where a report about the axis points.
+enum class RepoAgain { prod, dummy, staging };
+constexpr auto dicxx_axis(RepoAgain) { return dicxx::AxisDeclaration<RepoAgain>().named("repo"); }
+inline constexpr std::uint_least32_t line_of_repo_again = __LINE__ - 1;
+enum class RepoOnceMore { only };
+constexpr auto dicxx_axis(RepoOnceMore) { return dicxx::AxisDeclaration<RepoOnceMore>().named("repo"); }
+inline constexpr std::uint_least32_t line_of_repo_once_more = __LINE__ - 1;
+
+// Ax0 .. Ax5 are the axes of the tests of value semantics.
+enum class Ax0 { on, off };
+enum class Ax1 { on, off };
+enum class Ax2 { on, off };
+enum class Ax3 { on, off };
+enum class Ax4 { on, off };
+enum class Ax5 { on, off };
+constexpr auto dicxx_axis(Ax0) { return dicxx::AxisDeclaration<Ax0>().named("ax0"); }
+constexpr auto dicxx_axis(Ax1) { return dicxx::AxisDeclaration<Ax1>().named("ax1"); }
+constexpr auto dicxx_axis(Ax2) { return dicxx::AxisDeclaration<Ax2>().named("ax2"); }
+constexpr auto dicxx_axis(Ax3) { return dicxx::AxisDeclaration<Ax3>().named("ax3"); }
+constexpr auto dicxx_axis(Ax4) { return dicxx::AxisDeclaration<Ax4>().named("ax4"); }
+constexpr auto dicxx_axis(Ax5) { return dicxx::AxisDeclaration<Ax5>().named("ax5"); }
+
+// P, Q and R are the axes of the test of composition.
+enum class P { p0, p1, p2 };
+enum class Q { q0, q1 };
+enum class R { r0, r1 };
+constexpr auto dicxx_axis(P) { return dicxx::AxisDeclaration<P>().named("p"); }
+constexpr auto dicxx_axis(Q) { return dicxx::AxisDeclaration<Q>().named("q"); }
+constexpr auto dicxx_axis(R) { return dicxx::AxisDeclaration<R>().named("r"); }
+
+#endif
 
 // ---- components ----
 

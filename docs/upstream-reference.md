@@ -23,11 +23,14 @@ the MIT licence too. `NOTICE.md` has the texts and says what was adapted.
 | Tool | Version | Source |
 | --- | --- | --- |
 | GCC | 16.2.0 | `gcc16Stdenv` of nixpkgs `9166c1c574e359658c018c4a8a852ded7e553a18` (2026-12-03), pinned in `flake.lock` |
+| Clang | 23.1.5, with the standard library of GCC 16.2.0 | `llvmPackages_23.stdenv` of the same nixpkgs revision; `nix build .#clang`, and `clang++` in the development shell |
 | CMake | 4.5.0 in the development shell; 3.28 is the minimum | the same nixpkgs revision |
 | Ninja | 1.13.2 | the same nixpkgs revision |
 
-The library needs `-std=c++26 -freflection`. `-std=c++26` alone does not enable reflection in
-GCC 16: without `-freflection` the header `<meta>` is empty and `^^` is not an operator.
+With GCC the library needs `-std=c++26 -freflection`. `-std=c++26` alone does not enable reflection
+in GCC 16: without `-freflection` the header `<meta>` is empty and `^^` is not an operator, and the
+library stops with an `#error` unless `DICXX_NO_REFLECTION` asks for its frontend without
+reflection. With Clang it needs `-std=c++26`, and gets that frontend.
 
 [compiler-support.md](compiler-support.md) says which compilers were tried with which part of the
 library, and what the limits of constant evaluation mean for the size of a module.
@@ -55,6 +58,23 @@ the tests; the probe, not the table, is the evidence that the facility works her
 The standard library facilities that must work during constant evaluation (`std::vector`,
 `std::string`, `std::unique_ptr`, `std::expected`, `std::optional`, the algorithms,
 `std::source_location`, virtual functions and `new`) are exercised by `constant_evaluation.cpp`.
+
+The frontend without static reflection uses none of the first six rows. What it needs instead,
+with what GCC 16.2.0 and Clang 23.1.5 both announce (`probes/feature_macros.cpp` prints the macros
+of the compiler of the build, and the build checks them):
+
+| Facility | Paper | Macro in both | Used for | Probe |
+| --- | --- | --- | --- | --- |
+| Structured bindings that introduce a pack | [P1061R10](https://wg21.link/P1061R10) | `__cpp_structured_bindings` 202411 | the data members of an aggregate | `declaration_readers.cpp` |
+| `__PRETTY_FUNCTION__`, an extension of GCC that Clang has too | none | none | the names of types and functions, the enumerators of an enumeration | `classic_identity.cpp`, `declaration_readers.cpp` |
+| A friend function that a class template defines when it is instantiated, looked up from elsewhere ("friend injection") | none: [CWG 2118](https://cplusplus.github.io/CWG/issues/2118.html) is open against it | none | the parameter types of a constructor that its class does not declare, and only where `DICXX_CONSTRUCTOR_DETECTION` asks for the search | `constructor_parameters.cpp`, `conversion_access.cpp` |
+| Values of class type as template arguments | [P0732R2](https://wg21.link/P0732R2), [P1907R1](https://wg21.link/P1907R1) | `__cpp_nontype_template_args`: 201911 in GCC; Clang announces 201411 and has what is used | where a name stays: one object for every text; `NamedParameter<P, "name">` | `text_as_template_argument.cpp` |
+| User-generated `static_assert` messages | [P2741R3](https://wg21.link/P2741R3) | `__cpp_static_assert` 202306 | the diagnostics of the library and the report of a verification, as values with `data()` and `size()` | `static_assert_text.cpp` |
+| A deleted function with a reason | [P2573R2](https://wg21.link/P2573R2) | `__cpp_deleted_function` 202403 | the annotations of the library, which must not go unread in this frontend | `annotation_without_reflection.cpp` |
+| `if consteval` | [P1938R3](https://wg21.link/P1938R3) | `__cpp_if_consteval` 202106 | one type identity for run time and for constant evaluation | `classic_identity.cpp` |
+
+Clang 23.1.5 announces no `__cpp_impl_reflection`, no `__cpp_lib_define_static` and no
+`__cpp_constexpr_exceptions`.
 
 ## What the probes showed about GCC 16.2.0
 
@@ -103,3 +123,45 @@ during the work on this port.
 - At `-O3`, assigning one `std::move_only_function` to another draws `-Wmaybe-uninitialized` from
   inside the standard library; constructing instead of assigning does not. The release
   configuration and the nix build compile at `-O3` with warnings as errors.
+
+## What the probes showed about Clang 23.1.5
+
+Observations of one compiler release with the standard library of GCC 16.2.0, each with the probe
+that the build runs.
+
+- `-freflection` is accepted with a warning that the argument is unused, and nothing is behind it:
+  no `__cpp_impl_reflection`, and `^^` is no operator (`feature_macros.cpp`, the test
+  `probe.feature_macros.flag`). An annotation, `[[=expression]]`, is a syntax error
+  (`annotation_without_reflection.cpp`). GCC 16.2 without `-freflection` accepts the annotation,
+  looks at its expression and keeps nothing of it, which the same probe shows.
+- There are no exceptions during constant evaluation (P3068). The addresses of two static objects
+  are compared there instead, and Clang accepts that with and without `-fsanitize=undefined`, where
+  GCC refuses it with the sanitizer (`classic_identity.cpp`).
+- `__PRETTY_FUNCTION__` spells a type otherwise than GCC does: `const probe::Server &`,
+  `(anonymous namespace)`, `int (probe::Server &)`, `unsigned long`, and a closure as `(lambda at
+  file.cpp:3:9)`, by its file as the file was given to the compiler. GCC leaves the namespace of
+  the function itself out of the names that it writes there; Clang does not (`classic_identity.cpp`;
+  `tests/functoid/type_name_test.cpp` has the names of both).
+- A scoped enumeration that is a member of a class template has its enumerators only after
+  something looked into it: until then a value of it is printed as a cast, `(probe::Feature<int>::
+  Switch)1`, where GCC prints the enumerator (`declaration_readers.cpp`).
+- A `constexpr` function template that is defined after its first use is undefined in a constant
+  expression that calls it; GCC accepts the call (`constexpr_template_definition.cpp`).
+- A constant evaluation is stopped after 1,048,576 steps unless `-fconstexpr-steps` says otherwise:
+  "constexpr evaluation hit maximum step limit; possible infinite loop?" (`constexpr_steps.cpp`).
+- A failed static assertion begins with "static assertion failed due to requirement '...': ",
+  where GCC writes "static assertion failed: " (`static_assert_text.cpp`).
+- A constant that a function returned and that points into itself can be read; GCC 16.2 refuses it
+  as "used in its own initializer" (`self_reference.cpp`).
+- A conversion function that is private converts for a friend and for nobody else, as with GCC.
+  When a constraint tried such a conversion in vain, Clang has evaluated its exception
+  specification all the same, and GCC 16.2 has not; and a constructor whose parameter needs a
+  deleted conversion function is left aside by Clang for another constructor that fits, where GCC
+  chooses it and refuses the call (`conversion_access.cpp`).
+- The parameter types of a constructor are read by friend injection where the library is asked to
+  look for a constructor (`DICXX_CONSTRUCTOR_DETECTION`), and what the probe prints is read in the
+  same way by both compilers: a parameter that is taken by value as a reference, a pointer as a
+  reference to a pointer that is not const, a reference to a const pointer as that
+  (`constructor_parameters.cpp`). They do not count alike where a class has two constructors of
+  which one ends with an ellipsis, for the reason of the point before; the library refuses the
+  class with both, in two wordings (`tests/functoid/readers_test.cpp`, `OverloadedOnAnEllipsis`).

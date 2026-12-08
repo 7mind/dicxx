@@ -10,6 +10,8 @@ namespace {
 struct Local {
     int here = 1;
 };
+// use.cpp has a closure of the same form, in the same line and column
+constexpr auto mark = [] { return 1; };
 }  // namespace
 
 namespace definitions {
@@ -22,6 +24,10 @@ dicxx::Module widgets() {
 dicxx::TypeId widget_type() { return dicxx::type_id<shared::Widget>(); }
 dicxx::Key gadget_key() { return dicxx::key_of<shared::Gadget>(); }
 shared::LocalType local() { return {dicxx::type_id<Local>(), std::string(dicxx::type_id<Local>().name())}; }
+dicxx::TypeId stamp_type() { return dicxx::type_id<decltype(shared::stamp)>(); }
+shared::LocalType local_closure() {
+    return {dicxx::type_id<decltype(mark)>(), std::string(dicxx::type_id<decltype(mark)>().name())};
+}
 
 shared::Hashes late_hashes() { return {dicxx::type_id<shared::Late>().hash(), dicxx::key_of<shared::Late>().hash()}; }
 dicxx::Module late_module() {

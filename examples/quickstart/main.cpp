@@ -2,10 +2,13 @@
 // both by the compiler, and a run of each.
 #include <print>
 #include <string>
+#include <string_view>
 
 #include "dicxx/dicxx.hpp"
 
-// The application. Its types and constructors do not refer to the library.
+// The application. A class that the library constructs says with the member alias dicxx_inject
+// which constructor receives components: without static reflection the library reads no
+// constructor that is not declared to it. With static reflection the alias is optional.
 
 struct Repository {
     virtual ~Repository() = default;
@@ -19,6 +22,8 @@ struct Config {
 // Postgres holds a connection for as long as it lives.
 class Postgres : public Repository {
   public:
+    using dicxx_inject = void(const Config&);
+
     explicit Postgres(const Config& config) : dsn_(config.dsn) { std::println("connect to {}", dsn_); }
     ~Postgres() override { std::println("disconnect from {}", dsn_); }
     std::string describe() const override { return "postgres at " + dsn_; }
@@ -29,11 +34,15 @@ class Postgres : public Repository {
 
 class InMemory : public Repository {
   public:
+    using dicxx_inject = void();
+
     std::string describe() const override { return "memory"; }
 };
 
 class Service {
   public:
+    using dicxx_inject = void(Repository&);
+
     explicit Service(Repository& repository) : repository_(repository) {}
     void serve() const { std::println("serving from {}", repository_.describe()); }
 
@@ -42,8 +51,11 @@ class Service {
 };
 
 // The ways to assemble it: one axis with two choices, and a binding of the repository for each.
+// dicxx_axis names the axis for what is printed and read; where the compiler has static
+// reflection, the annotation [[=dicxx::named("repo")]] on the enumeration says the same.
 
-enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
 
 constexpr dicxx::Module app() {
     using namespace dicxx;
@@ -69,7 +81,7 @@ static_assert(wiring.ok, wiring.message);
 
 int main() {
     using namespace dicxx;
-    std::println("{}", mistake.message);
+    std::println("{}", std::string_view(mistake.message));
 
     // the same verification at run time, for a module that is known only then
     std::println("{}", verify(fixed(), Verification().roots<Service>()).to_string());

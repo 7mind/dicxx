@@ -6,9 +6,13 @@
 // bindings carry the code that makes the components.
 #pragma once
 
+#include "dicxx/version.hpp"
+
 #include <cstdint>
 #include <expected>
+#if DICXX_DEFINE_STATIC
 #include <meta>
+#endif
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,6 +31,11 @@ namespace detail {
 
 // The tables of a static plan. Their members are public and their pointers refer to static
 // storage, so that the tables can leave constant evaluation.
+//
+// The static storage is that of std::define_static_string and std::define_static_array (P3491).
+// Without them (the frontend without static reflection) a StaticPlan keeps what the tables hold in
+// itself: detail/static_plan_classic.hpp, which is included below. What a walk over a module reads,
+// and the rule of thaw, are the same for both.
 
 struct FrozenKey {
     const TypeDescriptor* type;
@@ -160,6 +169,18 @@ constexpr void describe(const Module& module, const IndexMap<Binding, BindingIde
         }
     }
 }
+
+#if !DICXX_DEFINE_STATIC
+
+}  // namespace detail
+
+}  // namespace dicxx
+
+#include "dicxx/detail/static_plan_classic.hpp"
+
+namespace dicxx {
+
+#else
 
 struct FrozenName {
     const char* text;
@@ -402,6 +423,8 @@ consteval StaticPlan plan_static(const Module& module, const Activation& activat
     out.ok_ = true;
     return out;
 }
+
+#endif  // DICXX_DEFINE_STATIC
 
 template <std::invocable MakeModule>
     requires std::convertible_to<std::invoke_result_t<MakeModule>, Module>

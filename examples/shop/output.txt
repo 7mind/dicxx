@@ -1,24 +1,24 @@
 plan for shop::Server under the activation repo:dummy, world:mock
-  make shop::OrderRepository := shop::MemoryRepository() -> shop::MemoryRepository {repo:dummy} (shop/module.hpp:57)
-  make shop::RecordingGateway := shop::RecordingGateway() -> shop::RecordingGateway (shop/module.hpp:75)
-  make shop::PaymentGateway := identity(shop::RecordingGateway) -> shop::RecordingGateway& {world:mock} (shop/module.hpp:76)
+  make shop::OrderRepository := shop::MemoryRepository() -> shop::MemoryRepository {repo:dummy} (shop/module.hpp:66)
+  make shop::RecordingGateway := shop::RecordingGateway() -> shop::RecordingGateway (shop/module.hpp:84)
+  make shop::PaymentGateway := identity(shop::RecordingGateway) -> shop::RecordingGateway& {world:mock} (shop/module.hpp:85)
   set dicxx::Set<shop::HealthCheck>
-    + shop::repository_check(shop::OrderRepository) -> shop::HealthCheck (shop/module.hpp:111)
+    + shop::repository_check(shop::OrderRepository) -> shop::HealthCheck (shop/module.hpp:120)
   make std::basic_ostream<char> := reference() -> std::basic_ostream<char>& (shop/main.cpp:53)
-  make shop::Logger := shop::logging()::<lambda(std::ostream&)>(std::basic_ostream<char>) -> shop::Logger (shop/module.hpp:89)
-    modify by shop::core()::<lambda(shop::Logger&)>(shop::Logger) -> shop::Logger (shop/module.hpp:104)
+  make shop::Logger := shop::logging()::<lambda(std::ostream&)>(std::basic_ostream<char>) -> shop::Logger (shop/module.hpp:98)
+    modify by shop::core()::<lambda(shop::Logger&)>(shop::Logger) -> shop::Logger (shop/module.hpp:113)
   make shop::FixedClock := value() -> shop::FixedClock (shop/main.cpp:53)
-  make shop::Clock := identity(shop::FixedClock) -> shop::FixedClock& {world:mock} (shop/module.hpp:101)
-  make std::function<shop::Receipt(shop::Order, std::string)> := factory of shop::Receipt (*)(const shop::Clock&, shop::Order, std::string)(shop::Clock) -> std::function<shop::Receipt(shop::Order, std::string)> (shop/module.hpp:106)
-  make shop::OrderService := shop::OrderService(shop::OrderRepository, shop::PaymentGateway, std::function<shop::Receipt(shop::Order, std::string)>) -> shop::OrderService (shop/module.hpp:107)
-  make dicxx::Subcontext<shop::OrderHandler> := subcontext() -> dicxx::Subcontext<shop::OrderHandler> (shop/module.hpp:115)
+  make shop::Clock := identity(shop::FixedClock) -> shop::FixedClock& {world:mock} (shop/module.hpp:110)
+  make std::function<shop::Receipt(shop::Order, std::string)> := factory of shop::Receipt (*)(const shop::Clock&, shop::Order, std::string)(shop::Clock) -> std::function<shop::Receipt(shop::Order, std::string)> (shop/module.hpp:115)
+  make shop::OrderService := shop::OrderService(shop::OrderRepository, shop::PaymentGateway, std::function<shop::Receipt(shop::Order, std::string)>) -> shop::OrderService (shop/module.hpp:116)
+  make dicxx::Subcontext<shop::OrderHandler> := subcontext() -> dicxx::Subcontext<shop::OrderHandler> (shop/module.hpp:124)
     each run, for shop::OrderHandler:
       import shop::Logger
       local shop::Request
       import shop::OrderService
-      make shop::RequestLog := shop::make_request_log(shop::Logger, shop::Request) -> shop::RequestLog (shop/module.hpp:83)
-      make shop::OrderHandler := shop::OrderHandler(shop::Request, shop::RequestLog, shop::OrderService) -> shop::OrderHandler (shop/module.hpp:83)
-  make shop::Server := shop::Server(dicxx::Subcontext<shop::OrderHandler>, dicxx::Set<shop::HealthCheck>) -> shop::Server (shop/module.hpp:116)
+      make shop::RequestLog := shop::make_request_log(shop::Logger, shop::Request) -> shop::RequestLog (shop/module.hpp:92)
+      make shop::OrderHandler := shop::OrderHandler(shop::Request, shop::RequestLog, shop::OrderService) -> shop::OrderHandler (shop/module.hpp:92)
+  make shop::Server := shop::Server(dicxx::Subcontext<shop::OrderHandler>, dicxx::Set<shop::HealthCheck>) -> shop::Server (shop/module.hpp:125)
 level=INFO msg="order placed" app=shop request=req-1 order=o-1 payment=recorded-1
 order o-1 for alice: 100 paid (recorded-1) at 2026-12-06T12:00:00Z
 level=ERROR msg="order refused" app=shop request=req-2 order=o-1 error=order o-1 exists already

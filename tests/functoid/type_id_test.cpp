@@ -34,8 +34,13 @@ static_assert(type_id<std::string>().name() == "std::string");
 static_assert(type_id<std::vector<std::string>>().name().starts_with("std::vector<std::string"));
 
 // Two closures that print alike and stand at the same line and column of two files are two types,
-// also for the compiler.
+// also for the compiler. Clang prints a closure with the file that it stands in: there the two do
+// not print alike.
+#if defined(__clang__)
+static_assert(type_id<decltype(position::first)>().name() != type_id<decltype(position::other)>().name());
+#else
 static_assert(type_id<decltype(position::first)>().name() == type_id<decltype(position::other)>().name());
+#endif
 static_assert(type_id<decltype(position::first)>() != type_id<decltype(position::other)>());
 
 // Found by review: types that print alike and are not told apart by where anything is declared.
@@ -72,6 +77,21 @@ static_assert(key_of<int>("a").hash() == key_of<int>().named("a").hash());
 static_assert(key_of<fixtures::Config>("main").to_string() == "fixtures::Config@main");
 static_assert(key_of<fixtures::Config>().to_string() == "fixtures::Config");
 
+// types of a namespace without a name, inside the one of this file
+namespace {
+struct Token {};
+}  // namespace
+namespace nested {
+namespace {
+struct Token {};
+}  // namespace
+using Inner = Token;
+}  // namespace nested
+static_assert(type_id<Token>() == type_id<Token>());
+static_assert(type_id<Token>() != type_id<nested::Inner>());
+static_assert(type_id<Token>().name() == "{anonymous}::{anonymous}::Token");
+static_assert(type_id<nested::Inner>().name() == "{anonymous}::nested::{anonymous}::Token");
+
 // a key is an object type without qualifiers
 static_assert(dicxx::component_type<fixtures::Shape>);
 static_assert(!dicxx::component_type<const int>);
@@ -89,6 +109,48 @@ TEST(type_identity_at_run_time_is_the_identity_of_constant_evaluation) {
     CHECK_EQ(at_run_time.name(), "fixtures::Database");
     CHECK(at_run_time.hash() == at_compile_time.hash());
     CHECK(type_id<fixtures::Database>() != type_id<fixtures::Logger>());
+}
+
+// What the static assertions above say holds in the running program too. There the identity of a
+// type is the address of its descriptor, whatever it was during constant evaluation, and the hash
+// is made of that address.
+TEST(types_that_print_alike_are_two_types_when_the_program_runs) {
+    CHECK_EQ(type_id<Host>().name(), type_id<DataDir>().name());
+    CHECK(type_id<Host>() != type_id<DataDir>());
+    CHECK(type_id<Host>() == type_id<Host>());
+    CHECK(type_id<Host>().hash() != type_id<DataDir>().hash());
+    CHECK(key_of<Host>() != key_of<DataDir>());
+    CHECK(key_of<Host>("a") != key_of<DataDir>("a"));
+    CHECK(type_id<Number<1>>() != type_id<Number<1u>>());
+}
+
+TEST(closures_are_types_of_their_own_when_the_program_runs) {
+    CHECK(type_id<decltype(position::first)>() != type_id<decltype(position::other)>());
+    CHECK(type_id<One>() != type_id<Another>());
+    CHECK(type_id<One>() == type_id<decltype(one_closure)>());
+    CHECK(type_id<void (*)(One)>() != type_id<void (*)(Another)>());
+    CHECK(type_id<Box<One>>() != type_id<Box<Another>>());
+    // a closure that is written twice in one line, by a macro, is two types
+#define DICXX_TEST_CLOSURE [] { return 0; }
+    auto first = DICXX_TEST_CLOSURE; auto second = DICXX_TEST_CLOSURE;
+#undef DICXX_TEST_CLOSURE
+    CHECK(type_id<decltype(first)>() != type_id<decltype(second)>());
+    CHECK(type_id<decltype(first)>() == type_id<decltype(first)>());
+}
+
+TEST(an_alias_is_its_target_when_the_program_runs) {
+    using Text = std::string;
+    CHECK(type_id<Port>() == type_id<int>());
+    CHECK_EQ(type_id<Port>().hash(), type_id<int>().hash());
+    CHECK(type_id<Text>() == type_id<std::basic_string<char>>());
+    CHECK(key_of<Port>("a") == key_of<int>("a"));
+    CHECK(type_id<Box<Port>>() == type_id<Box<int>>());
+}
+
+TEST(types_of_namespaces_without_a_name_when_the_program_runs) {
+    CHECK(type_id<Token>() == type_id<Token>());
+    CHECK(type_id<Token>() != type_id<nested::Inner>());
+    CHECK(type_id<Box<Token>>() != type_id<Box<nested::Inner>>());
 }
 
 TEST(the_default_type_id_has_a_name_and_no_identity) {

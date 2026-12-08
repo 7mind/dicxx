@@ -40,9 +40,16 @@ TEST(a_free_function_given_as_a_constant_pointer) {
     static_assert(std::is_same_v<decltype(f), dicxx::Functoid<int>>);
     const dicxx::Provider& p = f.provider();
     CHECK_EQ(p.name(), "fixtures::add");
+#if DICXX_REFLECTION
     CHECK(keys_of(p) == std::vector<Key>({key_of<int>(), key_of<int>("rhs"), key_of<fixtures::Logger>()}));
     CHECK(p.result() == dicxx::type_id<int>());
     CHECK_EQ(p.to_string(), "fixtures::add(int, int@rhs, fixtures::Logger) -> int");
+#else
+    // the type of the pointer is read, not the declaration of the function: there is no name
+    CHECK(keys_of(p) == std::vector<Key>({key_of<int>(), key_of<int>(), key_of<fixtures::Logger>()}));
+    CHECK(p.result() == dicxx::type_id<int>());
+    CHECK_EQ(p.to_string(), "fixtures::add(int, int, fixtures::Logger) -> int");
+#endif
 
     int a = 1;
     int b = 2;
@@ -52,12 +59,14 @@ TEST(a_free_function_given_as_a_constant_pointer) {
     CHECK_EQ(run.value(), 6);
 }
 
+#if DICXX_REFLECTION
 TEST(a_free_function_given_as_a_reflection_is_the_same_functoid) {
     auto by_pointer = functoid<&fixtures::add>();
     auto by_reflection = functoid<^^fixtures::add>();
     CHECK(by_pointer.provider().params() == by_reflection.provider().params());
     CHECK_EQ(by_pointer.provider().name(), by_reflection.provider().name());
 }
+#endif
 
 TEST(a_static_member_function) {
     auto f = functoid<&fixtures::Outer::twice>();
@@ -69,9 +78,16 @@ TEST(a_static_member_function) {
 }
 
 TEST(a_closure_with_captures_and_named_parameters) {
+#if DICXX_REFLECTION
     auto f = functoid([offset = 10]([[=dicxx::named("lhs")]] int a, fixtures::Config& config) {
         return a + offset + config.port;
     });
+#else
+    // the parameter of a closure cannot be named where it is declared: annotate_arg names it
+    auto f = functoid([offset = 10](int a, fixtures::Config& config) {
+                 return a + offset + config.port;
+             }).annotate_arg(0, "lhs");
+#endif
     CHECK(keys_of(f.provider()) == std::vector<Key>({key_of<int>("lhs"), key_of<fixtures::Config>()}));
     int a = 1;
     fixtures::Config config;

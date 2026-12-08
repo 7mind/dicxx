@@ -15,6 +15,13 @@ dicxx_add_test(test_roles_main main_test.cpp)
 dicxx_add_test(test_roles_docs docs_test.cpp)
 add_executable(roles_doc_shop doc/program.cpp)
 target_link_libraries(roles_doc_shop PRIVATE dicxx::dicxx dicxx_warnings)
+# The document shows what a user writes for either frontend, so the two are built as a user
+# builds, without DICXX_CONSTRUCTOR_DETECTION: a class of doc/ that the library constructs says
+# with dicxx_inject which constructor receives components. The two also hold the library to its
+# own rule: the launcher constructs the bundled roles :help, :all-tasks and :all-roles, classes of
+# include/dicxx/roles/bundled.hpp, and without static reflection it reads no constructor that is
+# not declared to it, also not of its own classes.
+dicxx_without_detection(test_roles_docs roles_doc_shop)
 add_test(NAME roles.doc.program COMMAND roles_doc_shop -ll error -u repo:prod :migrate 42)
 set_tests_properties(roles.doc.program PROPERTIES PASS_REGULAR_EXPRESSION
     "^connect to postgres\nmigrate postgres to version 42\ndisconnect from postgres\n$")
@@ -33,17 +40,18 @@ add_test(NAME docs.roles.quotes
 # A static_assert on the check of an application stops the compilation of a program with a role
 # that cannot be assembled under some activation, and the compiler prints the report. The line in
 # the report is the line of the binding of shop::Storage in fail/unassemblable_role.cpp.
+dicxx_failed_assertion(dicxx_failed_wiring "wiring.ok")
 dicxx_add_compile_failure_test(
     NAME roles.check_static.unassemblable_role
     SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/fail/unassemblable_role.cpp
-    EXPECT [[static assertion failed: verification failed: 1 failure, 0 unused bindings
+    EXPECT "${dicxx_failed_wiring}verification failed: 1 failure, 0 unused bindings
 
 missing binding: shop::Dsn
     path: shop::Migrate -> shop::Storage -> shop::Dsn
     needed by:
-        make shop::Storage {repo:prod} := shop::Postgres(shop::Dsn) -> shop::Postgres (fail/unassemblable_role.cpp:41)
+        make shop::Storage {repo:prod} := shop::Postgres(shop::Dsn) -> shop::Postgres (fail/unassemblable_role.cpp:47)
     under: repo:prod
-    counterexample: repo:prod]])
+    counterexample: repo:prod")
 
 # the control: with the choice of the hole excluded, the same file compiles and its check passes
 add_executable(roles_check_static_control fail/unassemblable_role.cpp)

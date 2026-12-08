@@ -37,7 +37,8 @@ constexpr Verification nothing_left() {
 // the same verdict inside the compiler
 constexpr StaticReport vacuous_at_compile_time = verify_static(app, nothing_left());
 static_assert(!vacuous_at_compile_time.ok);
-static_assert(vacuous_at_compile_time.message.starts_with("verification is vacuous"));
+// the message converts to a std::string_view where it is none: without static reflection
+static_assert(std::string_view(vacuous_at_compile_time.message).starts_with("verification is vacuous"));
 
 }  // namespace
 

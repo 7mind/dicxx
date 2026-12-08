@@ -5,11 +5,16 @@
 #include "dicxx/version.hpp"
 
 #include <cstdint>
+#if DICXX_REFLECTION
 #include <meta>
+#endif
 #include <string>
 #include <string_view>
 #include <type_traits>
 
+#if !DICXX_REFLECTION
+#include "dicxx/detail/printed.hpp"
+#endif
 #include "dicxx/detail/text.hpp"
 
 namespace dicxx {
@@ -35,6 +40,7 @@ constexpr void replace_all(std::string& text, std::string_view what, std::string
 // type_name is the name of a type for people: what the compiler prints for it, with the closing
 // brackets of nested templates together, as they are written, and with the spelling of the
 // standard string types that a program uses.
+#if DICXX_REFLECTION
 template <class T> consteval std::string_view type_name() {
     std::string name = text(std::meta::display_string_of(^^T));
     // one pass leaves every other space of "> > >"
@@ -46,6 +52,12 @@ template <class T> consteval std::string_view type_name() {
     replace_all(name, "__cxx11::", "");
     return std::string_view(std::define_static_string(name), name.size());
 }
+#else
+// Without static reflection it is what the compiler prints for the type in __PRETTY_FUNCTION__,
+// which GCC and Clang spell differently: detail/printed.hpp says how far the two are brought
+// together.
+template <class T> consteval std::string_view type_name() { return printed_type<T>(); }
+#endif
 
 // TypeTag is what a type throws to be recognised, see TypeDescriptor.
 template <class T> struct TypeTag {};
@@ -77,7 +89,9 @@ template <class T> constexpr bool recognise_type(void (*announce)()) {
 // whatever a unit sees of the type. Its name is not: a compiler may print one type in two ways
 // (GCC prints a specialisation the way a unit first wrote it, with or without an argument that
 // has a default), and a unit may have the one text folded into its code and another unit the
-// other. So nothing but messages may depend on the name in a running program.
+// other. So nothing but messages may depend on the name in a running program. The name is a text
+// of its own with its own length in either frontend, never an object whose size a unit decides:
+// the address and the length of a name are always those of one text.
 struct TypeDescriptor {
     const char* name;
     std::size_t name_size;
@@ -114,6 +128,10 @@ struct TypeAccess;
 // the types apart: every type can throw a tag of itself, and a type recognises its own tag by
 // catching it (exceptions during constant evaluation, P3068). Both ways are exact.
 //
+// A compiler without P3068 has only the addresses, during constant evaluation as well. Clang, the
+// compiler that this was written for, accepts their comparison there under every set of flags that
+// was tried (probes/classic_identity.cpp).
+//
 // The name is for people and is not an identity: two types can print alike, and one type can
 // print in two ways in two translation units.
 class TypeId {
@@ -140,12 +158,17 @@ class TypeId {
     }
 
     friend constexpr bool operator==(const TypeId& a, const TypeId& b) noexcept {
+#if DICXX_CONSTEXPR_EXCEPTIONS
         if consteval {
             // the hash first: it is cheap, and equal for one type
             return a.descriptor_->hash == b.descriptor_->hash && a.descriptor_->recognise(b.descriptor_->announce);
         } else {
             return a.descriptor_ == b.descriptor_;
         }
+#else
+        // the two functions of the descriptors are not called: nothing can be thrown here
+        return a.descriptor_ == b.descriptor_;
+#endif
     }
 
   private:

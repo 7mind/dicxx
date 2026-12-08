@@ -3,7 +3,7 @@ verification failed: 1 failure, 0 unused bindings
 missing binding: Config
     path: Service -> Repository -> Config
     needed by:
-        make Repository {repo:prod} := Postgres(Config) -> Postgres (quickstart/main.cpp:51)
+        make Repository {repo:prod} := Postgres(Config) -> Postgres (quickstart/main.cpp:63)
     under: repo:prod
     counterexample: repo:prod
 verification passed: every permitted activation gives a plan (5 pairs of a key and a partial activation examined)
