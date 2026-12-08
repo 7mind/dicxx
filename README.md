@@ -200,9 +200,9 @@ example_shop "repo:nope"                            # unknown choice "nope" of t
 ## Using it
 
 The library is header-only and needs C++26: GCC 16 with `-std=c++26 -freflection`, or Clang 23
-with `-std=c++26`. Clang needs no GCC 16 beside it: the library was tried with the standard
-library of LLVM 23 (`-stdlib=libc++`) and with those of GCC 13 to 16, and where one of them lacks
-what the library uses, the library has its own.
+with `-std=c++26`. Clang does not need the standard library of GCC 16: the library was tried
+with that of LLVM 23 (`-stdlib=libc++`) and with those of GCC 13 to 16, and where one of them
+lacks what the library uses, the library has its own.
 [docs/compiler-support.md](docs/compiler-support.md) says what was tried with which compiler and
 which standard library, how, and what verification inside the compiler costs. The solver alone,
 `dicxx/solver/`, is C++23 and needs no reflection.
