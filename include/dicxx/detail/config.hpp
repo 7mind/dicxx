@@ -15,7 +15,8 @@
 // DICXX_REFLECTION is 1 when the library reads declarations by static reflection (P2996 with the
 // header <meta>), and 0 when it uses the frontend without reflection: with a compiler that has
 // none, and on request, when DICXX_NO_REFLECTION is defined before the first header of the
-// library.
+// library. A compiler that has reflection and was not asked for it gets neither: dicxx/version.hpp
+// stops there, and says the two ways on.
 #if !defined(DICXX_NO_REFLECTION) && defined(__cpp_impl_reflection) && __cpp_impl_reflection >= 202506L && __has_include(<meta>)
 #define DICXX_REFLECTION 1
 #else

@@ -138,6 +138,27 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     set_tests_properties(probe.self_reference.returned PROPERTIES PASS_REGULAR_EXPRESSION "used in its own initializer")
 endif()
 
+# An annotation with a compiler that was not asked for static reflection, or has none. GCC 16.2
+# accepts it without -freflection and says nothing, with every warning enabled, and it looks at the
+# expression: one that names a deleted function or an undeclared name is an error. Clang 23 calls
+# the annotation a syntax error. dicxx/version.hpp and dicxx/annotations.hpp are written for both.
+set(dicxx_annotation_probe ${CMAKE_CXX_COMPILER} -std=c++26 -fsyntax-only ${DICXX_PLAIN_DIAGNOSTICS}
+    ${CMAKE_CURRENT_SOURCE_DIR}/annotation_without_reflection.cpp)
+if(DICXX_COMPILER_HAS_REFLECTION)
+    add_test(NAME probe.annotation_without_reflection.accepted
+        COMMAND ${dicxx_annotation_probe} -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME probe.annotation_without_reflection.deleted COMMAND ${dicxx_annotation_probe} -DPROBE_DELETED)
+    set_tests_properties(probe.annotation_without_reflection.deleted PROPERTIES
+        PASS_REGULAR_EXPRESSION "use of deleted function .*: an annotation that nothing reads")
+    add_test(NAME probe.annotation_without_reflection.undeclared COMMAND ${dicxx_annotation_probe} -DPROBE_UNDECLARED)
+    set_tests_properties(probe.annotation_without_reflection.undeclared PROPERTIES
+        PASS_REGULAR_EXPRESSION "not_declared_anywhere.* was not declared in this scope")
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    add_test(NAME probe.annotation_without_reflection.syntax COMMAND ${dicxx_annotation_probe})
+    set_tests_properties(probe.annotation_without_reflection.syntax PROPERTIES
+        PASS_REGULAR_EXPRESSION "annotation_without_reflection.cpp:[0-9]+:[0-9]+: error: expected '\\]'")
+endif()
+
 # ---- defects of GCC 16.2 that the library works around ----
 # They are asked of GCC only: a test that passes while a defect is there says nothing about
 # another compiler.

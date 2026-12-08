@@ -32,14 +32,22 @@ includes nothing of the rest of the library and no `<meta>`.
 ## Flags
 
 - **GCC: `-std=c++26 -freflection`**, both. `-std=c++26` alone does not enable reflection in
-  GCC 16: `^^` is refused with "reflection is only available with '-freflection'", and the library
-  then uses the frontend without reflection. The CMake target `dicxx::dicxx` asks the compiler
-  whether `-freflection` gives reflection and passes the flag when it does.
+  GCC 16: `^^` is refused with "reflection is only available with '-freflection'". The library
+  does not compile without the flag either, and does not fall back to the frontend without
+  reflection: GCC accepts an annotation without the flag, looks at its expression and keeps
+  nothing of it (`probes/annotation_without_reflection.cpp`), so an application that names a
+  component with `[[=dicxx::named("replica")]]` would compile and be wired without the name.
+  `dicxx/version.hpp` stops with an `#error` that names the two ways on, the flag and
+  `DICXX_NO_REFLECTION` (the tests `frontend.choice.*`). The CMake target `dicxx::dicxx` asks the
+  compiler whether `-freflection` gives reflection and passes the flag when it does.
 - **Clang: `-std=c++26`.** Clang 23 accepts `-freflection` and has no reflection behind it: it
   announces no `__cpp_impl_reflection` (`probes/feature_macros.cpp`), which is what the library and
   the CMake target go by.
 - **`DICXX_NO_REFLECTION`**, a CMake option and a macro, chooses the frontend without reflection
-  for a compiler that has it. All translation units of a program must agree on it.
+  for a compiler that has it. All translation units of a program must agree on it. In that
+  frontend `dicxx::named`, `dicxx::inject` and `dicxx::no_choice` are deleted functions: an
+  annotation that names one is a compile error whose message says what to write instead, with GCC
+  as well, which would otherwise accept the annotation and ignore it.
 - **Sanitizers.** `-fsanitize=address,undefined` and `-fsanitize=thread` are supported and are
   part of how the library is tested (`sanitize`, `tsan` and `clang-sanitize` below). Under
   AddressSanitizer the library tells the sanitizer which bytes of a locator hold a live component.

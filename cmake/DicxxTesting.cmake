@@ -45,13 +45,17 @@ function(dicxx_failed_assertion variable condition)
     endif()
 endfunction()
 
-# dicxx_add_compile_failure_test(NAME <test> SOURCE <file> EXPECT <text> [DEFINITIONS <name>...])
+# dicxx_add_compile_failure_test(NAME <test> SOURCE <file> EXPECT <text> [DEFINITIONS <name>...]
+#                                [FRONTEND <flag>...])
 #
 # Adds a test that passes when compiling the file fails and the compiler prints the text: a
 # diagnostic that the library promises is part of its interface. EXPECT is plain text.
+#
+# The file is compiled for the frontend of the build (DICXX_FRONTEND_FLAGS). A test that is about
+# the choice of the frontend says with FRONTEND what the compiler is given instead; NONE is nothing.
 function(dicxx_add_compile_failure_test)
     # PARSE_ARGV keeps an argument with a semicolon whole; ${ARGN} would split it into a list
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "NAME;SOURCE;EXPECT" "DEFINITIONS")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "NAME;SOURCE;EXPECT" "DEFINITIONS;FRONTEND")
     if(NOT ARG_NAME OR NOT ARG_SOURCE OR NOT ARG_EXPECT)
         message(FATAL_ERROR "dicxx_add_compile_failure_test needs NAME, SOURCE and EXPECT")
     endif()
@@ -59,8 +63,13 @@ function(dicxx_add_compile_failure_test)
     foreach(definition IN LISTS ARG_DEFINITIONS)
         list(APPEND definitions "-D${definition}")
     endforeach()
+    set(frontend ${DICXX_FRONTEND_FLAGS})
+    if(DEFINED ARG_FRONTEND)
+        set(frontend ${ARG_FRONTEND})
+        list(REMOVE_ITEM frontend NONE)
+    endif()
     add_test(NAME ${ARG_NAME}
-        COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 ${DICXX_FRONTEND_FLAGS} -fsyntax-only ${DICXX_PLAIN_DIAGNOSTICS}
+        COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 ${frontend} -fsyntax-only ${DICXX_PLAIN_DIAGNOSTICS}
                 -I${PROJECT_SOURCE_DIR}/include -I${PROJECT_SOURCE_DIR}/tests ${definitions} ${ARG_SOURCE})
     # the test passes only if the output has the text; a compilation that succeeds prints nothing
     string(REGEX REPLACE "([][+.*()^$?|\\\\{}])" "\\\\\\1" pattern "${ARG_EXPECT}")

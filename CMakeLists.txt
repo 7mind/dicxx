@@ -12,10 +12,10 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 # The library is header-only and needs C++26. It reads the declarations of an application by
-# static reflection where the compiler has it: GCC 16 or later with -freflection. Any other
-# compiler, and DICXX_NO_REFLECTION, get the frontend without reflection
-# (include/dicxx/detail/config.hpp). docs/upstream-reference.md lists the language facilities and
-# their status.
+# static reflection where the compiler has it: GCC 16 or later with -freflection, which this
+# target passes. A compiler that has no reflection, and DICXX_NO_REFLECTION, get the frontend
+# without reflection (include/dicxx/detail/config.hpp). docs/upstream-reference.md lists the
+# language facilities and their status.
 add_library(dicxx INTERFACE)
 add_library(dicxx::dicxx ALIAS dicxx)
 target_include_directories(dicxx INTERFACE

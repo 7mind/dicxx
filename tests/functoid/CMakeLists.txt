@@ -6,6 +6,61 @@ dicxx_add_test(test_functoid_compile_time compile_time_test.cpp)
 dicxx_add_test(test_functoid_explicit_signature explicit_signature_test.cpp)
 dicxx_add_test(test_functoid_injection injection_test.cpp)
 
+# Which frontend a compiler gets. A compiler that has static reflection behind a flag (GCC 16)
+# accepts an annotation without the flag and keeps nothing of it: a program that names a component
+# with one would be wired without the name. So the library does not compile there without the
+# flag, unless DICXX_NO_REFLECTION asks for the frontend without reflection, and in that frontend
+# the annotations of the library do not compile. These tests say themselves what the compiler is
+# given. Clang 23 has no annotations at all (probes/annotation_without_reflection.cpp).
+if(DICXX_COMPILER_HAS_REFLECTION)
+    set(dicxx_frontend_choice ${CMAKE_CURRENT_SOURCE_DIR}/fail/frontend_choice.cpp)
+    dicxx_add_compile_failure_test(
+        NAME frontend.choice.flag_forgotten
+        SOURCE ${dicxx_frontend_choice}
+        FRONTEND NONE
+        EXPECT "dicxx: this compiler has static reflection (P2996) and was not asked for it: compile with -std=c++26 -freflection, or define DICXX_NO_REFLECTION to get the frontend without static reflection, which reads no annotations")
+
+    # The controls: the same application compiles and runs when the flag is given, and what says
+    # the same without an annotation does when the frontend without reflection is asked for and
+    # the flag is not given.
+    function(dicxx_frontend_choice_control name)
+        add_executable(frontend_choice_${name} fail/frontend_choice.cpp)
+        target_compile_features(frontend_choice_${name} PRIVATE cxx_std_26)
+        target_compile_options(frontend_choice_${name} PRIVATE -Wall -Wextra -Wpedantic -Werror ${ARGN})
+        target_include_directories(frontend_choice_${name} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+        add_test(NAME frontend.choice.${name} COMMAND frontend_choice_${name})
+    endfunction()
+    dicxx_frontend_choice_control(flag_given -freflection)
+    dicxx_frontend_choice_control(on_request -DDICXX_NO_REFLECTION -DANNOTATION_NONE)
+
+    # an annotation in the frontend without reflection, asked for with the flag and without it
+    set(dicxx_annotation_unread
+        " is an annotation, and annotations are read with static reflection only; this is the frontend without it: ")
+    function(dicxx_frontend_annotation case expect)
+        string(TOLOWER ${case} name)
+        dicxx_add_compile_failure_test(
+            NAME frontend.choice.annotation_${name}.with_the_flag
+            SOURCE ${dicxx_frontend_choice}
+            FRONTEND -freflection -DDICXX_NO_REFLECTION
+            DEFINITIONS ANNOTATION_${case}
+            EXPECT "${expect}")
+        dicxx_add_compile_failure_test(
+            NAME frontend.choice.annotation_${name}.without_the_flag
+            SOURCE ${dicxx_frontend_choice}
+            FRONTEND -DDICXX_NO_REFLECTION
+            DEFINITIONS ANNOTATION_${case}
+            EXPECT "${expect}")
+    endfunction()
+    set(dicxx_annotation_named
+        "dicxx::named${dicxx_annotation_unread}name a parameter in the member alias dicxx_inject, 'using dicxx_inject = void(Database&, dicxx::NamedParameter<Database&, \"replica\">)', or with annotate_arg where the function is bound, and an axis or a choice in the function dicxx_axis")
+    dicxx_frontend_annotation(NAMED "${dicxx_annotation_named}")
+    dicxx_frontend_annotation(NAMED_AXIS "${dicxx_annotation_named}")
+    dicxx_frontend_annotation(INJECT
+        "dicxx::inject${dicxx_annotation_unread}say which constructor to use with the member alias dicxx_inject, 'using dicxx_inject = void(Config&, Logger&)'")
+    dicxx_frontend_annotation(NO_CHOICE
+        "dicxx::no_choice${dicxx_annotation_unread}keep the enumerator out of the axis in the function dicxx_axis, 'return dicxx::AxisDeclaration<Repo>().no_choice(Repo::count)'")
+endif()
+
 # The readers of the frontend without static reflection are the same code for every compiler:
 # their tests are compiled with DICXX_NO_REFLECTION by a compiler that has reflection too, and so
 # run under every preset.

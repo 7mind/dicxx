@@ -306,7 +306,7 @@ The rules, in one place:
 | Where | Write | Why: without static reflection |
 | --- | --- | --- |
 | an axis | enumerators whose values go up in the order of their declaration, each value once, all from -128 to 127 | the choices are found by their values and stand in that order; a value outside the range is not found (`DICXX_ENUMERATOR_MIN` and `DICXX_ENUMERATOR_MAX` move the range, for every translation unit alike); of two enumerators with one value one is seen |
-| the name of an axis or of a choice, an enumerator that is no choice | `dicxx_axis`, and no `[[=dicxx::named]]` or `[[=dicxx::no_choice]]` | an annotation is no syntax that the compiler knows |
+| the name of an axis or of a choice, an enumerator that is no choice | `dicxx_axis`, and no `[[=dicxx::named]]` or `[[=dicxx::no_choice]]` | an annotation is no syntax that Clang 23 knows; GCC knows it, and the three annotations of the library do not compile in this frontend |
 | a class with one public constructor that takes references or pointers | nothing | it is read as it is |
 | any other class: several constructors, a default argument, a parameter taken by value, a constructor template, a constructor that is inherited | `using dicxx_inject = void(...);` with exactly the parameter types of one public constructor that the class declares itself; or a binding with `constructor_with<T, Ps...>()` or with a function | the constructor is not found, or it is found where reflection finds none |
 | a component with a name | `dicxx::NamedParameter<P, "name">` in `dicxx_inject`; `.annotate_arg(i, "name")` or `.annotate_type<P>("name")` on a binding or a functoid | the parameters of a function, a closure and a constructor carry no annotation |

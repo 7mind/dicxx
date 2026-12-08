@@ -19,9 +19,7 @@ namespace dicxx {
 //
 // On an enum that serves as an axis, and on its enumerators, it replaces the identifier as the
 // name of the axis or of the choice.
-//
-// Without static reflection nothing reads an annotation, and "[[=dicxx::named(...)]]" is no syntax
-// that the compiler knows. The three annotations stay declared for code that names them.
+#if DICXX_REFLECTION
 struct named {
     const char* value;
 #if DICXX_DEFINE_STATIC
@@ -52,6 +50,29 @@ inline constexpr inject_t inject{};
 //     enum class Mode { test, prod, count [[=dicxx::no_choice]] };
 struct no_choice_t {};
 inline constexpr no_choice_t no_choice{};
+
+#else
+
+// Without static reflection nothing reads an annotation. Clang 23 does not know the syntax. GCC 16
+// knows it with and without -freflection: it looks at the expression and, without reflection in
+// the library, nothing ever asks for the annotation (probes/annotation_without_reflection.cpp). A
+// class that names a component with one would compile and be wired without the name. So the three
+// are functions that are deleted here, and an annotation that names one does not compile. They
+// have no other use.
+void named(std::string_view) = delete(
+    "dicxx::named is an annotation, and annotations are read with static reflection only; this is the frontend without "
+    "it: name a parameter in the member alias dicxx_inject, 'using dicxx_inject = void(Database&, "
+    "dicxx::NamedParameter<Database&, \"replica\">)', or with annotate_arg where the function is bound, and an axis or a "
+    "choice in the function dicxx_axis");
+void inject() = delete(
+    "dicxx::inject is an annotation, and annotations are read with static reflection only; this is the frontend without "
+    "it: say which constructor to use with the member alias dicxx_inject, 'using dicxx_inject = void(Config&, Logger&)'");
+void no_choice() = delete(
+    "dicxx::no_choice is an annotation, and annotations are read with static reflection only; this is the frontend "
+    "without it: keep the enumerator out of the axis in the function dicxx_axis, 'return "
+    "dicxx::AxisDeclaration<Repo>().no_choice(Repo::count)'");
+
+#endif
 
 namespace detail {
 
