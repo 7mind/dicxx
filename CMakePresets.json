@@ -47,6 +47,37 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "DICXX_TSAN": "ON"
       }
+    },
+    {
+      "name": "no-reflection",
+      "displayName": "Optimised build with the frontend without static reflection",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/no-reflection",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "DICXX_NO_REFLECTION": "ON"
+      }
+    },
+    {
+      "name": "clang",
+      "displayName": "Optimised build with Clang, which has no static reflection",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/clang",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "clang-sanitize",
+      "displayName": "Debug build with Clang, AddressSanitizer and UndefinedBehaviorSanitizer",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/clang-sanitize",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "DICXX_SANITIZE": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -69,6 +100,18 @@
     {
       "name": "tsan",
       "configurePreset": "tsan"
+    },
+    {
+      "name": "no-reflection",
+      "configurePreset": "no-reflection"
+    },
+    {
+      "name": "clang",
+      "configurePreset": "clang"
+    },
+    {
+      "name": "clang-sanitize",
+      "configurePreset": "clang-sanitize"
     }
   ],
   "testPresets": [
@@ -103,6 +146,27 @@
     {
       "name": "tsan",
       "configurePreset": "tsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "no-reflection",
+      "configurePreset": "no-reflection",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "clang",
+      "configurePreset": "clang",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "clang-sanitize",
+      "configurePreset": "clang-sanitize",
       "output": {
         "outputOnFailure": true
       }

@@ -11,6 +11,13 @@
       # release 16 on, behind -freflection. The compiler is named explicitly so that a change of
       # the default compiler of nixpkgs does not change the toolchain of this project.
       toolchain = pkgs: pkgs.gcc16Stdenv;
+      # Clang 23 has no static reflection; the library has a second frontend for such a compiler, and
+      # the presets clang and clang-sanitize test it. The development shell gets clang++ alone: the
+      # package of Clang also has a c++ and a cc, and the compiler of the shell stays GCC.
+      clangOnly = pkgs: pkgs.runCommand "dicxx-clang++-${pkgs.llvmPackages_23.clang.version}" { } ''
+        mkdir -p $out/bin
+        ln -s ${pkgs.llvmPackages_23.clang}/bin/clang++ $out/bin/clang++
+      '';
     in
     {
       packages = forAll (pkgs: {
@@ -28,7 +35,7 @@
       devShells = forAll (pkgs: {
         default = (pkgs.mkShell.override { stdenv = toolchain pkgs; }) {
           # go and gzip serve tools/record-gore, which records answers of the reference implementation
-          packages = [ pkgs.cmake pkgs.ninja pkgs.gdb pkgs.go pkgs.gzip ];
+          packages = [ pkgs.cmake pkgs.ninja pkgs.gdb pkgs.go pkgs.gzip (clangOnly pkgs) ];
           # _FORTIFY_SOURCE warns in builds without optimisation, and warnings are errors here
           hardeningDisable = [ "fortify" "fortify3" ];
         };

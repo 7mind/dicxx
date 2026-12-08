@@ -1,44 +1,79 @@
 # One program per language facility that the library relies on. A probe that does not compile or
 # does not exit with 0 says which facility the compiler lacks; the list is in
 # docs/upstream-reference.md.
-set(DICXX_PROBES
-    basic_reflection
-    function_parameters
-    constructors
-    annotations
-    parameter_annotations
-    expansion_statements
-    static_storage
-    constant_evaluation
-    static_assert_message
-)
-
-foreach(probe IN LISTS DICXX_PROBES)
+#
+# A probe is about the compiler, not about the frontend that the library uses with it: the probes
+# of static reflection run with every compiler that has it, also where DICXX_NO_REFLECTION sets it
+# aside, and are absent with a compiler that has none (Clang 23).
+function(dicxx_add_probe probe)
     add_executable(probe_${probe} ${probe}.cpp)
     target_link_libraries(probe_${probe} PRIVATE dicxx::dicxx dicxx_warnings)
     add_test(NAME probe.${probe} COMMAND probe_${probe})
-endforeach()
+endfunction()
 
-# What GCC accepts about addresses of static objects depends on -fsanitize=undefined; the library
-# is written for the stricter answer. When this test fails the compiler has changed its mind.
-add_executable(probe_static_addresses static_addresses.cpp)
-target_link_libraries(probe_static_addresses PRIVATE dicxx::dicxx dicxx_warnings)
-add_test(NAME probe.static_addresses COMMAND probe_static_addresses)
-if(DICXX_SANITIZE)
+# What GCC accepts about addresses of static objects depends on -fsanitize=undefined; Clang
+# accepts their comparison during constant evaluation with and without it.
+if(DICXX_SANITIZE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     set(dicxx_addresses_compare "no")
 else()
     set(dicxx_addresses_compare "yes")
 endif()
-set_tests_properties(probe.static_addresses PROPERTIES PASS_REGULAR_EXPRESSION
-    "compare during constant evaluation: ${dicxx_addresses_compare}\n.*not to be null during constant evaluation: ${dicxx_addresses_compare}")
 
-# the failing assertion must show the text that was computed at compile time
-dicxx_add_compile_failure_test(
-    NAME probe.static_assert_message.text
-    SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/static_assert_message.cpp
-    DEFINITIONS DICXX_PROBE_FAIL
-    EXPECT "static assertion failed: missing binding: key1; missing binding: key2; "
-)
+# ---- static reflection (P2996, P3096, P3394, P1306, P3491) ----
+if(DICXX_COMPILER_HAS_REFLECTION)
+    foreach(probe basic_reflection function_parameters constructors annotations parameter_annotations
+                  expansion_statements static_storage static_assert_message)
+        dicxx_add_probe(${probe})
+    endforeach()
+
+    # The library is written for the stricter answer of GCC. When this test fails the compiler has
+    # changed its mind.
+    dicxx_add_probe(static_addresses)
+    set_tests_properties(probe.static_addresses PROPERTIES PASS_REGULAR_EXPRESSION
+        "compare during constant evaluation: ${dicxx_addresses_compare}\n.*not to be null during constant evaluation: ${dicxx_addresses_compare}")
+
+    # the failing assertion must show the text that was computed at compile time
+    dicxx_add_compile_failure_test(
+        NAME probe.static_assert_message.text
+        SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/static_assert_message.cpp
+        DEFINITIONS DICXX_PROBE_FAIL
+        EXPECT "static assertion failed: missing binding: key1; missing binding: key2; "
+    )
+endif()
+
+# ---- constant evaluation, with exceptions that are thrown and caught in it (P3068) ----
+# Clang 23 has no P3068: the probe is absent there, and the library compares addresses instead.
+dicxx_check_cxx26(DICXX_COMPILER_HAS_CONSTEXPR_EXCEPTIONS "" "
+#if !defined(__cpp_constexpr_exceptions) || __cpp_constexpr_exceptions < 202411L
+#error \"no exceptions during constant evaluation\"
+#endif
+int main() { return 0; }
+")
+if(DICXX_COMPILER_HAS_CONSTEXPR_EXCEPTIONS)
+    dicxx_add_probe(constant_evaluation)
+endif()
+
+# ---- what the frontend without static reflection relies on: every compiler ----
+
+# The identity of a type as an address, and its name as the compiler prints it. The answers
+# differ between the compilers, and the library is written for both.
+dicxx_add_probe(classic_identity)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(dicxx_printed_names
+        "reference: \\[const probe::Server &\\]\n.*unnamed namespace: \\[probe::\\(anonymous namespace\\)::Hidden\\]\nfunction: \\[int \\(probe::Server &\\)\\]\n.*integer: \\[unsigned long\\]\nclosure: \\[const probe::\\(lambda at .*asked in the namespace of the type: \\[probe::Server\\]")
+else()
+    set(dicxx_printed_names
+        "reference: \\[const probe::Server&\\]\n.*unnamed namespace: \\[probe::{anonymous}::Hidden\\]\nfunction: \\[int\\(probe::Server&\\)\\]\n.*integer: \\[long unsigned int\\]\nclosure: \\[const probe::<lambda\\(int\\)>\\]\nasked in the namespace of the type: \\[Server\\]")
+endif()
+set_tests_properties(probe.classic_identity PROPERTIES PASS_REGULAR_EXPRESSION
+    "objects compare during constant evaluation: ${dicxx_addresses_compare}\n.*functions compare during constant evaluation: ${dicxx_addresses_compare}\n${dicxx_printed_names}.*\nat run time: an alias is its type: yes; types that print alike differ: yes")
+
+# ---- defects of GCC 16.2 that the library works around ----
+# They are asked of GCC only: a test that passes while a defect is there says nothing about
+# another compiler.
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    return()
+endif()
 
 # A defect of the compiler that the library works around (dicxx::Position): with
 # -fsanitize=address a std::source_location in an inline variable template does not link in two

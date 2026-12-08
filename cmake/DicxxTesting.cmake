@@ -12,6 +12,14 @@ if(DICXX_TSAN)
     target_link_options(dicxx_warnings INTERFACE -fsanitize=thread)
 endif()
 
+# DICXX_PLAIN_DIAGNOSTICS makes the compiler print a diagnostic as text alone, without the source
+# line, and all of its diagnostics.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(DICXX_PLAIN_DIAGNOSTICS -fno-color-diagnostics -fno-caret-diagnostics -ferror-limit=0)
+else()
+    set(DICXX_PLAIN_DIAGNOSTICS -fdiagnostics-plain-output)
+endif()
+
 # dicxx_add_compile_failure_test(NAME <test> SOURCE <file> EXPECT <text> [DEFINITIONS <name>...])
 #
 # Adds a test that passes when compiling the file fails and the compiler prints the text: a
@@ -27,7 +35,7 @@ function(dicxx_add_compile_failure_test)
         list(APPEND definitions "-D${definition}")
     endforeach()
     add_test(NAME ${ARG_NAME}
-        COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -freflection -fsyntax-only -fdiagnostics-plain-output
+        COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 ${DICXX_FRONTEND_FLAGS} -fsyntax-only ${DICXX_PLAIN_DIAGNOSTICS}
                 -I${PROJECT_SOURCE_DIR}/include -I${PROJECT_SOURCE_DIR}/tests ${definitions} ${ARG_SOURCE})
     # the test passes only if the output has the text; a compilation that succeeds prints nothing
     string(REGEX REPLACE "([][+.*()^$?|\\\\{}])" "\\\\\\1" pattern "${ARG_EXPECT}")
