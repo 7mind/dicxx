@@ -104,8 +104,8 @@ When an entry is added:
 ## Results
 
 `python3 tools/mutants/run.py`, 32 jobs, on a machine with 128 hardware threads that other work
-shared: 343 entries in 901 seconds (15 minutes), exit status 0. That is the unchanged tree built and
-tested with the three presets, the 339 entries that end with the first test that notices, and the 4
+shared: 383 entries in 1121 seconds (19 minutes), exit status 0. That is the unchanged tree built and
+tested with the five presets, the 379 entries that end with the first test that notices, and the 4
 entries that are expected to survive, each of which builds and runs every test. `--named-tests`
 leaves that last part out. One entry alone takes two to three minutes, most of it the unchanged
 tree.
@@ -119,20 +119,28 @@ tree.
 | static-plan | 26 | 25 | 1 | 0 | 0 |
 | report | 22 | 22 | 0 | 0 | 0 |
 | identity | 5 | 5 | 0 | 0 | 0 |
-| total | 343 | 339 | 4 | 0 | 0 |
+| without-reflection | 40 | 40 | 0 | 0 | 0 |
+| total | 383 | 379 | 4 | 0 | 0 |
 
-No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 339
-that are noticed, 284 are noticed by a test that fails, 52 by a static assertion of a test, and 3 by
+No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 379
+that are noticed, 300 are noticed by a test that fails, 76 by a static assertion of a test, and 3 by
 a test that does not end in time (in the verifier of the solver).
 
-The group `without-reflection` is newer than that run and was run alone
-(`python3 tools/mutants/run.py --group without-reflection`, 32 jobs, the same machine): 40 entries
-in 207 seconds, exit status 0, all 40 noticed: 17 by a test that fails and 23 by a static assertion
-of a test. Its unchanged tree is built with `no-reflection` and with `clang`.
+The group `without-reflection` alone (`--group without-reflection`) takes three minutes: 16 of its
+entries are noticed by a test that fails and 24 by a static assertion of a test. Many of its rules
+are decisions of the readers of that frontend, and a change to one of them often makes the library
+refuse a class of the test that states the rule, which is no failed assertion of a test and would
+make the entry invalid. `tests/functoid/reader_decisions_test.cpp` therefore states such decisions
+as static assertions alone, with no functoid made from the classes, and the entries name it.
 
-| group | entries | noticed | equivalent | gap | unexpected |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| without-reflection | 40 | 40 | 0 | 0 | 0 |
+Six of its entries are the rules that the corrections after a review of that frontend made: which
+compiler gets the frontend, that an annotation does not go unread in it, that an argument with
+which a constructor is read converts for the reader alone, which of the conversions that were
+noted is the parameter, that a reference to a const pointer is no pointer, and that a class whose
+data members are those of a base class has a base class. One correction has no entry. The name of
+a type was a variable whose size a translation unit decided; it is a text of its own now, and no
+single change of the new code makes it such a variable again. `test_core_names`, a program of two
+translation units, holds the property.
 
 The entries that are expected to survive were also tried against every test of the preset `sanitize`
 (`--preset sanitize`): they survive there too. The one entry that needs ThreadSanitizer depends on

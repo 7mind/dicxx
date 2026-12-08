@@ -311,7 +311,7 @@ value; the reader looks a name up in the enumeration before it asks
 | two enumerators with one value | refused as an axis | one choice, with the name that the compiler prints: the first |
 | another name for the axis or a choice; an enumerator that is no choice | `[[=dicxx::named("...")]]`, `[[=dicxx::no_choice]]`, or an `AxisDeclaration` | an `AxisDeclaration` |
 | where the axis is declared, for messages | the enumeration | its `AxisDeclaration`, or nowhere |
-| cost for the compiler | about 0.08 s per enumeration | about 0.2 s per enumeration with the default range: one instantiation per value |
+| cost for the compiler | about 0.07 s per enumeration | about 0.15 s per enumeration with the default range: one instantiation per value |
 
 ```cpp
 enum class Repo { prod, dummy, count };
@@ -325,8 +325,10 @@ or is a friend of the class that the enumeration is a member of, and must be dec
 enumeration is first used as an axis. Both frontends read it, and with reflection it comes before
 the annotations (`tests/core/axis_declaration_test.cpp`). The two costs were measured on 20
 enumerations of three enumerators in one translation unit, each used as an axis (Clang 23.1.5:
-6.4 s against 2.3 s without them; GCC 16.2 with `DICXX_NO_REFLECTION`: 5.5 s against 1.7 s; with
-reflection 3.8 s against 2.2 s; single runs on a shared machine, 8 December 2026).
+5.1 s against 2.0 s without them; GCC 16.2 with `DICXX_NO_REFLECTION`: 5.0 s against 1.7 s; with
+reflection 3.4 s against 2.1 s; the best of three runs on a shared machine, 8 December 2026). The
+search for the constructor of a class costs about 0.01 s per class (20 classes: 2.3 s against 2.1 s
+with Clang).
 
 ### Names and identity of types
 
