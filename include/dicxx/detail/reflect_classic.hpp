@@ -500,16 +500,24 @@ struct ConversionOfParameter<T, Arity, Index, Turn, true>
                       !ConstructorProbe::without<T, noted_t<T, Arity, Index, Turn>, Index, std::make_index_sequence<Arity>>,
                       ConversionOfParameter<T, Arity, Index, Turn + 1>> {};
 
-// ReadParameter is the type of a parameter as it is read from the conversion to U&. A pointer is
-// what a constructor takes by value, "const Logger*", and nobody takes a reference to one, so
-// the conversion to "const Logger*&" is read as the pointer.
+// ReadParameter is the type of a parameter as it is read from the conversion that initialises it.
+//
+// For a pointer it matters whether the parameter is the pointer or a reference to one: "Logger*"
+// is the component Logger, taken by its address, and "Logger* const&" is the component that is
+// the pointer itself, a handle. A pointer that is taken by value causes the conversion to a
+// reference to a pointer that is not const, "Logger*&", and that conversion is read as the
+// pointer. Every other is read as it is, so the reference to a const pointer stays one.
+//
+// What is lost is the parameter "Logger*&" itself, which causes the same conversion as the pointer
+// by value: construction_classic.hpp sees that the class cannot be constructed from what was read,
+// and finds no constructor.
 template <class P> struct ReadParameter {
     using type = P;
 };
 template <class U>
-    requires std::is_pointer_v<U>
+    requires std::is_pointer_v<U> && std::same_as<U, std::remove_cv_t<U>>
 struct ReadParameter<U&> {
-    using type = std::remove_cv_t<U>;
+    using type = U;
 };
 
 // ConstructorParameters reads the parameters of the constructor of T that takes as many as there

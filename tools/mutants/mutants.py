@@ -1942,13 +1942,13 @@ classic.noticed('construction: an aggregate with base classes is made member by 
                 '''        return aggregate_with_bases<T> ? Construction::aggregate_with_bases : Construction::aggregate;''',
                 '''        return Construction::aggregate;''')
 classic.noticed('construction: of two numbers of arguments the larger is taken', CONSTRUCTION, (READERS_TEST,),
-                '''        if (search.readable > 1) {
+                '''        if constexpr (constructor_search<T>.readable > 1) {
             return Construction::several_constructors;
-        }
-''', '')
+        } else if constexpr (constructor_search<T>.readable == 0) {''',
+                '''        if constexpr (constructor_search<T>.readable == 0) {''')
 classic.noticed('construction: a class that only a constructor template makes is said to have no constructor',
                 CONSTRUCTION, (READERS_TEST,),
-                '''            return search.templates > 0 ? Construction::constructor_template : Construction::no_public_constructor;''',
+                '''            return constructor_search<T>.templates > 0 ? Construction::constructor_template : Construction::no_public_constructor;''',
                 '''            return Construction::no_public_constructor;''')
 classic.noticed('construction: DICXX_NO_CONSTRUCTOR_DETECTION does not switch the search off', CONSTRUCTION,
                 ('functoid.readers.misuse.control_without_detection', 'functoid.readers.misuse.constructor_not_declared'),
@@ -1963,7 +1963,9 @@ classic.noticed('constructor: the search stops one short of DICXX_CONSTRUCTOR_PA
                 '''search_constructors<T>(std::make_index_sequence<constructor_parameters_max>{});''')
 classic.noticed('constructor: a parameter that is a pointer is read as a reference to a pointer', READERS,
                 (READERS_TEST,),
-                '''    using type = std::remove_cv_t<U>;''', '''    using type = U&;''')
+                '''struct ReadParameter<U&> {
+    using type = U;''', '''struct ReadParameter<U&> {
+    using type = U&;''')
 classic.noticed('call operator: one that cannot be called on a const object is read', READERS, (READERS_TEST,),
                 '''            return Traits::is_const ? CallOperatorKind::readable : CallOperatorKind::not_const;''',
                 '''            return CallOperatorKind::readable;''')

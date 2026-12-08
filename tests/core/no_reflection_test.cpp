@@ -123,6 +123,19 @@ struct Service {
 
 inline std::string sender_of(const Config& config, const Logger& log) { return log.prefix + "@" + config.url; }
 
+// A component whose type is a pointer, the handle of a C library, and a class that takes it by
+// reference to const: the class depends on the handle, and not on a Connection that happens to
+// be a component too.
+struct Connection {
+    int descriptor = 0;
+};
+using Handle = Connection*;
+struct Session {
+    explicit Session(Handle const& handle) : descriptor(handle->descriptor) {}
+    int descriptor;
+};
+inline Connection opened{42};
+
 constexpr dicxx::Module app() {
     using namespace dicxx;
     return module(
@@ -161,6 +174,18 @@ static_assert(!verify(module(make<Repository>().tagged(Repo::prod).from<InMemory
                    .ok());
 
 }  // namespace
+
+TEST(a_handle_that_is_taken_by_reference_is_the_component_that_is_the_pointer) {
+    // found by review: the Session was made from the other Connection
+    const Module sessions =
+        module(make<Handle>().from_value(&opened), make<Connection>().from_value(Connection{7}), make<Session>());
+    const auto planned = plan(sessions, Activation{}, roots<Session>());
+    REQUIRE(planned.has_value());
+    CHECK(planned->to_string().find("make shop::Session := shop::Session(shop::Connection*) -> shop::Session") != std::string::npos);
+    const auto descriptor = Injector().run(sessions, Activation{}, [](Session& session) { return session.descriptor; });
+    REQUIRE(descriptor.has_value());
+    CHECK_EQ(*descriptor, 42);
+}
 
 TEST(the_plan_names_what_the_readers_found) {
     const auto planned = plan(app(), Activation{Repo::prod}, roots<Service>());

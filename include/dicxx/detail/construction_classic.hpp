@@ -74,6 +74,8 @@ template <class T, class... Ps>
 inline constexpr bool constructible_from_parameters<T, TypeList<Ps...>> = requires(void* component) { T(pass_argument<Ps>(component)...); };
 
 template <class T> using parameter_indices_t = std::make_index_sequence<constructor_search<T>.parameters>;
+// read_parameters_t is the list of the parameter types of the one constructor that was found.
+template <class T> using read_parameters_t = typename ReadParameters<T, parameter_indices_t<T>>::type;
 
 template <class T> consteval Construction choose_construction() {
     if constexpr (!std::is_class_v<T>) {
@@ -105,14 +107,20 @@ template <class T> consteval Construction choose_construction() {
 #if defined(DICXX_NO_CONSTRUCTOR_DETECTION)
         return Construction::constructor_not_declared;
 #else
-        const ConstructorSearch search = constructor_search<T>;
-        if (search.readable > 1) {
+        if constexpr (constructor_search<T>.readable > 1) {
             return Construction::several_constructors;
+        } else if constexpr (constructor_search<T>.readable == 0) {
+            return constructor_search<T>.templates > 0 ? Construction::constructor_template : Construction::no_public_constructor;
+        } else if constexpr (!acceptable_list<read_parameters_t<T>>) {
+            // check_parameters says which parameter cannot receive a component, and why
+            return Construction::constructor;
+        } else if constexpr (!constructible_from_parameters<T, read_parameters_t<T>>) {
+            // A parameter is not what it was read as: a reference to a pointer that is not const
+            // reads as the pointer by value.
+            return Construction::no_public_constructor;
+        } else {
+            return Construction::constructor;
         }
-        if (search.readable == 0) {
-            return search.templates > 0 ? Construction::constructor_template : Construction::no_public_constructor;
-        }
-        return Construction::constructor;
 #endif
     }
 }
@@ -133,7 +141,7 @@ template <class T> struct ConstructionParameters<T, Construction::aggregate> {
     static consteval std::span<const char* const> names() { return no_names<Params::size>(); }
 };
 template <class T> struct ConstructionParameters<T, Construction::constructor> {
-    using Params = typename ReadParameters<T, parameter_indices_t<T>>::type;
+    using Params = read_parameters_t<T>;
     static consteval std::span<const char* const> names() { return no_names<Params::size>(); }
 };
 

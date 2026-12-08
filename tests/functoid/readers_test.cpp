@@ -156,8 +156,18 @@ struct ByPointer {
     ByPointer(Config* config, const Logger* log) : port(config->port + log->lines) {}
     int port;
 };
+// A pointer by value is the component that it points to, taken by its address. A reference to a
+// pointer is another dependency: the component that is the pointer itself, a handle.
 struct PointerByReference {
     explicit PointerByReference(Config* const& config) : port(config->port) {}
+    int port;
+};
+struct ConstPointerByValue {
+    explicit ConstPointerByValue(Config* const config) : port(config->port) {}
+    int port;
+};
+struct PointerByMutableReference {
+    explicit PointerByMutableReference(Config*& config) : port(config->port) {}
     int port;
 };
 struct Explicit {
@@ -544,7 +554,16 @@ TEST(an_aggregate_is_read_from_its_data_members) {
 // what is read exactly: references, pointers, and the number of parameters
 static_assert(read_as<app::ByReference, app::Config&, const app::Logger&>);
 static_assert(read_as<app::ByPointer, app::Config*, const app::Logger*>);
-static_assert(read_as<app::PointerByReference, app::Config*>);
+// Found by review: a reference to a const pointer was read as the pointer, so the class received
+// the component that the pointer points to, where reflection passes the component that is the
+// pointer. A pointer by value causes the conversion to a reference to a pointer that is not const,
+// and only that one is read as the pointer.
+static_assert(read_as<app::PointerByReference, app::Config* const&>);
+static_assert(read_as<app::ConstPointerByValue, app::Config*>);
+// Limit: a reference to a pointer that is not const, "Config*&", is the same conversion as the
+// pointer by value, and is read as that. The class cannot be constructed from a pointer that is
+// passed by value, which is seen: it has no constructor that is found, and declares it.
+static_assert(construction_of<app::PointerByMutableReference> == Construction::no_public_constructor);
 static_assert(read_as<app::Explicit, app::Config&>);
 static_assert(read_as<app::NoDeclaredConstructor>);
 static_assert(read_as<app::WithCopyAndMove, app::Config&>);
@@ -588,7 +607,6 @@ TEST(the_one_constructor_of_a_class_is_found) {
     Called by_pointer(constructor<app::ByPointer>(), {&config, &log});
     REQUIRE(by_pointer.ok());
     CHECK_EQ(by_pointer.value().port, 7);
-    CHECK_EQ(constructor<app::PointerByReference>().provider().to_string(), "app::PointerByReference(app::Config) -> app::PointerByReference");
 
     Called defaulted(constructor<app::NoDeclaredConstructor>(), {});
     REQUIRE(defaulted.ok());
@@ -603,6 +621,31 @@ TEST(the_one_constructor_of_a_class_is_found) {
     // DICXX_CONSTRUCTOR_PARAMETERS_MAX parameters are the most that are tried
     CHECK_EQ(dicxx::detail::constructor_parameters_max, std::size_t{16});
     CHECK_EQ(constructor<app::Sixteen>().provider().params().size(), std::size_t{16});
+}
+
+TEST(a_reference_to_a_pointer_is_the_component_that_is_the_pointer) {
+    auto by_reference = constructor<app::PointerByReference>();
+    CHECK_EQ(by_reference.provider().to_string(), "app::PointerByReference(app::Config*) -> app::PointerByReference");
+    CHECK(keys_of(by_reference.provider()) == std::vector<Key>({key_of<app::Config*>()}));
+    app::Config config{5};
+    app::Config* handle = &config;
+    Called with_the_handle(by_reference, {&handle});
+    REQUIRE(with_the_handle.ok());
+    CHECK_EQ(with_the_handle.value().port, 5);
+
+    // a pointer by value, const or not, is the component that it points to
+    auto by_value = constructor<app::ConstPointerByValue>();
+    CHECK(keys_of(by_value.provider()) == std::vector<Key>({key_of<app::Config>()}));
+    Called with_the_component(by_value, {&config});
+    REQUIRE(with_the_component.ok());
+    CHECK_EQ(with_the_component.value().port, 5);
+
+    // the class that takes a reference to a pointer that is not const says so itself
+    auto declared = dicxx::constructor_with<app::PointerByMutableReference, app::Config*&>();
+    CHECK(keys_of(declared.provider()) == std::vector<Key>({key_of<app::Config*>()}));
+    Called with_the_declared(declared, {&handle});
+    REQUIRE(with_the_declared.ok());
+    CHECK_EQ(with_the_declared.value().port, 5);
 }
 
 TEST(a_constructor_is_read_beside_a_template_that_asks_what_its_argument_converts_to) {

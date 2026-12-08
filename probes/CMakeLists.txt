@@ -75,7 +75,7 @@ set_tests_properties(probe.feature_macros PROPERTIES PASS_REGULAR_EXPRESSION
 # the two compilers read the same, and the limits of the technique are the same for both.
 dicxx_add_probe(constructor_parameters)
 set_tests_properties(probe.constructor_parameters PROPERTIES PASS_REGULAR_EXPRESSION
-    "is read as \\(const Config&, Log&\\): yes\n.*by value is read as a reference: yes\n.*reference to the pointer: yes\n.*one constructor 1, two with different numbers 2, two with the same number 0")
+    "is read as \\(const Config&, Log&\\): yes\n.*by value is read as a reference: yes\n.*reference to the pointer: yes\n.*const pointer is read as that: yes\n.*not const reads like the pointer: yes\n.*one constructor 1, two with different numbers 2, two with the same number 0")
 
 # Such an argument converts for nobody but the code that constructs with it: its conversion
 # functions are private. Both compilers keep a constraint and a type trait from converting it. They

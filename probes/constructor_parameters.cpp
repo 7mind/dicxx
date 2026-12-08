@@ -7,7 +7,9 @@
 // function, which the compiler needs only for the conversion it chose.
 //
 // Clang 23 and GCC 16 read the same, and the program prints it:
-//   - a reference is read as it is, a pointer as a reference to the pointer;
+//   - a reference is read as it is, a pointer as a reference to the pointer. A reference to a
+//     const pointer is read as that, so it is told from the pointer; a reference to a pointer that
+//     is not const reads like the pointer;
 //   - a parameter that is taken by value is read as a reference: the conversion that is chosen
 //     for it is the one to an lvalue;
 //   - a class is constructible from as many of these arguments as a constructor of it takes: two
@@ -83,6 +85,15 @@ struct ByValue {
 struct ByPointer {
     explicit ByPointer(const Log*) {}
 };
+struct ByReferenceToAConstPointer {
+    explicit ByReferenceToAConstPointer(Log* const&) {}
+};
+struct ByReferenceToAPointer {
+    explicit ByReferenceToAPointer(Log*&) {}
+};
+struct ByPlainPointer {
+    explicit ByPlainPointer(Log*) {}
+};
 struct TwoNumbers {
     explicit TwoNumbers(Config&) {}
     TwoNumbers(Config&, Log&) {}
@@ -96,6 +107,9 @@ struct SameNumber {
 static_assert(constructible<Database, std::make_index_sequence<2>>);
 static_assert(constructible<ByValue, std::make_index_sequence<1>>);
 static_assert(constructible<ByPointer, std::make_index_sequence<1>>);
+static_assert(constructible<ByReferenceToAConstPointer, std::make_index_sequence<1>>);
+static_assert(constructible<ByReferenceToAPointer, std::make_index_sequence<1>>);
+static_assert(constructible<ByPlainPointer, std::make_index_sequence<1>>);
 
 }  // namespace probe
 
@@ -104,12 +118,18 @@ int main() {
     const bool references = std::is_same_v<Parameter<Database, 2, 0>, const Config&> && std::is_same_v<Parameter<Database, 2, 1>, Log&>;
     const bool value_as_reference = std::is_same_v<Parameter<ByValue, 1, 0>, Config&>;
     const bool pointer_as_reference = std::is_same_v<Parameter<ByPointer, 1, 0>, const Log*&>;
+    const bool const_pointer_told = std::is_same_v<Parameter<ByReferenceToAConstPointer, 1, 0>, Log* const&>;
+    const bool pointer_not_told =
+        std::is_same_v<Parameter<ByReferenceToAPointer, 1, 0>, Log*&> && std::is_same_v<Parameter<ByPlainPointer, 1, 0>, Log*&>;
     std::printf("Database(const Config&, Log&) is read as (const Config&, Log&): %s\n", references ? "yes" : "no");
     std::printf("a parameter taken by value is read as a reference: %s\n", value_as_reference ? "yes" : "no");
     std::printf("a pointer is read as a reference to the pointer: %s\n", pointer_as_reference ? "yes" : "no");
+    std::printf("a reference to a const pointer is read as that: %s\n", const_pointer_told ? "yes" : "no");
+    std::printf("a reference to a pointer that is not const reads like the pointer: %s\n", pointer_not_told ? "yes" : "no");
     std::printf("numbers of arguments that construct: one constructor %d, two with different numbers %d, two with the same number %d\n",
                 arities<Database>(), arities<TwoNumbers>(), arities<SameNumber>());
-    return references && value_as_reference && pointer_as_reference && arities<Database>() == 1 && arities<TwoNumbers>() == 2 &&
+    return references && value_as_reference && pointer_as_reference && const_pointer_told && pointer_not_told &&
+                   arities<Database>() == 1 && arities<TwoNumbers>() == 2 &&
                    arities<SameNumber>() == 0
                ? 0
                : 1;
