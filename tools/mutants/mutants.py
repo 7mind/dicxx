@@ -1955,11 +1955,16 @@ classic.noticed('construction: a class that only a constructor template makes is
 classic.noticed('construction: a constructor is read beside what takes an argument as it is', CONSTRUCTION, (READERS_TEST,),
                 '''        } else if constexpr (constructor_search<T>.templates > 0) {''',
                 '''        } else if constexpr (false) {''')
-classic.noticed('construction: DICXX_NO_CONSTRUCTOR_DETECTION does not switch the search off', CONSTRUCTION,
+classic.noticed('construction: a constructor that nothing declares is looked for unasked', CONSTRUCTION,
                 ('functoid.readers.misuse.control_without_detection', 'functoid.readers.misuse.constructor_not_declared'),
-                '''#if defined(DICXX_NO_CONSTRUCTOR_DETECTION)
+                '''#if !defined(DICXX_CONSTRUCTOR_DETECTION)
         return Construction::constructor_not_declared;''',
-                '''#if defined(DICXX_NO_CONSTRUCTOR_DETECTION) && 0
+                '''#if 0
+        return Construction::constructor_not_declared;''')
+classic.noticed('construction: DICXX_CONSTRUCTOR_DETECTION does not switch the search on', CONSTRUCTION, (DECISIONS_TEST,),
+                '''#if !defined(DICXX_CONSTRUCTOR_DETECTION)
+        return Construction::constructor_not_declared;''',
+                '''#if 1
         return Construction::constructor_not_declared;''')
 
 # ---- what is read from a declaration: detail/reflect_classic.hpp ----

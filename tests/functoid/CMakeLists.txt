@@ -189,9 +189,12 @@ else()
 endif()
 dicxx_functoid_reader_misuse(RVALUE_PARAMETER_OF_A_CONSTRUCTOR
     "dicxx: a parameter of type misuse::Config&& would take a component by rvalue reference")
+# The default: a class that declares nothing is not read. The message names the explicit forms,
+# and last the macro that lets the library look for the constructor. Built as a user builds,
+# without DICXX_CONSTRUCTOR_DETECTION; before the detection became a choice this file compiled.
 dicxx_functoid_reader_misuse(CONSTRUCTOR_NOT_DECLARED
-    "dicxx: misuse::OneConstructor declares no dicxx_inject, and DICXX_NO_CONSTRUCTOR_DETECTION says not to look for its constructor${dicxx_functoid_explicit_forms}"
-    DICXX_NO_CONSTRUCTOR_DETECTION)
+    "dicxx: misuse::OneConstructor does not say how it is constructed, and without static reflection the library reads no constructor that is not declared to it${dicxx_functoid_explicit_forms}. DICXX_CONSTRUCTOR_DETECTION, defined before the first header of the library in every translation unit, lets the library look for the constructor instead: docs/reflection.md, \"What the detection cannot see\", says what it does not find"
+    WITHOUT_DETECTION)
 dicxx_functoid_reader_misuse(SEVERAL_CALL_OPERATORS
     "dicxx: misuse::Overloaded has several call operators, or a call operator template that is not recognised as one without static reflection: wrap the one to use in a lambda, or declare the types of its parameters")
 dicxx_functoid_reader_misuse(CALL_OPERATORS_OF_A_FINAL_CLASS
@@ -208,12 +211,12 @@ dicxx_functoid_reader_misuse(MEMBER_FUNCTION
 dicxx_functoid_reader_misuse(NULL_FUNCTION "dicxx: functoid<F>() takes a function, and the pointer that it was given is null")
 
 # the controls: the same file compiles when the use is correct, with the search for a constructor
-# and without it (DICXX_NO_CONSTRUCTOR_DETECTION)
+# (DICXX_CONSTRUCTOR_DETECTION, as the suite is built) and without it, as a user builds
 foreach(control IN ITEMS readers_misuse_control readers_misuse_control_without_detection)
     add_executable(functoid_${control} fail/readers_misuse.cpp)
     target_compile_definitions(functoid_${control} PRIVATE MISUSE_NONE DICXX_NO_REFLECTION)
     target_link_libraries(functoid_${control} PRIVATE dicxx::dicxx dicxx_warnings)
 endforeach()
-target_compile_definitions(functoid_readers_misuse_control_without_detection PRIVATE DICXX_NO_CONSTRUCTOR_DETECTION)
+dicxx_without_detection(functoid_readers_misuse_control_without_detection)
 add_test(NAME functoid.readers.misuse.control COMMAND functoid_readers_misuse_control)
 add_test(NAME functoid.readers.misuse.control_without_detection COMMAND functoid_readers_misuse_control_without_detection)

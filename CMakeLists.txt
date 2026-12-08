@@ -63,6 +63,16 @@ else()
 endif()
 target_compile_options(dicxx INTERFACE ${DICXX_FRONTEND_FLAGS})
 
+# Without static reflection a class says how it is constructed (dicxx_inject), or the binding says
+# it. DICXX_CONSTRUCTOR_DETECTION lets the library look for the constructor of a class that says
+# nothing, which can differ from what reflection reads: docs/reflection.md, "What the detection
+# cannot see". The macro must be the same in every translation unit of a program, so the target
+# passes it. With static reflection it changes nothing.
+option(DICXX_CONSTRUCTOR_DETECTION "Without static reflection, look for the constructor of a class that declares none" OFF)
+if(DICXX_CONSTRUCTOR_DETECTION)
+    target_compile_definitions(dicxx INTERFACE DICXX_CONSTRUCTOR_DETECTION)
+endif()
+
 option(DICXX_BUILD_TESTS "Build the compile probes, the tests and the examples" ${PROJECT_IS_TOP_LEVEL})
 option(DICXX_SANITIZE "Build tests with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(DICXX_TSAN "Build tests with ThreadSanitizer" OFF)

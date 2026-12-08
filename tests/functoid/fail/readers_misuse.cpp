@@ -105,7 +105,7 @@ auto f = dicxx::constructor<UniqueByValue>();
 #elif defined(MISUSE_RVALUE_PARAMETER_OF_A_CONSTRUCTOR)
 auto f = dicxx::constructor<ByRvalue>();
 #elif defined(MISUSE_CONSTRUCTOR_NOT_DECLARED)
-// compiled with DICXX_NO_CONSTRUCTOR_DETECTION
+// compiled without DICXX_CONSTRUCTOR_DETECTION, as a user compiles
 auto f = dicxx::constructor<OneConstructor>();
 #elif defined(MISUSE_SEVERAL_CALL_OPERATORS)
 auto f = dicxx::functoid(Overloaded{});
@@ -134,7 +134,7 @@ auto declared = dicxx::constructor<Declared>();
 auto aggregate = dicxx::constructor<Aggregate>();
 auto function = dicxx::functoid([](Config& config) { return config.port; });
 auto named = dicxx::constructor_with<DefaultArgument, Config&>();
-#if !defined(DICXX_NO_CONSTRUCTOR_DETECTION)
+#if defined(DICXX_CONSTRUCTOR_DETECTION)
 auto found = dicxx::constructor<OneConstructor>();
 #endif
 #else
