@@ -145,7 +145,7 @@ Service& service = locator->get<Service>();
 | `Injector(parent_locator)` | keys that the module does not bind come from the parent |
 | `Locator` | `get<T>()`, `get<T>("n")` (throw `LookupError`), `find<T>()` (null when absent), `has(key)`, `keys()`, `close()` |
 | `Injector::run(module, activation, function)` | plans for the parameters of the function, produces, calls, destroys: `std::expected<R, RunError>` |
-| `plan_static(app, activation, roots)` | a `StaticPlan` made by the compiler; `.thaw(module)` gives the `Plan` at run time, without solving |
+| `plan_static(app, activation, roots)` | a `StaticPlan` made by the compiler: `ok()`, and `message()` with the planning error when there is one; `.thaw(module)` gives the `Plan` at run time, without solving, and its `to_string()` the text |
 
 ```cpp
 auto described = Injector().run(app(), Activation{Repo::prod, Mode::live},

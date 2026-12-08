@@ -280,5 +280,15 @@ types, configuration binding, plugins and the testkit. Cycle proxies will not be
 - Provisioning is sequential.
 - The memory of a locator is returned when the locator is destroyed, not when it is closed.
 - Verification can need a number of partial activations that is exponential in the number of axes
-  on adversarial modules; the budget makes that visible and does not solve it.
+  on adversarial modules; the budget makes that visible and does not solve it. Measured: axes side
+  by side cost 3n + 1 pairs of a key and a partial activation for n axes, 73 pairs for 24 axes and
+  16,777,216 activations; axes in a chain, where both bindings of a key need the next key under
+  their own choice, cost 3 * 2^n - 2, and 16 of them took 2.5 s, twice as long as planning under
+  every activation. Gore's verifier reads the same (`benchmarks/README.md`).
+- The library costs time where hand-written wiring costs none. Per component, measured on one
+  machine: about 0.4 to 1.2 us to build the module, 0.9 us to plan, 0.12 to 0.25 us to produce;
+  constructing the same component by hand takes 1 to 3 ns. An assembly of 100 components takes
+  0.18 ms when it is planned as the program starts, and 0.10 ms with a plan made by the compiler.
+  This is paid once per assembly, not per use: a component is reached through a reference, and a
+  call through a functoid costs about 2 ns.
 - Lifetimes that the library cannot check are listed in [ownership.md](ownership.md).

@@ -45,8 +45,8 @@ includes nothing of the rest of the library and no `<meta>`.
 
 ## Build configurations
 
-`CMakePresets.json` has five; the whole suite passes in each (162 tests, 163 with AddressSanitizer
-and 163 with ThreadSanitizer, which each add a control of their own; counted on 7 December 2026).
+`CMakePresets.json` has five; the whole suite passes in each (164 tests, 165 with AddressSanitizer
+and 165 with ThreadSanitizer, which each add a control of their own; counted on 8 December 2026).
 `nix build` compiles the release configuration in a sandbox and runs the same tests.
 
 | Preset | Build | What it is for |
@@ -80,12 +80,26 @@ on a chain of components that each depend on the one before (the smallest
 | building the module, `make<K>().from(closure)` | about 50,000 |
 | building and planning | about 139,000 |
 | building and verifying | about 127,000 |
+| building and `plan_static`, which also keeps the shape of the module | about 161,000 |
 
 With the default limit, a chain of 240 components is built and verified in one `static_assert`
 (16 s of compile time on a machine that was busy with other work); a chain of 260 is not. A module
 with more axes costs more per component, in proportion to the partial activations that
 verification has to tell apart. The eight assemblies of `examples/shop` (three axes, 20 bindings
 and a subcontext) need 4.1 million operations.
+
+An application that is more than a chain costs more per component. The generated application of
+`benchmarks/` (components with one to three dependencies, sets, modifications and two axes) at 100
+components needs 6.5 million operations to build, 17.5 million with `verify_static` and 23.2
+million with `plan_static`: both fit the default limit there, and a plan by the compiler fits it
+at 140 components and not at 150. At 1000 components all three need the flag
+(`benchmarks/README.md`).
+
+What a step costs does not depend on where the source file is. It did for `plan_static` until the
+compiler stopped making the text of a plan that it had made: every step named the file of its
+definition, and the same plan of 100 components cost 35 million operations under a file name of 5
+characters and 57 million under one of 205. A test compiles a plan under a name of 2,000
+characters with a limit (`tests/core/static_plan_cost.cmake`).
 
 A module that exceeds the limit does not compile, and the compiler names the flag. Nothing is
 verified silently in part: the alternatives are to raise the limit for that translation unit, to
@@ -104,5 +118,10 @@ message that is computed by a call once per character.
 A translation unit that includes `dicxx/dicxx.hpp` and nothing else takes 2.0 s to parse; one that
 includes the same standard headers and not the library takes 0.76 s (GCC 16.2.0, `-fsyntax-only`,
 the best of five runs on one machine, 7 December 2026). The library itself is therefore about
-1.2 s of every translation unit that includes all of it. `benchmarks/` has the programs that
-measure compile time and run time, and their results.
+1.2 s of every translation unit that includes all of it.
+
+`benchmarks/README.md` has the programs that measure compile time and run time, and what they
+gave on that machine. It measured the same pair again: 2.11 s against 0.74 s. A program
+of 100 components that builds its module with the library compiled in 27.8 s with `-O2` and in
+14.0 s without optimisation, about 0.2 s and 0.1 s per component; the same application wired by
+hand compiled in 0.4 s.

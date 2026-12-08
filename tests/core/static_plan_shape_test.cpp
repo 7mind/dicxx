@@ -271,7 +271,8 @@ TEST(the_thawed_plan_is_the_plan_of_planning) {
         REQUIRE(planned.has_value());
         CHECK(same_steps(*thawed, *planned));
         CHECK_EQ(thawed->to_string(), planned->to_string());
-        CHECK_EQ(std::string(c.frozen->message()), planned->to_string());
+        // the compiler makes the plan, not its text
+        CHECK(c.frozen->message().empty());
         CHECK_EQ(thawed->dot(), planned->dot());
         auto locator = Injector().produce(*thawed);
         REQUIRE(locator.has_value());
