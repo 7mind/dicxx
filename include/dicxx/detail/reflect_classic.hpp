@@ -295,6 +295,10 @@ template <class Callable> using call_operator_t = MemberFunctionTraits<decltype(
 
 // members_of declares what the data members of an aggregate are, as the list of their types in
 // the order of their declaration. It is never called.
+//
+// The binding reads the data members of a base class as well, when the class has none of its
+// own, and does not compile when both have some: whether an aggregate has a base class is asked
+// first, see aggregate_with_bases.
 template <class T> constexpr auto members_of(T& object) noexcept {
     auto& [... members] = object;
     return TypeList<decltype(members)...>{};
@@ -315,13 +319,42 @@ template <class T, std::size_t> using BaseOfAt = BaseOf<T>;
 // aggregate_bases_max is the number of base classes up to which an aggregate is seen to have any.
 inline constexpr std::size_t aggregate_bases_max = 4;
 
+// NoBase converts to nothing: what can be initialised with it takes an argument of any type.
+struct NoBase {
+    NoBase() = default;
+    NoBase(const NoBase&) = delete;
+};
+template <std::size_t> using NoBaseAt = NoBase;
+
+// initialised_by_bases holds for an aggregate that can be initialised with as many base classes
+// as there are indices, and with nothing after them: its data members, if it has any of its own,
+// are left to their default initialisers. That says nothing when the aggregate can as well be
+// initialised with as many arguments that convert to nothing: its first data members then take
+// anything, and are no base classes.
+//
+// This needs no list of the data members. It is how a base class is seen whose data members are
+// the only ones, which a structured binding reads as if they were those of the class, and one
+// that has data members beside those of the class, which a structured binding refuses.
+template <class T, class Bases> inline constexpr bool initialised_by_bases = false;
+template <class T, std::size_t... Bs>
+inline constexpr bool initialised_by_bases<T, std::index_sequence<Bs...>> =
+    requires { T{BaseOfAt<T, Bs>{}...}; } && !requires { T{NoBaseAt<Bs>{}...}; };
+
+// starts_with_bases holds for an aggregate that can be initialised with as many base classes as
+// there are indices, followed by its data members: for one whose data members need an
+// initialiser, a reference among them.
 template <class T, class Bases, class Members> inline constexpr bool starts_with_bases = false;
 template <class T, std::size_t... Bs, class... Ms>
 inline constexpr bool starts_with_bases<T, std::index_sequence<Bs...>, TypeList<Ms...>> =
     requires { T{BaseOfAt<T, Bs>{}..., std::declval<Ms>()...}; };
 
-template <class T, std::size_t... Counts> constexpr bool has_bases(std::index_sequence<Counts...>) noexcept {
-    return (starts_with_bases<T, std::make_index_sequence<Counts + 1>, members_t<T>> || ...);
+template <class T, std::size_t... Counts> consteval bool has_bases(std::index_sequence<Counts...>) {
+    if constexpr ((initialised_by_bases<T, std::make_index_sequence<Counts + 1>> || ...)) {
+        return true;
+    } else {
+        // the data members are read only here
+        return (starts_with_bases<T, std::make_index_sequence<Counts + 1>, members_t<T>> || ...);
+    }
 }
 // aggregate_with_bases reports whether an aggregate has a base class.
 template <class T> inline constexpr bool aggregate_with_bases = has_bases<T>(std::make_index_sequence<aggregate_bases_max>{});

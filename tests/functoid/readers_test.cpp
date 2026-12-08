@@ -144,7 +144,22 @@ struct WithTwoBases : Base, Nothing {
 struct BaseWithMember {
     int inherited;
 };
+// the data members are those of the base class, and the class has none of its own
 struct WithBaseAndNoMember : BaseWithMember {};
+struct WithTwoBasesAndNoMember : Base, BaseWithMember {};
+struct WithABaseOfABase : WithBaseAndNoMember {};
+// the base class and the class itself have data members
+struct WithMembersInBoth : BaseWithMember {
+    int own;
+};
+// no base class: a first data member whose type can be made from an argument of any type
+struct TakesAnything {
+    template <class T> TakesAnything(T&&) {}
+};
+struct StartsWithWhatTakesAnything {
+    TakesAnything first;
+    int number;
+};
 
 // ---- constructors that are read ----
 
@@ -526,6 +541,20 @@ static_assert(std::is_same_v<dicxx::detail::members_t<app::ConstMember>, TypeLis
 static_assert(construction_of<app::WithBase> == Construction::aggregate_with_bases);
 static_assert(construction_of<app::WithTwoBases> == Construction::aggregate_with_bases);
 static_assert(!constructible_from_components<app::WithBase>());
+// Found by review: a class whose data members are those of a base class was taken for an aggregate
+// without one. Its members are read as if they were its own, and it can be initialised with
+// them, by brace elision; that it has a base class is seen by initialising it with something that
+// converts to a base class and to nothing else.
+static_assert(construction_of<app::WithBaseAndNoMember> == Construction::aggregate_with_bases);
+static_assert(construction_of<app::WithTwoBasesAndNoMember> == Construction::aggregate_with_bases);
+static_assert(construction_of<app::WithABaseOfABase> == Construction::aggregate_with_bases);
+static_assert(!constructible_from_components<app::WithBaseAndNoMember>());
+// A class whose base class and which itself have data members is refused in the same words: its
+// members cannot be read at all, and are not asked for.
+static_assert(construction_of<app::WithMembersInBoth> == Construction::aggregate_with_bases);
+// A data member that can be made from anything is no base class.
+static_assert(construction_of<app::StartsWithWhatTakesAnything> == Construction::aggregate);
+static_assert(std::is_same_v<dicxx::detail::members_t<app::StartsWithWhatTakesAnything>, TypeList<app::TakesAnything, int>>);
 
 TEST(an_aggregate_is_read_from_its_data_members) {
     auto f = constructor<app::Wiring>();

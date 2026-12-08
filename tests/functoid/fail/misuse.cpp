@@ -40,6 +40,15 @@ struct Base {};
 struct AggregateWithBase : Base {
     int x;
 };
+// the data members are those of the base class
+struct BaseWithMember {
+    int x;
+};
+struct AggregateOfItsBase : BaseWithMember {};
+// the base class and the class itself have data members
+struct AggregateWithMembersInBoth : BaseWithMember {
+    int y;
+};
 
 inline Component global;
 
@@ -63,6 +72,10 @@ auto f = dicxx::constructor<Abstract>();
 auto f = dicxx::constructor<Hidden>();
 #elif defined(MISUSE_AGGREGATE_WITH_BASE)
 auto f = dicxx::constructor<AggregateWithBase>();
+#elif defined(MISUSE_AGGREGATE_OF_ITS_BASE)
+auto f = dicxx::constructor<AggregateOfItsBase>();
+#elif defined(MISUSE_AGGREGATE_WITH_MEMBERS_IN_BOTH)
+auto f = dicxx::constructor<AggregateWithMembersInBoth>();
 #elif defined(MISUSE_NOT_A_CLASS)
 auto f = dicxx::constructor<int>();
 #elif defined(MISUSE_RVALUE_RESULT)
