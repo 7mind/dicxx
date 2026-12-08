@@ -6,12 +6,43 @@
 #define DICXX_TEST_MAIN
 #include "support/testing.hpp"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "dicxx/dicxx.hpp"
+
+// Classes that say nothing about themselves: one public constructor, or an aggregate. Both
+// frontends read them as they are, each in its own way, and must read the same.
+namespace plain {
+
+struct Config {
+    int port = 8080;
+};
+struct Logger {};
+
+struct ByReference {
+    ByReference(Config&, const Logger&) {}
+};
+struct ByPointer {
+    ByPointer(Config*, const Logger*) {}
+};
+struct ByValue {
+    ByValue(Config, std::optional<int>) {}
+};
+// a reference to a pointer: the component is the pointer itself
+struct ByHandle {
+    explicit ByHandle(Config* const&) {}
+};
+struct Wiring {
+    Config& config;
+    const Logger* log;
+    int retries;
+};
+
+}  // namespace plain
 
 namespace portable {
 
@@ -71,6 +102,22 @@ std::vector<std::string> names_of(std::span<const char* const> names) {
 }
 
 }  // namespace
+
+TEST(a_class_that_says_nothing_is_read_alike_by_both_frontends) {
+    using dicxx::constructor;
+    using dicxx::key_of;
+    CHECK_EQ(constructor<plain::ByReference>().provider().to_string(),
+             "plain::ByReference(plain::Config, plain::Logger) -> plain::ByReference");
+    CHECK_EQ(constructor<plain::ByPointer>().provider().to_string(),
+             "plain::ByPointer(plain::Config, plain::Logger) -> plain::ByPointer");
+    CHECK_EQ(constructor<plain::ByValue>().provider().to_string(),
+             "plain::ByValue(plain::Config, std::optional<int>) -> plain::ByValue");
+    CHECK_EQ(constructor<plain::ByHandle>().provider().to_string(), "plain::ByHandle(plain::Config*) -> plain::ByHandle");
+    CHECK(constructor<plain::ByHandle>().provider().params().front().key == key_of<plain::Config*>());
+    CHECK(constructor<plain::ByPointer>().provider().params().front().key == key_of<plain::Config>());
+    CHECK_EQ(constructor<plain::Wiring>().provider().to_string(),
+             "plain::Wiring(plain::Config, plain::Logger, int) -> plain::Wiring");
+}
 
 TEST(the_axes_mean_the_same_to_both_frontends) {
     CHECK_EQ(Axis<Mode>().name(), "Mode");

@@ -70,12 +70,13 @@ else()
 endif()
 set_tests_properties(probe.feature_macros PROPERTIES PASS_REGULAR_EXPRESSION
     "${dicxx_feature_macros}.*\\(P1061\\): 2024[0-9]+\n.*\\(P2741\\): 202[3-9][0-9]+\nif consteval \\(P1938\\): 202[1-9][0-9]+\na deleted function with a reason \\(P2573\\): 202[4-9][0-9]+")
-# the flag itself, given to a compiler that has nothing behind it
+# The flag itself, given to a compiler that has nothing behind it: Clang 23 takes it for an
+# argument that it does not use. Clang 21 and 22 do not know it, which was seen once, by hand.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     add_test(NAME probe.feature_macros.flag
         COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -freflection -fsyntax-only ${CMAKE_CURRENT_SOURCE_DIR}/feature_macros.cpp)
     set_tests_properties(probe.feature_macros.flag PROPERTIES PASS_REGULAR_EXPRESSION
-        "argument unused during compilation: '-freflection'")
+        "argument unused during compilation: '-freflection';unknown argument: '-freflection'")
 endif()
 
 # The parameter types of a constructor, by arguments that convert to anything and note to what:
