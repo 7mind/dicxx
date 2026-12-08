@@ -1008,6 +1008,48 @@ struct Grudge {
     ~Grudge() noexcept(false) { throw std::runtime_error("does not go quietly"); }
 };
 
+// Ended counts the objects of the classes below that a test has ended, and by whom.
+struct Ended {
+    int by_a_deleter_of_the_program = 0;
+    int by_a_default_deleter_of_the_program = 0;
+    int destroyed = 0;
+};
+
+// Pooled is a class for which the program says what the default deleter does.
+struct Pooled {
+    Ended* ended;
+    ~Pooled() { ++ended->destroyed; }
+};
+
+// Touchy is a class whose destructor is declared to throw, and does when it is told to.
+struct Touchy {
+    Ended* ended;
+    bool angry = false;
+    ~Touchy() noexcept(false) {
+        ++ended->destroyed;
+        if (angry) {
+            throw std::runtime_error("touched at the end");
+        }
+    }
+};
+
+// Careless is like Touchy, with a default deleter of the program that is not declared noexcept.
+struct Careless {
+    Ended* ended;
+    ~Careless() noexcept(false) { ++ended->destroyed; }
+};
+
+// QuietDeleter is a deleter of the program that is declared noexcept.
+struct QuietDeleter {
+    void operator()(Touchy* touchy) const noexcept {
+        ++touchy->ended->by_a_deleter_of_the_program;
+        delete touchy;
+    }
+};
+
+// Opaque is a class that is declared and not defined, as the handle of a C library is.
+struct Opaque;
+
 // CopyLimit is a release function whose copies can be made to fail.
 struct CopyLimit {
     CopyLimit(std::vector<std::string>& events, const bool& refuse) : events(&events), refuse(&refuse) {}
@@ -1025,8 +1067,27 @@ struct CopyLimit {
 
 }  // namespace
 
+template <> struct std::default_delete<Pooled> {
+    void operator()(Pooled* pooled) const noexcept {
+        ++pooled->ended->by_a_default_deleter_of_the_program;
+        delete pooled;
+    }
+};
+
+template <> struct std::default_delete<Careless> {
+    void operator()(Careless* careless) const {
+        ++careless->ended->by_a_default_deleter_of_the_program;
+        delete careless;
+    }
+};
+
 // Found by review: a unique_ptr ends its pointee in a destructor that must not throw, so a
 // component that throws at its end and is kept through one ended the program.
+//
+// The library calls the deleter of the pointer itself for that. A standard library may declare
+// the call of std::default_delete noexcept, and that of LLVM does: there the library calls delete
+// in its place, which is what std::default_delete does, when the destructor of the class may
+// throw.
 TEST(a_component_kept_through_a_unique_ptr_may_throw_at_its_end) {
     using namespace dicxx;
     const Module by_value = module(make<Grudge>());
@@ -1041,6 +1102,96 @@ TEST(a_component_kept_through_a_unique_ptr_may_throw_at_its_end) {
     REQUIRE_EQ(errors.size(), std::size_t{1});
     CHECK_EQ(errors[0].message, "does not go quietly");
     CHECK(errors[0].key == key_of<Grudge>());
+}
+
+// which of the two the library does: delete, and delete[] for an array, only for the
+// std::default_delete of the standard library, where that is declared noexcept, and a class whose
+// destructor may throw
+static_assert(dicxx::detail::deleted_by_the_library<Touchy, std::default_delete<Touchy>>() ==
+              dicxx::detail::default_delete_must_not_throw);
+static_assert(dicxx::detail::deleted_by_the_library<Grudge, std::default_delete<Grudge>>() ==
+              dicxx::detail::default_delete_must_not_throw);
+static_assert(!dicxx::detail::deleted_by_the_library<Touchy, QuietDeleter>());
+static_assert(!dicxx::detail::deleted_by_the_library<Pooled, std::default_delete<Pooled>>());
+static_assert(!dicxx::detail::deleted_by_the_library<Careless, std::default_delete<Careless>>());
+static_assert(!dicxx::detail::deleted_by_the_library<std::string, std::default_delete<std::string>>());
+static_assert(!dicxx::detail::deleted_by_the_library<Opaque, std::default_delete<Opaque>>());
+static_assert(dicxx::detail::deleted_by_the_library<Touchy[], std::default_delete<Touchy[]>>() ==
+              dicxx::detail::default_delete_must_not_throw);
+static_assert(dicxx::detail::deleted_by_the_library<Touchy[][2], std::default_delete<Touchy[][2]>>() ==
+              dicxx::detail::default_delete_must_not_throw);
+static_assert(!dicxx::detail::deleted_by_the_library<Pooled[], std::default_delete<Pooled[]>>());
+static_assert(!dicxx::detail::deleted_by_the_library<std::string[], std::default_delete<std::string[]>>());
+static_assert(!dicxx::detail::deleted_by_the_library<Opaque[], std::default_delete<Opaque[]>>());
+static_assert(!dicxx::detail::deleted_by_the_library<Touchy[], QuietDeleter>());
+
+// The deleter that a pointer has is called in every other case, whichever standard library it is:
+// a deleter of the program, also when it is declared noexcept and the destructor may throw; a
+// std::default_delete that the program specializes for a class whose destructor does not throw;
+// and one that is not declared noexcept. Each object ends once.
+TEST(the_deleter_of_a_unique_ptr_ends_its_pointee) {
+    using namespace dicxx;
+    Ended ended;
+    const Module m = module(
+        make<Touchy>().from([&ended] { return std::unique_ptr<Touchy, QuietDeleter>(new Touchy{&ended}); }),
+        make<Pooled>().from([&ended](Touchy&) { return std::unique_ptr<Pooled>(new Pooled{&ended}); }),
+        make<Careless>().from([&ended](Pooled&) { return std::unique_ptr<Careless>(new Careless{&ended}); }));
+    {
+        Locator locator = must_produce(m, {key_of<Careless>()});
+        CHECK_EQ(ended.destroyed, 0);
+        CHECK(locator.close().empty());
+    }
+    CHECK_EQ(ended.by_a_deleter_of_the_program, 1);
+    CHECK_EQ(ended.by_a_default_deleter_of_the_program, 2);
+    CHECK_EQ(ended.destroyed, 3);
+
+    // a class whose destructor may throw and does not: the standard deleter or delete, once
+    Ended quiet;
+    const Module plain = module(make<Touchy>().from([&quiet] { return std::unique_ptr<Touchy>(new Touchy{&quiet}); }));
+    {
+        Locator locator = must_produce(plain, {key_of<Touchy>()});
+        CHECK(locator.close().empty());
+    }
+    CHECK_EQ(quiet.destroyed, 1);
+
+    // and one that does: reported, and its memory is given back all the same
+    Ended loud;
+    const Module angry =
+        module(make<Touchy>().from([&loud] { return std::unique_ptr<Touchy>(new Touchy{&loud, true}); }));
+    Locator locator = must_produce(angry, {key_of<Touchy>()});
+    const std::vector<ReleaseError> errors = locator.close();
+    REQUIRE_EQ(errors.size(), std::size_t{1});
+    CHECK_EQ(errors[0].message, "touched at the end");
+    CHECK_EQ(loud.destroyed, 1);
+}
+
+// Found by review: a component may itself be a std::unique_ptr to an array, and the standard
+// library that declares the call of std::default_delete noexcept declares it so for arrays too.
+// An element that threw at its end ended the program there. The library calls delete[] in the
+// place of that deleter, under the condition under which it calls delete for one object.
+TEST(a_unique_ptr_to_an_array_may_have_an_element_that_throws_at_its_end) {
+    using namespace dicxx;
+    using Three = std::unique_ptr<Touchy[]>;
+    Ended ended;
+    const Module m =
+        module(make<Three>().from([&ended] { return Three(new Touchy[3]{{&ended}, {&ended, true}, {&ended}}); }));
+    Locator locator = must_produce(m, {key_of<Three>()});
+    CHECK_EQ(ended.destroyed, 0);
+    const std::vector<ReleaseError> errors = locator.close();
+    REQUIRE_EQ(errors.size(), std::size_t{1});
+    CHECK_EQ(errors[0].message, "touched at the end");
+    CHECK(errors[0].key == key_of<Three>());
+    // the elements before the one that threw ended too, and the memory of the array is given back
+    CHECK_EQ(ended.destroyed, 3);
+
+    // an array none of whose elements throws ends quietly, by whichever of the two
+    Ended quiet;
+    const Module calm = module(make<Three>().from([&quiet] { return Three(new Touchy[2]{{&quiet}, {&quiet}}); }));
+    {
+        Locator made = must_produce(calm, {key_of<Three>()});
+        CHECK(made.close().empty());
+    }
+    CHECK_EQ(quiet.destroyed, 2);
 }
 
 // Found by review: when the copy of the release function for a locator throws, what was acquired

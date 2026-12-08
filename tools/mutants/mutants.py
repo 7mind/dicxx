@@ -1189,7 +1189,13 @@ ownership.noticed('failure: a failure before anything was made names a component
 ownership.noticed('kept: the pointee of a unique_ptr ends in the destructor of the pointer, which must not throw',
                   BINDING, (OWNERSHIP_TEST,),
                   '''    if (auto pointee = handle->release()) {
-        handle->get_deleter()(pointee);
+        if constexpr (!deleted_by_the_library<U, D>()) {
+            handle->get_deleter()(pointee);
+        } else if constexpr (std::is_array_v<U>) {
+            delete[] pointee;
+        } else {
+            delete pointee;
+        }
     }
 ''', '')
 ownership.noticed('resource: what was acquired is not released when its release function cannot be kept', MODULE,
@@ -1204,7 +1210,7 @@ ownership.noticed('resource: what was acquired is not released when its release 
                 };''')
 ownership.noticed('resource: the value is moved to its place before the release function is copied', MODULE,
                   (OWNERSHIP_TEST,),
-                  '''                std::move_only_function<void(V&)> on_close = copy_of_release();
+                  '''                detail::MoveOnlyFunction<void(V&)> on_close = copy_of_release();
                 return Resource<V>{std::move(value), std::move(on_close)};''',
                   '''                return Resource<V>{std::move(value), copy_of_release()};''')
 

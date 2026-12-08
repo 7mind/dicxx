@@ -10,6 +10,18 @@ dicxx_add_test(test_roles_check check_test.cpp)
 # roles::main, the exit status and the signals
 dicxx_add_test(test_roles_main main_test.cpp)
 
+# What writes a line of the log as a whole where the standard library has no std::osyncstream. The
+# replacement is the same code for every standard library: its test is compiled and run under
+# every preset, also where the library writes through std::osyncstream.
+dicxx_add_test(test_roles_whole_write whole_write_test.cpp)
+# The standard library of LLVM has a std::osyncstream when it is asked for what it calls
+# experimental, and the library does not write through that one (probes/synced_flush.cpp): the
+# same test once more with the flag, where the library must do what it does without.
+if(DICXX_STANDARD_LIBRARY_IS_LIBCXX)
+    dicxx_add_test(test_roles_whole_write_experimental whole_write_test.cpp)
+    dicxx_experimental_library(test_roles_whole_write_experimental)
+endif()
+
 # docs/roles.md: the files of doc/ are the code that the document shows. They are compiled into a
 # test and into a program, and the document must quote each of them word for word.
 dicxx_add_test(test_roles_docs docs_test.cpp)

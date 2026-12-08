@@ -4,6 +4,11 @@
 # the test model itself: the protocol, the parser of a corpus, the random source
 dicxx_add_test(test_solver_model model_test.cpp)
 
+# What formats a std::vector in the messages of these tests where the standard library does not
+# format a range, as those of GCC 13 and 14 do not. It is the same code for every standard
+# library, and its test is compiled and run under every preset.
+dicxx_add_test(test_solver_listed listed_test.cpp)
+
 dicxx_add_test(test_solver_solve solve_test.cpp)
 
 dicxx_add_test(test_solver_verify verify_test.cpp)

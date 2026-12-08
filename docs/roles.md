@@ -337,10 +337,14 @@ time=2026-12-07T19:34:04.259Z level=INFO msg="Task finished" task=seed
 {"time":"2026-12-07T19:34:04.259Z","level":"INFO","msg":"Task finished","task":"seed"}
 ```
 
-The time is in UTC. A record is written as a whole, through `std::osyncstream`, so several threads
-may log at once. An application with a logger of its own binds its own: the launcher keeps logging
-with `roles::Logger`, and `Logger::stream()` tells the application where that log goes
-(`examples/shop/launcher.hpp` sends the lines of the shop's logger there).
+The time is in UTC. A record is written as a whole and handed on at once, with
+`roles::write_whole`, so several threads may log at once. With the standard library of GCC that is
+a `std::osyncstream`; with that of LLVM, whose `std::osyncstream` is experimental and does not
+flush, the library does the same itself. An application with a logger of its own binds its own:
+the launcher keeps logging with `roles::Logger`, and `Logger::stream()` tells the application
+where that log goes. What is written there line by line with `roles::write_whole` does not mix
+with the log (`examples/shop/launcher.hpp` sends the lines of the shop's logger there in that
+way).
 
 ## Bundled roles
 

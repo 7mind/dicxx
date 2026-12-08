@@ -1,8 +1,9 @@
 // Resource<T>: a value together with what releases it.
 #pragma once
 
-#include <functional>
 #include <utility>
+
+#include "dicxx/detail/move_only_function.hpp"
 
 namespace dicxx {
 
@@ -18,8 +19,9 @@ namespace dicxx {
 // construction. A class that releases in its destructor needs none of this.
 template <class T> struct Resource {
     T value;
-    // release may be empty when there is nothing to release.
-    std::move_only_function<void(T&)> release;
+    // release may be empty when there is nothing to release. It is a std::move_only_function where
+    // the standard library has one, and what the library has in its place where it has none.
+    detail::MoveOnlyFunction<void(T&)> release;
 };
 
 template <class T, class F> Resource(T, F) -> Resource<T>;

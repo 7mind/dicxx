@@ -41,3 +41,27 @@
 #else
 #define DICXX_DEFINE_STATIC 0
 #endif
+
+// What the standard library offers. The library was written with the standard library of GCC 16;
+// a facility of C++23 or earlier that another standard library lacks has a replacement in the
+// library, which is used only where the facility is absent: its feature-test macro tells.
+
+// DICXX_STD_MOVE_ONLY_FUNCTION is 1 when the standard library has std::move_only_function (P0288).
+// The standard library of LLVM 23 has none; dicxx/detail/move_only_function.hpp has what stands in.
+#if defined(__cpp_lib_move_only_function) && __cpp_lib_move_only_function >= 202110L
+#define DICXX_STD_MOVE_ONLY_FUNCTION 1
+#else
+#define DICXX_STD_MOVE_ONLY_FUNCTION 0
+#endif
+
+// DICXX_STD_SYNCBUF is 1 when the library writes through std::osyncstream (P0053): where the
+// standard library has it and is not that of LLVM. The standard library of LLVM 23 has
+// std::osyncstream with -fexperimental-library only, and that one does not flush a stream when
+// the request comes before its text is handed over (probes/synced_flush.cpp): a reader at the
+// other end of a pipe would wait for what the library wrote. dicxx/detail/whole_write.hpp has
+// what stands in, with and without that flag.
+#if defined(__cpp_lib_syncbuf) && __cpp_lib_syncbuf >= 201803L && !defined(_LIBCPP_VERSION)
+#define DICXX_STD_SYNCBUF 1
+#else
+#define DICXX_STD_SYNCBUF 0
+#endif

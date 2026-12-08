@@ -211,8 +211,11 @@ example_shop "repo:nope"                            # unknown choice "nope" of t
 ## Using it
 
 The library is header-only and needs C++26: GCC 16 with `-std=c++26 -freflection`, or Clang 23
-with `-std=c++26` ([docs/compiler-support.md](docs/compiler-support.md) says what was tried with
-which compiler, and what verification inside the compiler costs). The solver alone,
+with `-std=c++26`. Clang does not need the standard library of GCC 16: the library was tried
+with that of LLVM 23 (`-stdlib=libc++`) and with those of GCC 13 to 16, and where one of them
+lacks what the library uses, the library has its own.
+[docs/compiler-support.md](docs/compiler-support.md) says what was tried with which compiler and
+which standard library, how, and what verification inside the compiler costs. The solver alone,
 `dicxx/solver/`, is C++23 and needs no reflection.
 
 ```cmake
@@ -247,9 +250,10 @@ struct Postgres {
 ```
 
 Both frontends read the alias, and a class needs no header of the library for it. The quickstart
-above has it in its classes and compiles with Clang as it is; so does every program that says in
-these forms what the other frontend reads from annotations (`tests/core/doc/portable_short.inc`,
-compiled and run by every build, without a macro):
+above has it in its classes and compiles with Clang as it is (it prints with `std::println`, so
+the standard library must have `<print>`, which that of GCC 13 has not); so does every program
+that says in these forms what the other frontend reads from annotations
+(`tests/core/doc/portable_short.inc`, compiled and run by every build, without a macro):
 
 ```cpp
 // An axis gets its name from a function beside the enumeration.
@@ -339,7 +343,9 @@ adapted from: Gore (MIT) and izumi (BSD 2-Clause).
 
 ## Development
 
-`nix develop` provides GCC 16, CMake and Ninja, and Clang 23 as `clang++`.
+`nix develop` provides GCC 16, CMake and Ninja, and Clang 23 three times: as `clang++` with the
+standard library of GCC 16, as `clang++-libcxx` with that of LLVM 23, and as `clang++-libstdcxx13`
+with that of GCC 13.
 
 ```sh
 cmake --preset default && cmake --build --preset default && ctest --preset default
@@ -351,7 +357,10 @@ cmake --preset clang && cmake --build --preset clang && ctest --preset clang
 `default` is an optimised build; `sanitize` builds everything with AddressSanitizer and
 UndefinedBehaviorSanitizer, `tsan` with ThreadSanitizer; `debug` and `release` exist too. `clang`
 and `clang-sanitize` build with Clang 23, and `no-reflection` with GCC and the frontend that Clang
-gets. The tests are built with `DICXX_CONSTRUCTOR_DETECTION`, because their classes say nothing
-about their constructors; the examples, and the tests of what a user has without the macro, are
-built without it. `nix build` builds and tests the library the way a consumer of the flake gets
-it, and `nix build .#clang` does the same with Clang.
+gets. `clang-libcxx`, `clang-libcxx-sanitize` and `clang-libstdcxx13` build with Clang and the
+standard libraries of LLVM 23 and of GCC 13. The tests are built with
+`DICXX_CONSTRUCTOR_DETECTION`, because their classes say nothing about their constructors; the
+examples, and the tests of what a user has without the macro, are built without it. `nix build`
+builds and tests the library the way a consumer of the flake gets it, and `nix build .#clang`,
+`.#clang-libcxx` and `.#clang-libstdcxx13` do the same with Clang and each of the three standard
+libraries.

@@ -85,6 +85,7 @@ if(DICXX_BUILD_TESTS)
         # the option would give the macro to the tests of what a user has without it
         message(FATAL_ERROR "dicxx: the tests set DICXX_CONSTRUCTOR_DETECTION themselves, per target (cmake/DicxxTesting.cmake), and some test what a user has without it: build them without the option DICXX_CONSTRUCTOR_DETECTION")
     endif()
+    include(cmake/DicxxStandardLibrary.cmake)
     include(cmake/DicxxTesting.cmake)
     enable_testing()
     add_subdirectory(probes)

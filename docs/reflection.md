@@ -478,6 +478,14 @@ namespace)`, `int(Server&)` for `int (Server &)`, `std::string`), and stay diffe
 `tests/functoid/type_name_test.cpp` has the list, with both spellings. A name is for people and
 never an identity, in either frontend.
 
+Which standard library Clang uses changes some names too. The standard library of LLVM tells the
+compiler by which name a specialisation of one of its templates goes, and Clang writes that name:
+`std::ostream`, `std::wstring`, where with the standard library of GCC it writes
+`std::basic_ostream<char>` and `std::basic_string<wchar_t>`, as GCC does. Those names stay as the
+compiler gives them; only the two that every program writes, `std::string` and
+`std::string_view`, are the same everywhere. The same test has both spellings of these as well,
+and the shop a recorded output for each (`examples/shop/output.clang-libcxx.txt`).
+
 One type can have two names in one program. GCC prints a specialisation the way a translation unit
 first wrote it, with or without an argument that has a default, and Clang names a closure by its
 file, as the file was given to the compiler, so that a header included by two paths gives two

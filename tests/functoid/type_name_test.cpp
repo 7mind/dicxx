@@ -5,6 +5,8 @@
 // without reads it from __PRETTY_FUNCTION__ (dicxx/detail/printed.hpp). With one compiler the two
 // give the same names: every expectation of this file is checked by both. Another compiler
 // spells some types in another way; where Clang does, its spelling stands beside that of GCC.
+// And Clang names some types of the standard library as that library tells it to: where the
+// standard library of LLVM does, the name with it stands beside the name with that of GCC.
 #define DICXX_TEST_MAIN
 #include "support/testing.hpp"
 
@@ -14,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -72,6 +75,14 @@ template <class T> constexpr std::string_view name_of() { return dicxx::type_id<
 #define SPELLED_BY(gcc, clang, ...) SPELLED(clang, __VA_ARGS__)
 #else
 #define SPELLED_BY(gcc, clang, ...) SPELLED(gcc, __VA_ARGS__)
+#endif
+
+// SPELLED_WITH checks the name of a type of the standard library that has one name with the
+// standard library of GCC, whichever compiler prints it, and another with that of LLVM.
+#if defined(_LIBCPP_VERSION)
+#define SPELLED_WITH(libstdcxx, libcxx, ...) SPELLED(libcxx, __VA_ARGS__)
+#else
+#define SPELLED_WITH(libstdcxx, libcxx, ...) SPELLED(libstdcxx, __VA_ARGS__)
 #endif
 
 }  // namespace
@@ -162,6 +173,22 @@ TEST(the_types_of_the_standard_library) {
     // GCC writes the string in full where it is an argument of a pack of template parameters
     SPELLED_BY("std::variant<int, std::basic_string<char, std::char_traits<char>, std::allocator<char>>>",
                "std::variant<int, std::string>", std::variant<int, std::string>);
+}
+
+TEST(the_types_that_a_standard_library_names_itself) {
+    // The streams and the other strings are specialisations of templates, and are written as
+    // such with the standard library of GCC. The standard library of LLVM says by which name each
+    // of them goes, and Clang writes that name.
+    SPELLED_WITH("std::basic_ostream<char>", "std::ostream", std::ostream);
+    SPELLED_WITH("std::basic_ostream<char>&", "std::ostream&", std::ostream&);
+    SPELLED_WITH("std::vector<std::basic_ostream<char>*>", "std::vector<std::ostream*>", std::vector<std::ostream*>);
+    SPELLED_WITH("std::function<void(std::basic_ostream<char>&)>", "std::function<void(std::ostream&)>",
+                 std::function<void(std::ostream&)>);
+    SPELLED_WITH("std::basic_string<wchar_t>", "std::wstring", std::wstring);
+    SPELLED_WITH("std::basic_string_view<wchar_t>", "std::wstring_view", std::wstring_view);
+    // one type all the same, by whichever name
+    CHECK(dicxx::type_id<std::ostream>() == dicxx::type_id<std::basic_ostream<char>>());
+    CHECK_EQ(dicxx::key_of<std::ostream>("log").to_string(), std::string(name_of<std::ostream>()) + "@log");
 }
 
 TEST(what_has_no_name_of_its_own) {

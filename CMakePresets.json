@@ -78,6 +78,37 @@
         "CMAKE_CXX_COMPILER": "clang++",
         "DICXX_SANITIZE": "ON"
       }
+    },
+    {
+      "name": "clang-libcxx",
+      "displayName": "Optimised build with Clang and the standard library of LLVM",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/clang-libcxx",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CXX_COMPILER": "clang++-libcxx"
+      }
+    },
+    {
+      "name": "clang-libcxx-sanitize",
+      "displayName": "Debug build with Clang and the standard library of LLVM, AddressSanitizer and UndefinedBehaviorSanitizer",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/clang-libcxx-sanitize",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "clang++-libcxx",
+        "DICXX_SANITIZE": "ON"
+      }
+    },
+    {
+      "name": "clang-libstdcxx13",
+      "displayName": "Optimised build with Clang and the standard library of GCC 13",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/clang-libstdcxx13",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CXX_COMPILER": "clang++-libstdcxx13"
+      }
     }
   ],
   "buildPresets": [
@@ -112,6 +143,18 @@
     {
       "name": "clang-sanitize",
       "configurePreset": "clang-sanitize"
+    },
+    {
+      "name": "clang-libcxx",
+      "configurePreset": "clang-libcxx"
+    },
+    {
+      "name": "clang-libcxx-sanitize",
+      "configurePreset": "clang-libcxx-sanitize"
+    },
+    {
+      "name": "clang-libstdcxx13",
+      "configurePreset": "clang-libstdcxx13"
     }
   ],
   "testPresets": [
@@ -167,6 +210,27 @@
     {
       "name": "clang-sanitize",
       "configurePreset": "clang-sanitize",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "clang-libcxx",
+      "configurePreset": "clang-libcxx",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "clang-libcxx-sanitize",
+      "configurePreset": "clang-libcxx-sanitize",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "clang-libstdcxx13",
+      "configurePreset": "clang-libstdcxx13",
       "output": {
         "outputOnFailure": true
       }

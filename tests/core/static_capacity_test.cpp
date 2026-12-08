@@ -102,7 +102,13 @@ static_assert(the_cut_report_is_the_start_of_the_report_and_a_line_that_says_so(
 
 // ---- the text itself ----
 
-constexpr std::string dots(std::size_t size) { return std::string(size, '.'); }
+// The dots are appended: with the standard library of GCC 13, Clang cannot evaluate the constructor
+// std::string(size, '.') during constant evaluation (probes/constant_string_of_characters.cpp).
+constexpr std::string dots(std::size_t size) {
+    std::string out;
+    out.append(size, '.');
+    return out;
+}
 
 // a text of exactly the capacity is kept whole, and one character more is cut
 static_assert(!static_text(dots(256)).cut() && static_text(dots(256)) == dots(256));

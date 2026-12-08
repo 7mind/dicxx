@@ -65,8 +65,14 @@ std::cout)` makes the stream a component that the locator does not own and does 
   failure, and every one of them runs whatever the others throw. That holds for a component that
   is kept as a value and for one kept through a `std::unique_ptr`; a `std::shared_ptr` ends its
   pointee in a destructor that must not throw, so a pointee that throws there ends the program,
-  as the standard library says. The destructor of the locator closes too and drops what is
-  thrown. Closing twice does nothing.
+  as the standard library says. For a `std::unique_ptr` the library calls the deleter of the
+  pointer itself, outside the destructor of the pointer. One standard library, that of LLVM,
+  declares that `std::default_delete` does not throw either: with it the library calls `delete`,
+  or `delete[]` for an array, in the place of that deleter when the destructor of the class may
+  throw, which is what `std::default_delete` is specified to do, and every other deleter is
+  called (`tests/core/ownership_test.cpp`, `the_deleter_of_a_unique_ptr_ends_its_pointee` and
+  `a_unique_ptr_to_an_array_may_have_an_element_that_throws_at_its_end`). The destructor of the
+  locator closes too and drops what is thrown. Closing twice does nothing.
 - **Failure halfway.** When a provider throws, returns an error or returns a null pointer,
   `produce` destroys what was constructed so far, in reverse order, and returns the error. Nothing
   is left behind (`tests/core/produce_test.cpp` makes every provider call of a plan fail in turn).
