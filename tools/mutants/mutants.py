@@ -1986,7 +1986,7 @@ classic.noticed('enumerators: an enumerator is named with its enumeration', PRIN
             return 0;
         }''')
 classic.noticed('functoid<&f>: a function is named by the type of its pointer', FUNCTOID, (READERS_TEST,),
-                '''                                    detail::text(detail::printed_function<Function>.view()), origin,''',
+                '''                                    detail::text(detail::printed_function<Function>()), origin,''',
                 '''                                    detail::text(detail::type_name<decltype(Function)>()), origin,''')
 classic.noticed('names: the closing brackets of nested templates stay apart', PRINTED, (TYPE_NAME_TEST,),
                 '''    for (std::size_t before = size + 1; size != before;) {

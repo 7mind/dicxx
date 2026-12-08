@@ -56,7 +56,7 @@ template <class T> consteval std::string_view type_name() {
 // Without static reflection it is what the compiler prints for the type in __PRETTY_FUNCTION__,
 // which GCC and Clang spell differently: detail/printed.hpp says how far the two are brought
 // together.
-template <class T> consteval std::string_view type_name() { return printed_type<T>.view(); }
+template <class T> consteval std::string_view type_name() { return printed_type<T>(); }
 #endif
 
 // TypeTag is what a type throws to be recognised, see TypeDescriptor.
@@ -89,7 +89,9 @@ template <class T> constexpr bool recognise_type(void (*announce)()) {
 // whatever a unit sees of the type. Its name is not: a compiler may print one type in two ways
 // (GCC prints a specialisation the way a unit first wrote it, with or without an argument that
 // has a default), and a unit may have the one text folded into its code and another unit the
-// other. So nothing but messages may depend on the name in a running program.
+// other. So nothing but messages may depend on the name in a running program. The name is a text
+// of its own with its own length in either frontend, never an object whose size a unit decides:
+// the address and the length of a name are always those of one text.
 struct TypeDescriptor {
     const char* name;
     std::size_t name_size;

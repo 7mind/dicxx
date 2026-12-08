@@ -327,11 +327,16 @@ template <class... Parts> consteval Diagnostic diagnostic(const Parts&... parts)
 // separator_of_types is what stands between the names of two types in a list.
 inline constexpr std::string_view separator_of_types = ", ";
 
-template <class... Ts>
-inline constexpr std::size_t type_names_size = (std::size_t{0} + ... + (type_name<Ts>().size() + separator_of_types.size()));
+// type_names_size is the number of characters that the names of the types and a separator after
+// each of them have: what their list needs at most.
+template <class... Ts> consteval std::size_t type_names_size() {
+    return (std::size_t{0} + ... + (type_name<Ts>().size() + separator_of_types.size()));
+}
 
-template <class... Ts> consteval Printed<type_names_size<Ts...>> join_type_names() {
-    Printed<type_names_size<Ts...>> out;
+// The capacity is an argument of its own and not computed from the types here: nothing has a size
+// that follows what a translation unit prints (see detail/printed.hpp).
+template <std::size_t Capacity, class... Ts> consteval Printed<Capacity> join_type_names() {
+    Printed<Capacity> out;
     // unused when there are no types
     [[maybe_unused]] auto add = [&](std::string_view name) {
         if (out.size != 0) {
@@ -346,10 +351,11 @@ template <class... Ts> consteval Printed<type_names_size<Ts...>> join_type_names
     (add(type_name<Ts>()), ...);
     return out;
 }
-template <class... Ts> inline constexpr Printed<type_names_size<Ts...>> joined_type_names = join_type_names<Ts...>();
 
 // type_names lists the names of types, separated by commas.
-template <class... Ts> consteval std::string_view type_names() { return joined_type_names<Ts...>.view(); }
+template <class... Ts> consteval std::string_view type_names() {
+    return kept_text<join_type_names<type_names_size<Ts...>(), Ts...>()>();
+}
 
 #endif
 

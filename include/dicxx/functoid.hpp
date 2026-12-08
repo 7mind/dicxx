@@ -523,7 +523,7 @@ template <auto Function> constexpr auto functoid(std::source_location origin = s
         static_assert(detail::check_result<Result>());
         using X = detail::produced_t<Result>;
         return Functoid<X>(Provider(detail::describe_parameters(Params{}, detail::no_names<Params::size>()), type_id<X>(),
-                                    detail::text(detail::printed_function<Function>.view()), origin,
+                                    detail::text(detail::printed_function<Function>()), origin,
                                     &detail::FunctionCall<Function, Params, detail::indices_t<Params>>::call, {}));
     }
 }

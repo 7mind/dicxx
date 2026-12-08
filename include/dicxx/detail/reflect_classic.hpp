@@ -110,7 +110,7 @@ constexpr bool names_enumerator(std::string_view printed) noexcept {
 // value_names_enumerator reports whether a number is the value of an enumerator.
 template <class E, long long Value> constexpr bool value_names_enumerator() noexcept {
     if constexpr (enumeration_value<E, Value>) {
-        return names_enumerator(printed_value<static_cast<E>(Value)>.view());
+        return names_enumerator(printed_value<static_cast<E>(Value)>());
     } else {
         return false;
     }
@@ -120,7 +120,7 @@ template <class E, long long Value> constexpr bool value_names_enumerator() noex
 // storage that ends with a null character, or the empty text when the value is that of none.
 template <class E, long long Value> constexpr const char* identifier_of() noexcept {
     if constexpr (value_names_enumerator<E, Value>()) {
-        return value_identifier<static_cast<E>(Value)>.characters;
+        return value_identifier<static_cast<E>(Value)>();
     } else {
         return "";
     }
@@ -137,9 +137,9 @@ template <class E, std::size_t N> struct EnumeratorTable {
     std::array<const char*, N> names{};
 };
 
-template <class E, std::size_t... Offsets>
-constexpr EnumeratorTable<E, enumerator_count<E>> find_enumerators(std::index_sequence<Offsets...>) noexcept {
-    EnumeratorTable<E, enumerator_count<E>> table;
+template <class E, std::size_t N, std::size_t... Offsets>
+constexpr EnumeratorTable<E, N> find_enumerators(std::index_sequence<Offsets...>) noexcept {
+    EnumeratorTable<E, N> table;
     std::size_t at = 0;
     // unused when the enumeration has no enumerator in the range
     [[maybe_unused]] const auto add = [&](long long value, const char* identifier) {
@@ -152,8 +152,11 @@ constexpr EnumeratorTable<E, enumerator_count<E>> find_enumerators(std::index_se
     (add(enumerator_min + static_cast<long long>(Offsets), identifier_of<E, enumerator_min + static_cast<long long>(Offsets)>()), ...);
     return table;
 }
-template <class E>
-inline constexpr EnumeratorTable<E, enumerator_count<E>> enumerator_table = find_enumerators<E>(std::make_index_sequence<enumerator_range>{});
+// The number of enumerators is an argument of the table and is not computed from the enumeration
+// in its type: what is found follows what the compiler prints, and nothing has a size that a
+// translation unit decides for the others (see detail/printed.hpp).
+template <class E, std::size_t N>
+inline constexpr EnumeratorTable<E, N> enumerator_table = find_enumerators<E, N>(std::make_index_sequence<enumerator_range>{});
 
 // Enumerators lists the enumerators of an enumeration: their values and their identifiers.
 //
@@ -166,8 +169,8 @@ template <class E> struct Enumerators {
 };
 
 template <class E>
-inline constexpr Enumerators<E> enumerators{std::span<const E>(enumerator_table<E>.values),
-                                            std::span<const char* const>(enumerator_table<E>.names)};
+inline constexpr Enumerators<E> enumerators{std::span<const E>(enumerator_table<E, enumerator_count<E>>.values),
+                                            std::span<const char* const>(enumerator_table<E, enumerator_count<E>>.names)};
 
 // enumerator_name returns the identifier of the enumerator that has the value, or the empty text
 // when the value is that of none that was found.

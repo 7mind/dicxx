@@ -279,8 +279,11 @@ template <class E, bool Choices> consteval std::size_t count_values() {
     return count;
 }
 
-template <class E, bool Choices> consteval std::array<E, count_values<E, Choices>()> select_values() {
-    std::array<E, count_values<E, Choices>()> values{};
+// The tables that follow have their number of entries as an argument of their own: it follows
+// what the compiler prints for the values of the enumeration, and nothing has a size that a
+// translation unit decides for the others (see detail/printed.hpp).
+template <class E, bool Choices, std::size_t N> consteval std::array<E, N> select_values() {
+    std::array<E, N> values{};
     std::size_t at = 0;
     for (E value : enumerators<E>.values) {
         if (declared_enumerator(value).choice == Choices) {
@@ -289,10 +292,11 @@ template <class E, bool Choices> consteval std::array<E, count_values<E, Choices
     }
     return values;
 }
-template <class E, bool Choices> inline constexpr std::array<E, count_values<E, Choices>()> selected_values = select_values<E, Choices>();
+template <class E, bool Choices, std::size_t N>
+inline constexpr std::array<E, N> selected_values = select_values<E, Choices, N>();
 
-template <class E> consteval std::array<const char*, count_values<E, true>()> name_choices() {
-    std::array<const char*, count_values<E, true>()> names{};
+template <class E, std::size_t N> consteval std::array<const char*, N> name_choices() {
+    std::array<const char*, N> names{};
     std::size_t at = 0;
     for (std::size_t i = 0; i < enumerators<E>.values.size(); ++i) {
         const DeclaredEnumerator declared = declared_enumerator(enumerators<E>.values[i]);
@@ -302,10 +306,10 @@ template <class E> consteval std::array<const char*, count_values<E, true>()> na
     }
     return names;
 }
-template <class E> inline constexpr std::array<const char*, count_values<E, true>()> axis_choice_names = name_choices<E>();
+template <class E, std::size_t N> inline constexpr std::array<const char*, N> axis_choice_names = name_choices<E, N>();
 
 template <class E> consteval AxisDescriptor describe_axis() {
-    const char* name = type_identifier<E>.characters;
+    const char* name = type_identifier<E>();
     Position declared;
     if constexpr (declares_axis<E>) {
         if (axis_declaration<E>.has_name()) {
@@ -313,13 +317,14 @@ template <class E> consteval AxisDescriptor describe_axis() {
         }
         declared = axis_declaration<E>.declared();
     }
-    return AxisDescriptor{name, std::span<const char* const>(axis_choice_names<E>), declared};
+    return AxisDescriptor{name, std::span<const char* const>(axis_choice_names<E, count_values<E, true>()>), declared};
 }
 
 // enumerator_values lists the values of the enumerators that are choices, or of those that are
 // not.
 template <class E> consteval std::span<const E> enumerator_values(bool choices) {
-    return choices ? std::span<const E>(selected_values<E, true>) : std::span<const E>(selected_values<E, false>);
+    return choices ? std::span<const E>(selected_values<E, true, count_values<E, true>()>)
+                   : std::span<const E>(selected_values<E, false, count_values<E, false>()>);
 }
 
 #endif

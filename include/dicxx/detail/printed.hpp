@@ -90,9 +90,8 @@ inline constexpr SignatureFrame value_frame = frame_of(signature_of_value<true>(
 static_assert(type_frame.known && value_frame.known,
               "dicxx: this compiler writes __PRETTY_FUNCTION__ in a form that the library cannot read names from");
 
-// Printed<Capacity> is a text of at most Capacity characters as a value. A variable template of
-// this type is how a text that is computed during constant evaluation gets static storage without
-// std::define_static_string: one object per template argument.
+// Printed<Capacity> is a text of at most Capacity characters as a value, which a template can be
+// given as an argument.
 template <std::size_t Capacity> struct Printed {
     char characters[Capacity + 1]{};
     std::size_t size = 0;
@@ -206,36 +205,75 @@ template <std::size_t Capacity> constexpr Printed<Capacity> framed(const char* s
     return out;
 }
 
-template <class T>
-inline constexpr std::size_t printed_type_size = length_of(signature_of_type<T>()) - type_frame.before - type_frame.after;
-template <auto Value>
-inline constexpr std::size_t printed_value_size = length_of(signature_of_value<Value>()) - value_frame.before - value_frame.after;
+// printed_size is the number of characters with which a signature spells its template argument.
+constexpr std::size_t printed_size(const char* signature, SignatureFrame frame) noexcept {
+    return length_of(signature) - frame.before - frame.after;
+}
 
-template <class T> constexpr Printed<printed_type_size<T>> print_type() noexcept {
-    Printed<printed_type_size<T>> out = framed<printed_type_size<T>>(signature_of_type<T>(), type_frame);
+// ---- where a name stays ----
+//
+// A name that a constant evaluation computed has to be in static storage for the running program
+// to read it, and this frontend has no std::define_static_string. The name gets its storage as a
+// template argument: for every value that a template is given the compiler keeps one object, the
+// same wherever that value is computed.
+//
+// What it must not be is a variable per type, of as many characters as the type prints with. One
+// type prints in two ways in two translation units of one program: GCC prints a specialisation the
+// way a unit first wrote it, with or without an argument that has a default, and Clang names a
+// closure by its file, as the file was given to the compiler. Such a variable is one for the
+// linker and would be defined with two sizes; the linker keeps one definition, and the other unit
+// reads it with its own length, beyond its end. So nothing here has a type or a size that follows
+// what a unit prints, unless that size is one of its template arguments. A name that two units
+// print differently is two texts, each with its own length, and a unit hands out the address and
+// the length of the same one.
+
+// kept_text returns the text that it is given as its argument, in static storage: the text ends
+// with a null character there.
+template <auto Text> consteval std::string_view kept_text() noexcept { return Text.view(); }
+
+// close_text fills what a text leaves unused of its capacity with null characters: one text is
+// then one value, whatever stood there while it was made.
+template <std::size_t Capacity> constexpr void close_text(Printed<Capacity>& text) noexcept {
+    for (std::size_t at = text.size; at <= Capacity; ++at) {
+        text.characters[at] = '\0';
+    }
+}
+
+// spelled_type returns the name of a type in the spelling of the library, from the signature that
+// spells it with Capacity characters.
+template <std::size_t Capacity> consteval Printed<Capacity> spelled_type(const char* signature) noexcept {
+    Printed<Capacity> out = framed<Capacity>(signature, type_frame);
     out.size = spell_type(out.characters, out.size);
-    out.characters[out.size] = '\0';
+    close_text(out);
     return out;
 }
 
-template <auto Function> constexpr Printed<printed_value_size<Function>> print_function() noexcept {
-    Printed<printed_value_size<Function>> out = framed<printed_value_size<Function>>(signature_of_value<Function>(), value_frame);
+// spelled_function does the same for the name of the function that a constant pointer points to.
+template <std::size_t Capacity> consteval Printed<Capacity> spelled_function(const char* signature) noexcept {
+    Printed<Capacity> out = framed<Capacity>(signature, value_frame);
     out.size = spell_function(out.characters, out.size);
-    out.characters[out.size] = '\0';
+    close_text(out);
     return out;
 }
 
-// printed_type is the name of a type in the spelling of the library.
-template <class T> inline constexpr Printed<printed_type_size<T>> printed_type = print_type<T>();
+// printed_type returns the name of a type in the spelling of the library, as this translation
+// unit prints it.
+template <class T> consteval std::string_view printed_type() noexcept {
+    return kept_text<spelled_type<printed_size(signature_of_type<T>(), type_frame)>(signature_of_type<T>())>();
+}
 
-// printed_value is what the compiler writes for a value: "app::Mode::prod" for an enumerator,
-// "(app::Mode)7" for a value of an enumeration that is none.
-template <auto Value>
-inline constexpr Printed<printed_value_size<Value>> printed_value =
-    framed<printed_value_size<Value>>(signature_of_value<Value>(), value_frame);
+// printed_function returns the qualified name of the function that a constant pointer points to.
+template <auto Function> consteval std::string_view printed_function() noexcept {
+    return kept_text<spelled_function<printed_size(signature_of_value<Function>(), value_frame)>(signature_of_value<Function>())>();
+}
 
-// printed_function is the qualified name of the function that a constant pointer points to.
-template <auto Function> inline constexpr Printed<printed_value_size<Function>> printed_function = print_function<Function>();
+// printed_value returns what the compiler writes for a value, "app::Mode::prod" for an enumerator
+// and "(app::Mode)7" for a value of an enumeration that is none, where the signature has it. It
+// is for constant evaluation: nothing is kept of it.
+template <auto Value> consteval std::string_view printed_value() noexcept {
+    const char* signature = signature_of_value<Value>();
+    return std::string_view(signature + value_frame.before, printed_size(signature, value_frame));
+}
 
 // identifier_at returns where the identifier starts in a printed name: after the last "::".
 constexpr std::size_t identifier_at(std::string_view printed) noexcept {
@@ -247,33 +285,34 @@ constexpr std::size_t identifier_at(std::string_view printed) noexcept {
     return 0;
 }
 
+// identifier_size is the number of characters of the identifier at the end of a printed name.
+constexpr std::size_t identifier_size(std::string_view printed) noexcept { return printed.size() - identifier_at(printed); }
+
 // The identifier at the end of a printed name is copied into a text of its own, which ends with
 // a null character, and is not pointed at where it stands in the name. GCC 16.2 takes a pointer
 // into the middle of an array of characters that a constant evaluation filled for a text without
 // an end, and warns wherever the length of that text is taken (-Wstringop-overread, with
 // optimisation; the length that it computes is the right one).
-template <std::size_t Capacity, std::size_t Size> constexpr Printed<Capacity> last_identifier(const Printed<Size>& printed) noexcept {
-    Printed<Capacity> out;
-    const std::size_t from = printed.size - Capacity;
-    for (std::size_t i = 0; i < Capacity; ++i) {
-        out.characters[i] = printed.characters[from + i];
+template <std::size_t Size> consteval Printed<Size> last_identifier(std::string_view printed) noexcept {
+    Printed<Size> out;
+    const std::size_t from = printed.size() - Size;
+    for (std::size_t i = 0; i < Size; ++i) {
+        out.characters[i] = printed[from + i];
     }
-    out.size = Capacity;
+    out.size = Size;
     return out;
 }
 
-template <class T> inline constexpr std::size_t type_identifier_size = printed_type<T>.size - identifier_at(printed_type<T>.view());
-template <auto Value>
-inline constexpr std::size_t value_identifier_size = printed_value<Value>.size - identifier_at(printed_value<Value>.view());
+// type_identifier returns the identifier of a type that has one, "Mode" for app::Mode, as a text
+// that ends with a null character.
+template <class T> consteval const char* type_identifier() noexcept {
+    return kept_text<last_identifier<identifier_size(printed_type<T>())>(printed_type<T>())>().data();
+}
 
-// type_identifier is the identifier of a type that has one: "Mode" for app::Mode.
-template <class T>
-inline constexpr Printed<type_identifier_size<T>> type_identifier = last_identifier<type_identifier_size<T>>(printed_type<T>);
-
-// value_identifier is the identifier of the enumerator that a value is printed as: "prod" for
-// app::Mode::prod.
-template <auto Value>
-inline constexpr Printed<value_identifier_size<Value>> value_identifier =
-    last_identifier<value_identifier_size<Value>>(printed_value<Value>);
+// value_identifier returns the identifier of the enumerator that a value is printed as, "prod" for
+// app::Mode::prod, as a text that ends with a null character.
+template <auto Value> consteval const char* value_identifier() noexcept {
+    return kept_text<last_identifier<identifier_size(printed_value<Value>())>(printed_value<Value>())>().data();
+}
 
 }  // namespace dicxx::detail
