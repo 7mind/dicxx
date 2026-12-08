@@ -173,6 +173,10 @@ throughout; the load averages are the measure of it, on 128 logical processors (
 cores with two threads each). Nothing here was measured on another machine or with another
 compiler.
 
+One change of the library came after these runs: `plan_static` no longer makes the text of the
+plan. The tables are those of the library before it; "After these runs" below has what it moved,
+and the conclusions that it changes say so.
+
 ### Environment
 
 The compiler is GCC 16.2.0, the one of the development shell of the flake.
@@ -659,6 +663,62 @@ that commit and with the present one:
 The times of these runs are not given, so that this file has one set of tables; "Against the
 first measurement" below has their quotients.
 
+### After these runs: `plan_static` without the text of the plan
+
+`plan_static` rendered the plan that it had made and kept the text as the message of the
+`StaticPlan`. Every step of that text names the file of its definition, so the compiler walked
+and copied a file name once per step. The commit that adds this section ends that: the message of
+a plan that was made is empty, and the text is that of the thawed plan, made when the program
+runs. What the change moved was measured on 8 December 2026 between 01:02 and 01:25 UTC, with the
+library before and after it and the same generated files; the load average of one minute was
+between 25 and 78.
+
+The smallest `-fconstexpr-ops-limit` with which `plan` compiles, found as above (the upper end of
+an interval narrower than 2%), in millions of operations:
+
+| components | before | after |
+| ---: | ---: | ---: |
+| 10 | 3.44 | 2.20 |
+| 30 | 10.32 | 6.78 |
+| 60 | 20.81 | 13.47 |
+| 100 | 35.75 | 23.17 |
+
+- **The limits that GCC sets.** `plan` compiles with them at 60, 100, 120, 130 and 140 components
+  and not at 150 and 160. Before the change it compiled at 60 and not at 100.
+- **The name of the file.** Before the change the count followed it, after the change it does
+  not. `plan` of 100 components, compiled under a name of 5, 105 and 205 characters (set with
+  `#line`, without a directory, so that all of the name was copied): 34.95, 45.92 and 57.41
+  million operations before; 23.20 million after, under the first and under the last. The files of
+  the table above lay in a directory `ab`, as those of the comparison with the first measurement
+  did, whose 36.00 million the 35.75 meet within the 2%. `module` and `verify` never followed the
+  name: 6.48 and 17.45 million under both names.
+- **Time and memory at 100 components.** `plan`, compiled three times against each library in turn
+  with `-O2 -c`: 10.92, 10.09 and 10.59 s before, 10.56, 9.76 and 9.34 s after; the peak of memory
+  went from 882 to 783 MiB (the largest of each three). `program-static`: 30.68, 28.84 and 29.95 s
+  before, 29.79, 28.45 and 29.49 s after; 878 and 776 MiB.
+- **1000 components.** `plan` needed 2^29 operations before and needs 2^28 after (it does not
+  compile with 2^27); one compilation took 100.16 s with 6,256 MiB before and 85.20 s with 5,264
+  MiB after.
+- **The program that is produced from the plan of the compiler** no longer carries the text:
+
+  | components | object file, bytes: before | after | program without symbols, bytes: before | after | `program` without symbols, bytes |
+  | ---: | ---: | ---: | ---: | ---: | ---: |
+  | 10 | 418,288 | 403,272 | 166,496 | 166,496 | 252,512 |
+  | 30 | 918,816 | 873,272 | 331,168 | 331,168 | 396,704 |
+  | 60 | 1,709,376 | 1,617,792 | 582,272 | 574,080 | 619,136 |
+  | 100 | 2,774,960 | 2,619,008 | 928,000 | 919,808 | 923,904 |
+  | 1000 | 26,863,488 | 25,186,496 | 8,481,600 | 8,358,720 | 7,613,248 |
+
+  The last column is the program that plans at run time, which the change does not touch: the
+  first four rows were measured with the others, the last is from the table of 1000 components
+  above. The columns "before" are below the rows `program-static` of the tables above (2,797,136
+  and 936,192 bytes at 100 components) because the files had shorter names here, and the text
+  that the program carried named them. A program without symbols is a whole number of pages of
+  4,096 bytes, which is why two of its sizes did not move.
+
+Not measured again: the run-time tables, which the change does not concern (`thaw` does not read
+the message), and the other rows of the compiler's tables.
+
 ## What the results show
 
 Every number in this section is taken from the tables above or computed from them; a quotient or a
@@ -681,7 +741,7 @@ and a whole assembly 0.84 to 0.88; in the compiler `module` takes 0.93, `plan` 0
 `program-static` in the compiler; a call through a functoid has the minimum it had, 1.88 ns.
 Counted in operations of constant evaluation, the module of 100 components costs 6.5 million where
 it cost 12.8, with `verify_static` 17.5 where it cost 25.8, and with `plan_static` 36.0 where it
-cost 42.3.
+cost 42.3; since the change described under "After these runs", `plan_static` costs 23.2.
 
 ### Run time
 
@@ -779,7 +839,9 @@ runs).
   comparison it compiles with 36.00 million operations, 7% more than the 33,554,432 of the
   default, and not with 35.47 million; `verify_static` compiles with 17.45 million. The peak
   memory at 100 components was 895 MiB with `plan_static` and 715 MiB with `verify_static`,
-  against 313 MiB for the classes alone.
+  against 313 MiB for the classes alone. Since the change described under "After these runs",
+  `plan_static` compiles with 23.17 million operations at 100 components and within the limits
+  that GCC sets up to 140 components.
 - **A program that builds its module at run time** compiled in 27.80 s with 810 MiB at 100
   components; the hand-written one in 0.41 s with 64 MiB: 68 and 13 times. Its object file has
   2,477,520 bytes against 41,680 (59 times), the program 1,210,776 against 33,096 (37 times), and
@@ -791,7 +853,10 @@ runs).
   60, and larger from 100 on: 936,192 against 923,904 at 100, and 8,510,272 against 7,613,248 at
   1000. Its object file is larger from 60 components on (2,797,136 against 2,477,520 bytes at
   100). At 100 components it compiled in 28.47 s, against the 27.80 s of the program that plans at
-  run time; in the other run of the script in 42.84 s against 30.99 s.
+  run time; in the other run of the script in 42.84 s against 30.99 s. Since the change described
+  under "After these runs" the program without symbols is the smaller one at 100 components too,
+  by one page (919,808 against 923,904 bytes), and still the larger one at 1000 (8,358,720
+  against 7,613,248).
 - **Many axes.** `verify_static` for 8, 16 and 24 axes side by side compiled within the default
   limits in 3.32, 4.24 and 5.18 s (minima), of which the compiler gave 0.61, 0.83 and 1.20 s to
   constant evaluation, while the activations went from 256 to 16,777,216. The other run of the
@@ -803,10 +868,10 @@ runs).
   2,477,520 with `-O2`. The hand-written program compiled in 0.28 s.
 - **1000 components.** Reading the constructors of 1000 components stayed within the limits that
   GCC sets; building the module needed 2^26 operations, `verify_static` 2^28 and `plan_static`
-  2^29. The four translation units took 37.49, 51.35, 88.83 and 102.31 s, with peaks of memory of
-  1,893, 2,838, 4,328 and 6,091 MiB. Per component the steps cost 35 ms (reflection), 14 ms
-  (lowering), 51 ms (planning) and 37 ms (verification), against the 32, 9, 33 and 26 ms between
-  10 and 100 components.
+  2^29 (2^28 since the change described under "After these runs"). The four translation units
+  took 37.49, 51.35, 88.83 and 102.31 s, with peaks of memory of 1,893, 2,838, 4,328 and 6,091
+  MiB. Per component the steps cost 35 ms (reflection), 14 ms (lowering), 51 ms (planning) and
+  37 ms (verification), against the 32, 9, 33 and 26 ms between 10 and 100 components.
 - **The programs of 1000 components.** The program that builds its module at run time, one
   translation unit, compiled in 261.91 s with 4,649 MiB. Its object file has 22,116,968 bytes:
   between 100 and 1000 components it grew by 21,822 bytes per component, between 10 and 100 by

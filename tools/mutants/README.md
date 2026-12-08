@@ -99,8 +99,8 @@ When an entry is added:
 ## Results
 
 `python3 tools/mutants/run.py`, 32 jobs, on a machine with 128 hardware threads that other work
-shared: 342 entries in 919 seconds (15 minutes), exit status 0. That is the unchanged tree built and
-tested with the three presets, the 338 entries that end with the first test that notices, and the 4
+shared: 343 entries in 901 seconds (15 minutes), exit status 0. That is the unchanged tree built and
+tested with the three presets, the 339 entries that end with the first test that notices, and the 4
 entries that are expected to survive, each of which builds and runs every test. `--named-tests`
 leaves that last part out. One entry alone takes two to three minutes, most of it the unchanged
 tree.
@@ -111,13 +111,13 @@ tree.
 | planner | 44 | 44 | 0 | 0 | 0 |
 | ownership | 78 | 76 | 2 | 0 | 0 |
 | definitions | 78 | 78 | 0 | 0 | 0 |
-| static-plan | 25 | 24 | 1 | 0 | 0 |
+| static-plan | 26 | 25 | 1 | 0 | 0 |
 | report | 22 | 22 | 0 | 0 | 0 |
 | identity | 5 | 5 | 0 | 0 | 0 |
-| total | 342 | 338 | 4 | 0 | 0 |
+| total | 343 | 339 | 4 | 0 | 0 |
 
-No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 338
-that are noticed, 283 are noticed by a test that fails, 52 by a static assertion of a test, and 3 by
+No entry that is expected to be noticed survives, none is a gap, and none is invalid. Of the 339
+that are noticed, 284 are noticed by a test that fails, 52 by a static assertion of a test, and 3 by
 a test that does not end in time (in the verifier of the solver).
 
 The entries that are expected to survive were also tried against every test of the preset `sanitize`
@@ -195,3 +195,8 @@ the shape. No test could have noticed, because the rule was wrong and not only u
 does not read where a definition stands, so `thaw` refused modules for nothing. The library no
 longer reads the place, and `a_module_of_the_same_shape_from_other_source_code_is_joined` holds
 that.
+
+One entry was added with a correction: `plan_static` rendered the plan that it had made, which
+cost a third of its constant evaluation and more under a long file name. The entry puts the
+rendering back; `a_plan_that_was_made_has_no_message` notices it, and so does the compilation
+under a file name of 2,000 characters with a limit (`static_plan.cost.long_file_name`).

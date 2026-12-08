@@ -132,7 +132,6 @@ TEST(a_thawed_plan_is_the_plan_that_planning_gives) {
     REQUIRE(planned.has_value());
     CHECK(same_steps(*thawed, *planned));
     CHECK_EQ(thawed->to_string(), planned->to_string());
-    CHECK_EQ(std::string(production.message()), planned->to_string());
 
     auto thawed_test = for_tests.thaw(module);
     REQUIRE(thawed_test.has_value());
@@ -141,6 +140,16 @@ TEST(a_thawed_plan_is_the_plan_that_planning_gives) {
     CHECK(same_steps(*thawed_test, *planned_test));
     // the two assemblies differ: the disk check is in production only
     CHECK(thawed->to_string() != thawed_test->to_string());
+}
+
+// The compiler does not make the text of a plan it has made: rendering every step during constant
+// evaluation was a third of what plan_static cost, and more the longer the name of the source
+// file (static_plan_cost.cmake). The thawed plan is rendered when the program runs.
+TEST(a_plan_that_was_made_has_no_message) {
+    CHECK(production.message().empty());
+    CHECK(for_tests.message().empty());
+    CHECK(quiet_plan.message().empty());
+    CHECK(!undecided.message().empty());
 }
 
 TEST(a_thawed_plan_is_produced_like_any_other) {

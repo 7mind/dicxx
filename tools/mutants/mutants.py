@@ -1747,6 +1747,21 @@ static_plan.noticed('shape: the numbers that were read are not compared', STATIC
                     '''        if (kept.numbers[i] != read.numbers[i]) {''', '''        if (false) {''')
 static_plan.noticed('thaw: the name of a key ends at its first zero character', STATIC_PLAN, (SHAPE_TEST,) + STATIC,
                     '''Name(std::string_view(key.name, key.name_size))''', '''Name(std::string_view(key.name))''')
+static_plan.noticed('plan_static: the compiler makes the text of a plan that it made', STATIC_PLAN,
+                    STATIC + ('static_plan.cost.long_file_name',),
+                    '''    if (!planned.has_value()) {
+        const std::string message = planned.error().to_string();
+        out.message_ = std::define_static_string(message);
+        out.message_size_ = message.size();
+        return out;
+    }
+''', '''    const std::string message = planned.has_value() ? planned->to_string() : planned.error().to_string();
+    out.message_ = std::define_static_string(message);
+    out.message_size_ = message.size();
+    if (!planned.has_value()) {
+        return out;
+    }
+''')
 
 # ---------------------------------------------------------------------------------------------
 # The report of a verification: include/dicxx/verify.hpp, which passes a module to the verifier of

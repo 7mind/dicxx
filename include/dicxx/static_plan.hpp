@@ -279,7 +279,10 @@ class StaticPlan {
   public:
     // ok reports whether planning succeeded.
     constexpr bool ok() const noexcept { return ok_; }
-    // message is the rendered plan, or the rendered planning error.
+    // message is the rendered planning error, and empty when planning succeeded. The compiler does
+    // not make the text of a plan: every step names the file of its definition, and rendering
+    // them cost a third of the constant evaluation, more under a long path. thaw(module) gives
+    // the plan, and its to_string the text, when the program runs.
     constexpr std::string_view message() const noexcept { return std::string_view(message_, message_size_); }
 
     // thaw joins the plan with a module at run time and gives the Plan that planning that module
@@ -375,10 +378,10 @@ class StaticPlan {
 consteval StaticPlan plan_static(const Module& module, const Activation& activation, const std::vector<Key>& roots) {
     StaticPlan out;
     const auto planned = plan(module, activation, roots);
-    const std::string message = planned.has_value() ? planned->to_string() : planned.error().to_string();
-    out.message_ = std::define_static_string(message);
-    out.message_size_ = message.size();
     if (!planned.has_value()) {
+        const std::string message = planned.error().to_string();
+        out.message_ = std::define_static_string(message);
+        out.message_size_ = message.size();
         return out;
     }
     detail::IndexMap<Binding, detail::BindingIdentityHash> ordinals;

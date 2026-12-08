@@ -1,8 +1,8 @@
 # Implementation report
 
 What was asked for, what exists, how it was checked, what is not done. Written on 7 December 2026
-for the state of the repository at the commit that adds this file; the numbers are those of that
-state, measured on one machine (x86_64-linux, GCC 16.2.0).
+and brought up to date with the repository since; the numbers are those of the commit that last
+changed this file, measured on one machine (x86_64-linux, GCC 16.2.0).
 
 ## What exists
 
@@ -91,13 +91,18 @@ tests are in the history:
 Each reviewer then checked the corrections of the own findings, and the second check found one
 more of the same kind (the printed name), which was corrected and checked a last time.
 
-Deliberate defects are kept as a tool: `tools/mutants/` applies a fixed list of 342 single changes
+Deliberate defects are kept as a tool: `tools/mutants/` applies a fixed list of 343 single changes
 of the library and says which the tests notice. The first list had 23 changes that no test noticed
-although one could; tests were written for them. The last run, on the code as it is: 338 noticed,
+although one could; tests were written for them. The last run, on the code as it is: 339 noticed,
 4 that no test can notice, for reasons that the list gives, and none left over
 (`tools/mutants/README.md`). One change that survived was not a missing test but a wrong rule: a
 static plan read where a definition stands in its file, which planning does not, and refused
 modules for nothing.
+
+Checking the figures of the benchmarks found one more thing that no reader had: `plan_static`
+rendered every plan it made, a third of what it cost the compiler, and more the longer the path of
+the source file. It no longer does; a test compiles a plan under a file name of 2,000 characters
+with a limit on the operations.
 
 The command line and the role launcher were written after the reviews and were read by nobody but
 their author; their tests are ports of Gore's.
@@ -110,13 +115,14 @@ their author; their tests are ports of Gore's.
   the standard headers it includes. A program of 100 components compiled in 28 s with `-O2`
   against 0.4 s for the same application wired by hand. Verification by the compiler costs about
   130,000 counted operations per binding of a plain chain, more for an application with axes and
-  sets: GCC's default limit is reached between 100 and 240 components for `verify_static` and at
-  about 60 for `plan_static`, and `-fconstexpr-ops-limit` lifts it. The report as the message of a
+  sets. Within GCC's default limit the compiler verifies a chain of 240 components and a generated
+  application of 100; it plans that application at 140 components and not at 150.
+  `-fconstexpr-ops-limit` lifts the limit. The report as the message of a
   `static_assert` must be static text (`StaticReport`), or the compiler evaluates it once per
   character. See `docs/compiler-support.md`.
-- **Cost for the running program.** Assembling an application through the library takes hundreds
-  to a thousand times as long as constructing the same objects by hand: 0.18 ms against 0.16 us
-  for 100 components, most of it in building the module and planning. It is paid once per
+- **Cost for the running program.** Assembling an application through the library takes 600 to
+  1,100 times as long as constructing the same objects by hand: 0.18 ms against 0.16 us for 100
+  components, most of it in building the module and planning. It is paid once per
   assembly; reaching a component afterwards is a reference. `benchmarks/README.md` has the tables,
   measured on one shared machine.
 - **Verification of axes in a chain** needs a number of partial activations that doubles with
