@@ -38,6 +38,10 @@ constexpr Descriptor all_roles_descriptor() {
 // the roles with their options, and the axes with their choices.
 class Help {
   public:
+    // Without static reflection the library reads no constructor that is not declared to it, also
+    // not of its own classes: the three classes of this file declare theirs.
+    using dicxx_inject = void(const cli::ParserSchema&, const Output&);
+
     Help(const cli::ParserSchema& schema, const Output& output) : schema_(schema), output_(output) {}
 
     std::expected<void, std::string> start(const cli::EntrypointArgs&) {
@@ -57,6 +61,8 @@ class Help {
 // of their declaration, each with the arguments of ":all-tasks". The first failure ends it.
 class RunAllTasks {
   public:
+    using dicxx_inject = void(const Set<detail::TaskEntry>&);
+
     explicit RunAllTasks(const Set<detail::TaskEntry>& tasks) : tasks_(tasks) {}
 
     std::expected<void, Failure> start(const cli::EntrypointArgs& args) {
@@ -84,6 +90,8 @@ class RunAllTasks {
 // reverse order. When one of them fails to start, those that run are stopped at once.
 class RunAllRoles {
   public:
+    using dicxx_inject = void(const Set<detail::ServiceEntry>&);
+
     explicit RunAllRoles(const Set<detail::ServiceEntry>& services) : services_(services) {}
 
     std::expected<Stop, Failure> start(const cli::EntrypointArgs& args) {
