@@ -69,7 +69,14 @@ else()
     set(dicxx_feature_macros "static reflection \\(P2996\\): none\ndefine_static_string \\(P3491\\): none\n")
 endif()
 set_tests_properties(probe.feature_macros PROPERTIES PASS_REGULAR_EXPRESSION
-    "${dicxx_feature_macros}.*\\(P1061\\): 2024[0-9]+\n.*\\(P2741\\): 202[3-9][0-9]+\nif consteval \\(P1938\\): 202[1-9][0-9]+")
+    "${dicxx_feature_macros}.*\\(P1061\\): 2024[0-9]+\n.*\\(P2741\\): 202[3-9][0-9]+\nif consteval \\(P1938\\): 202[1-9][0-9]+\na deleted function with a reason \\(P2573\\): 202[4-9][0-9]+")
+# the flag itself, given to a compiler that has nothing behind it
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    add_test(NAME probe.feature_macros.flag
+        COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -freflection -fsyntax-only ${CMAKE_CURRENT_SOURCE_DIR}/feature_macros.cpp)
+    set_tests_properties(probe.feature_macros.flag PROPERTIES PASS_REGULAR_EXPRESSION
+        "argument unused during compilation: '-freflection'")
+endif()
 
 # The parameter types of a constructor, by arguments that convert to anything and note to what:
 # the two compilers read the same, and the limits of the technique are the same for both.
@@ -148,6 +155,12 @@ else()
 endif()
 set_tests_properties(probe.classic_identity PROPERTIES PASS_REGULAR_EXPRESSION
     "objects compare during constant evaluation: ${dicxx_addresses_compare}\n.*functions compare during constant evaluation: ${dicxx_addresses_compare}\n${dicxx_printed_names}.*\nat run time: an alias is its type: yes; types that print alike differ: yes")
+
+# A text that a constant evaluation computed, kept as a template argument: one object for every
+# text, read by the running program. The names of types stay there without static reflection.
+dicxx_add_probe(text_as_template_argument)
+set_tests_properties(probe.text_as_template_argument PROPERTIES PASS_REGULAR_EXPRESSION
+    "read when the program runs: \\[abab\\], of 4 characters\nthe same text is the same object: yes\nanother text is another object: yes")
 
 # An object that points into itself as a constant: both compilers accept one that its constructor
 # makes, and they differ on one that a function returns. Clang 23 accepts it; GCC 16.2 refuses it,

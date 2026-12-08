@@ -238,9 +238,9 @@ struct Postgres : Repository {
 };
 
 // A class says which constructor receives components when it has several, when one has a default
-// argument, when a parameter is taken by value, or when a component has a name. The member alias
-// dicxx_inject is a function type with exactly the parameter types of that constructor;
-// dicxx::NamedParameter<P, "name"> stands for a parameter P that receives the component "name".
+// argument, or when a component has a name. The member alias dicxx_inject is a function type with
+// exactly the parameter types of that constructor; dicxx::NamedParameter<P, "name"> stands for a
+// parameter P that receives the component "name".
 struct Mailer {
     using dicxx_inject = void(Logger&, dicxx::NamedParameter<const std::string&, "sender">, int);
 
@@ -307,15 +307,15 @@ The rules, in one place:
 | --- | --- | --- |
 | an axis | enumerators whose values go up in the order of their declaration, each value once, all from -128 to 127 | the choices are found by their values and stand in that order; a value outside the range is not found (`DICXX_ENUMERATOR_MIN` and `DICXX_ENUMERATOR_MAX` move the range, for every translation unit alike); of two enumerators with one value one is seen |
 | the name of an axis or of a choice, an enumerator that is no choice | `dicxx_axis`, and no `[[=dicxx::named]]` or `[[=dicxx::no_choice]]` | an annotation is no syntax that Clang 23 knows; GCC knows it, and the three annotations of the library do not compile in this frontend |
-| a class with one public constructor that takes references or pointers | nothing | it is read as it is |
-| any other class: several constructors, a default argument, a parameter taken by value, a constructor template, a constructor that is inherited | `using dicxx_inject = void(...);` with exactly the parameter types of one public constructor that the class declares itself; or a binding with `constructor_with<T, Ps...>()` or with a function | the constructor is not found, or it is found where reflection finds none |
+| a class with one public constructor | nothing | it is read as it is: references, pointers, and values, which are read as references and copied all the same |
+| any other class: several constructors, a default argument, a constructor template that takes any argument, a parameter taken by value whose type has such a template (`std::any`), a parameter that is a reference to a pointer that is not const, a constructor that is inherited | `using dicxx_inject = void(...);` with exactly the parameter types of one public constructor that the class declares itself; or a binding with `constructor_with<T, Ps...>()` or with a function | the constructor is not found, or it is found where reflection finds none |
 | a component with a name | `dicxx::NamedParameter<P, "name">` in `dicxx_inject`; `.annotate_arg(i, "name")` or `.annotate_type<P>("name")` on a binding or a functoid | the parameters of a function, a closure and a constructor carry no annotation |
 | a function | `functoid<&f>()`, `.from<&f>()` | `functoid<^^f>()` is reflection |
 | a function object | one call operator that is `const` and no template, and no other member of that name | a call operator beside a template is not read; none and several of a `final` class are not told apart |
 | the report of `verify_static` or `roles::check_static` | `constexpr auto wiring = ...; static_assert(wiring.ok, wiring.message);`, and `std::string_view(wiring.message)` where the message is printed or searched | the message is a text in the report, of at most `DICXX_STATIC_REPORT_CAPACITY` characters (4096); a longer report is cut and says so |
 | a plan by the compiler | `plan_static`, as with reflection | the plan keeps its tables in itself; one that needs more than `DICXX_STATIC_PLAN_CAPACITY` entries (4096) is not made and says what it needs |
 | a text that a test expects | no name of a closure, of an integer type other than `int`, or of a type that is local to a function | the compilers spell these differently, with either frontend |
-| the build | one frontend for every translation unit of a program; for Clang `-fconstexpr-steps` where the compiler verifies a large module | [compiler-support.md](compiler-support.md) has the numbers |
+| the build | one frontend for every translation unit of a program: GCC with `-freflection`, or with `DICXX_NO_REFLECTION` for the frontend that Clang gets, and the library does not compile with neither; for Clang `-fconstexpr-steps` where the compiler verifies a large module | [compiler-support.md](compiler-support.md) has the flags and the numbers |
 
 What such a program does not use is what only reflection has: `[[=dicxx::named]]`,
 `[[=dicxx::inject]]`, `[[=dicxx::no_choice]]` and `functoid<^^f>()`. Everything else of this

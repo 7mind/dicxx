@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <variant>
 #include <vector>
@@ -316,6 +317,10 @@ struct ByOptionalAndVariant {
     ByOptionalAndVariant(std::optional<int> number, std::variant<int, std::string> either)
         : sum(number.value_or(0) + static_cast<int>(either.index())) {}
     int sum;
+};
+struct ByTuple {
+    explicit ByTuple(std::tuple<int> one) : first(std::get<0>(one)) {}
+    int first;
 };
 struct ByRvalue {
     explicit ByRvalue(Config&& config) : port(config.port) {}
@@ -717,6 +722,7 @@ static_assert(read_as<app::ByStandardValues, std::string&, std::string_view&, st
 // converts to, is read like any other that is taken by value: that template does not take the
 // argument of the reader, which converts for the reader alone.
 static_assert(read_as<app::ByOptionalAndVariant, std::optional<int>&, std::variant<int, std::string>&>);
+static_assert(read_as<app::ByTuple, std::tuple<int>&>);
 // An rvalue reference is read as what it is, and refused like everywhere else.
 static_assert(read_as<app::ByRvalue, app::Config&&>);
 static_assert(!constructible_from_components<app::ByRvalue>());

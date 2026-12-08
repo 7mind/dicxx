@@ -9,8 +9,10 @@
 #define DICXX_TEST_MAIN
 #include "support/testing.hpp"
 
+#include <concepts>
 #include <cstddef>
 #include <string_view>
+#include <utility>
 
 #include "dicxx/functoid.hpp"
 
@@ -48,6 +50,29 @@ struct Wiring {
     const int limit;
 };
 
+// a constructor, and beside it a template that asks what its argument converts to
+struct BesideAConstrainedTemplate {
+    explicit BesideAConstrainedTemplate(Config&) {}
+    template <std::convertible_to<int> Number> explicit BesideAConstrainedTemplate(Number&&) {}
+};
+// the same with a template whose default template argument converts
+struct BesideADefaultTemplateArgument {
+    explicit BesideADefaultTemplateArgument(Config&) {}
+    template <class X, int = sizeof(int(std::declval<X>()))> explicit BesideADefaultTemplateArgument(X&&) {}
+};
+// a pointer, and a reference to a pointer: two dependencies
+struct ByPointer {
+    explicit ByPointer(Config*) {}
+};
+struct ByReferenceToAPointer {
+    explicit ByReferenceToAPointer(Config* const&) {}
+};
+// the data members are those of the base class
+struct Counted {
+    int count;
+};
+struct CountedAndNothingElse : Counted {};
+
 enum class Mode { test, prod };
 
 }  // namespace decisions
@@ -65,6 +90,17 @@ static_assert(constructor_search<decisions::Sixteen>.parameters == 16);
 static_assert(construction_of<decisions::ForwardingTemplate> == Construction::constructor_template);
 static_assert(construction_of<decisions::Server> == Construction::declared);
 static_assert(construction_of<decisions::Wiring> == Construction::declared);
+
+// what the constructor of a class was read as
+template <class T, class... Ps>
+constexpr bool read_as = construction_of<T> == Construction::constructor &&
+                         std::same_as<typename dicxx::detail::ConstructionParameters<T, Construction::constructor>::Params,
+                                      dicxx::detail::TypeList<Ps...>>;
+static_assert(read_as<decisions::BesideAConstrainedTemplate, decisions::Config&>);
+static_assert(read_as<decisions::BesideADefaultTemplateArgument, decisions::Config&>);
+static_assert(read_as<decisions::ByPointer, decisions::Config*>);
+static_assert(read_as<decisions::ByReferenceToAPointer, decisions::Config* const&>);
+static_assert(construction_of<decisions::CountedAndNothingElse> == Construction::aggregate_with_bases);
 
 static_assert(enumerators<decisions::Mode>.values.size() == 2);
 static_assert(enumerator_name(decisions::Mode::test) == "test");

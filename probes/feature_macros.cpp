@@ -2,8 +2,9 @@
 // what the frontend without static reflection needs. The program prints what the compiler
 // announces with the flags of the build, and the build checks it against the compiler.
 //
-// Clang 23 accepts -freflection and announces no reflection with it: the macro
-// __cpp_impl_reflection is what tells, not the flag. It announces no exceptions during constant
+// Clang 23 accepts -freflection, with a warning that the argument is unused, and announces no
+// reflection with it: the macro __cpp_impl_reflection is what tells, not the flag. GCC 16
+// announces reflection with the flag and not without. Clang announces no exceptions during constant
 // evaluation either (P3068), and the standard library of GCC then has no
 // std::define_static_string (P3491), which is declared in <meta>.
 #include <cstdio>
@@ -51,6 +52,11 @@ int main() {
     show("if consteval (P1938)", __cpp_if_consteval);
 #else
     show("if consteval (P1938)", 0);
+#endif
+#if defined(__cpp_deleted_function)
+    show("a deleted function with a reason (P2573)", __cpp_deleted_function);
+#else
+    show("a deleted function with a reason (P2573)", 0);
 #endif
     return 0;
 }

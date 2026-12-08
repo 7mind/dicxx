@@ -129,13 +129,23 @@ modules, planning, verification and provisioning are the same code for both. Wha
 the second frontend reads a declaration, and what it cannot read. [api.md](api.md), "One source for
 both frontends", says what an application writes so that both frontends read the same.
 
+No compiler gets this frontend by an oversight. GCC 16 has reflection only with `-freflection`,
+and it accepts an annotation without the flag, looks at its expression and keeps nothing of it
+(`probes/annotation_without_reflection.cpp`): an application that names a component with
+`[[=dicxx::named("replica")]]` would compile and be wired without the name. So the library stops
+with an `#error` when such a compiler was not given the flag, unless `DICXX_NO_REFLECTION` asks for
+this frontend; and in this frontend `dicxx::named`, `dicxx::inject` and `dicxx::no_choice` are
+deleted functions, so that an annotation that names one does not compile, and the message says
+what to write instead (the tests `frontend.choice.*`). Clang 23 calls an annotation a syntax
+error.
+
 ### What is read, and how
 
 | From | How | What |
 | --- | --- | --- |
 | a function, `functoid<&f>()` | the type of the pointer, by template argument deduction; the name from what the compiler prints for the pointer | the types of its parameters, its return type, its qualified name. No names of parameters; `functoid<^^f>()` does not exist |
 | a closure or a function object, `functoid(callable)` | the type of `&T::operator()`, which is an expression only when the class has one call operator that is no template | parameters, return type, and whether it is called on a const object |
-| an aggregate | a structured binding that introduces a pack (P1061), `auto& [... members] = object;` | the types of its data members in declaration order; base classes are found by initialising them |
+| an aggregate | a structured binding that introduces a pack (P1061), `auto& [... members] = object;` | the types of its data members in declaration order. Whether it has a base class is asked first, by initialising it with what converts to a base class and to nothing else: a binding reads the data members of a base class as those of a class that has none of its own, and refuses a class whose base class and which itself have some (`readers_test.cpp`, `WithBaseAndNoMember` and `WithMembersInBoth`) |
 | a class with the member alias `dicxx_inject` | the function type that the alias names | the parameter types of the constructor to use, and the names of the components |
 | any other class | constructing it from arguments that convert to anything, see below | the parameter types of its one constructor |
 | an enumeration used as an axis | what the compiler prints for every value from -128 to 127 as a template argument | its enumerators: values and identifiers |
@@ -224,7 +234,8 @@ What it cannot tell, each with what happens instead:
 | --- | --- | --- |
 | a parameter taken by value, `Service(Config config)` | `Config&`: the conversion that is chosen is the one to an lvalue. The component is the same and it is copied all the same, by the constructor | `a_parameter_taken_by_value_is_read_as_a_reference_and_receives_a_copy` |
 | a parameter taken by value whose type cannot be copied | no constructor is found; with reflection the library says that the type cannot be copied | `functoid.readers.misuse.value_that_cannot_be_copied` |
-| a parameter taken by value whose type has a constructor template that takes any argument (`std::any`) | no constructor is found: the argument becomes the parameter in two ways, by its own conversion and by that template. A `std::optional` and a `std::variant` are read like any other value: their templates ask what the argument converts to | `readers_test.cpp`, `AnyByValue` and `ByOptionalAndVariant` |
+| a reference to a pointer that is not const, `Session(Handle& handle)` with `Handle` a pointer | the same conversion as the pointer by value, which is another dependency: the component that the pointer points to, and not the component that is the pointer. The class cannot be constructed from what was read, which is seen: no constructor is found. A reference to a const pointer, `Handle const&`, is read as it is | `a_reference_to_a_pointer_is_the_component_that_is_the_pointer`; `test_core_no_reflection_test`, `a_handle_that_is_taken_by_reference_is_the_component_that_is_the_pointer` |
+| a parameter taken by value whose type has a constructor template that takes any argument (`std::any`) | no constructor is found: the argument becomes the parameter in two ways, by its own conversion and by that template. A `std::optional`, a `std::variant` and a `std::tuple` are read like any other value: their templates ask what the argument converts to | `readers_test.cpp`, `AnyByValue`, `ByOptionalAndVariant` and `ByTuple` |
 | two constructors with the same number of parameters | no constructor is found: the construction is ambiguous | `functoid.readers.misuse.same_number_of_parameters` |
 | two constructors with different numbers of parameters, or one with a default argument | "several constructors": the two cases are not told apart | `functoid.readers.misuse.default_argument` |
 | a private or protected constructor | not seen | `functoid.readers.misuse.private_constructor` |
@@ -288,7 +299,10 @@ reflection.
 The enumerators of an enumeration `E` are found by instantiating a function template with every
 value of a range as its argument and reading what the compiler calls the instantiation: for the
 value of an enumerator it writes the enumerator, `Mode::prod`, and for any other value a cast,
-`(Mode)7`.
+`(Mode)7`. A scoped enumeration that is a member of a class template has its enumerators
+instantiated only when something looks into it, and until then Clang 23 writes a cast for every
+value; the reader looks a name up in the enumeration before it asks
+(`an_enumeration_that_is_a_member_of_a_class_template`, `probes/declaration_readers.cpp`).
 
 | | With reflection | Without |
 | --- | --- | --- |
@@ -325,6 +339,19 @@ namespace)`, `int(Server&)` for `int (Server &)`, `std::string`), and stay diffe
 `long unsigned int`), arrays, pointers that are const, and types that are local to a function.
 `tests/functoid/type_name_test.cpp` has the list, with both spellings. A name is for people and
 never an identity, in either frontend.
+
+One type can have two names in one program. GCC prints a specialisation the way a translation unit
+first wrote it, with or without an argument that has a default, and Clang names a closure by its
+file, as the file was given to the compiler, so that a header included by two paths gives two
+names. With reflection each name is a text in static storage with its own length. Without, a name
+gets its storage as a template argument (`kept_text` in `detail/printed.hpp`): the compiler keeps
+one object for every value that a template is given, so two names are two texts, and the
+descriptor of a type has the address and the length of the same one. What a name must not be is a
+variable per type, of as many characters as the type prints with: the linker makes the variables
+of two units one, and a unit would read the text of the other with its own length. Nothing in the
+frontend has a type or a size that follows what a unit prints, the tables of enumerators and of
+choices included, whose number of entries is a template argument of its own
+(`tests/core/tu/names_test.cpp`, a program of two translation units).
 
 The identity of a type is the address of one static object per type when the program runs, as with
 reflection. During constant evaluation GCC tells types apart by throwing and catching (P3068), in
@@ -393,4 +420,18 @@ And without reflection:
   (`probes/constant_text_length.cpp`).
 - Clang names a closure by its file, with the directory as the compiler was given it. A build
   that compares such names takes the directory out with `-fmacro-prefix-map`
-  (`cmake/DicxxTesting.cmake`).
+  (`cmake/DicxxTesting.cmake`). The same closure has two names in two translation units that
+  include its header by two paths, as a specialisation has with GCC when one unit writes a default
+  argument out and the other does not: a name is kept so that this does no harm
+  (`tests/core/tu/names_test.cpp`).
+- GCC 16 accepts an annotation without `-freflection`, and says nothing; it looks at the
+  expression and keeps nothing of the annotation. Clang 23 calls it a syntax error
+  (`probes/annotation_without_reflection.cpp`).
+- A conversion function that is private converts in the expression of a friend and for nobody
+  else, with both compilers. When a constraint tried such a conversion in vain, Clang 23 has looked
+  at its exception specification all the same and GCC 16.2 has not; and where a constructor needs
+  a conversion function that is deleted, GCC chooses it and refuses the call, while Clang leaves
+  it aside for another constructor (`probes/conversion_access.cpp`).
+- Clang 23 instantiates the enumerators of a scoped enumeration that is a member of a class
+  template when something looks into the enumeration, and prints a value of it as a number until
+  then; GCC prints the enumerator at once (`probes/declaration_readers.cpp`).

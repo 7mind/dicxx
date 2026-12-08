@@ -7,9 +7,9 @@ struct Postgres : Repository {
 };
 
 // A class says which constructor receives components when it has several, when one has a default
-// argument, when a parameter is taken by value, or when a component has a name. The member alias
-// dicxx_inject is a function type with exactly the parameter types of that constructor;
-// dicxx::NamedParameter<P, "name"> stands for a parameter P that receives the component "name".
+// argument, or when a component has a name. The member alias dicxx_inject is a function type with
+// exactly the parameter types of that constructor; dicxx::NamedParameter<P, "name"> stands for a
+// parameter P that receives the component "name".
 struct Mailer {
     using dicxx_inject = void(Logger&, dicxx::NamedParameter<const std::string&, "sender">, int);
 

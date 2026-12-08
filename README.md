@@ -215,7 +215,8 @@ target_link_libraries(app PRIVATE dicxx::dicxx)
 
 The CMake target asks the compiler whether it has static reflection and passes `-freflection` only
 then. `DICXX_NO_REFLECTION`, as a CMake option or as a macro, chooses the frontend without
-reflection for a compiler that has it.
+reflection for a compiler that has it. GCC 16 with neither the flag nor the macro does not compile
+the library: it would accept the annotations of an application and read none of them.
 
 ## Without static reflection
 

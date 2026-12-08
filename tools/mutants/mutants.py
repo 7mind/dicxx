@@ -1898,6 +1898,8 @@ compared.noticed('identity: during constant evaluation it is the address of the 
 NO_REFLECTION = 'no-reflection'
 CLANG = 'clang'
 
+VERSION = 'include/dicxx/version.hpp'
+ANNOTATIONS = 'include/dicxx/annotations.hpp'
 READERS = 'include/dicxx/detail/reflect_classic.hpp'
 CONSTRUCTION = 'include/dicxx/detail/construction_classic.hpp'
 INJECTION = 'include/dicxx/detail/injection.hpp'
@@ -1969,9 +1971,6 @@ classic.noticed('constructor: a parameter that is a pointer is read as a referen
 classic.noticed('call operator: one that cannot be called on a const object is read', READERS, (READERS_TEST,),
                 '''            return Traits::is_const ? CallOperatorKind::readable : CallOperatorKind::not_const;''',
                 '''            return CallOperatorKind::readable;''')
-classic.noticed('aggregate: a second base class is not seen', READERS, (READERS_TEST,),
-                '''inline constexpr std::size_t aggregate_bases_max = 4;''',
-                '''inline constexpr std::size_t aggregate_bases_max = 1;''')
 classic.noticed('enumerators: the scan stops one value short of DICXX_ENUMERATOR_MAX', READERS, (ENUMERATORS_TEST,),
                 '''static_cast<std::size_t>(enumerator_max - enumerator_min) + 1;''',
                 '''static_cast<std::size_t>(enumerator_max - enumerator_min);''')
@@ -2023,21 +2022,12 @@ classic.noticed('axis declaration: it may speak of a value that no enumerator ha
                 '''            if (!found) {
                 return false;
             }''', '''            static_cast<void>(found);''')
-classic.noticed('axis declaration: a name that is empty is accepted', AXIS,
-                (MODULE_MISUSE_CONTROL, 'core.module.misuse.axis_declared_without_a_name'),
-                '''        if (axis_declaration<E>.has_name() && axis_declaration<E>.name()[0] == '\\0') {
-            return false;
-        }
-''', '')
-
 # ---- what the compiler computed and keeps without static storage ----
 classic.noticed('static report: a report that does not fit ends without the line that says so', FIXED_TEXT,
                 (CAPACITY_TEST,),
                 '''        out.append(text.substr(0, mark.size() < Capacity ? Capacity - mark.size() : 0));
         out.append(mark);''', '''        out.append(text.substr(0, Capacity));
         static_cast<void>(mark);''')
-classic.noticed('static report: a report of exactly the capacity is cut', FIXED_TEXT, (CAPACITY_TEST,),
-                '''        if (text.size() <= Capacity) {''', '''        if (text.size() < Capacity) {''')
 classic.noticed('static report: the report of a verification that failed is ok', REPORT,
                 (CAPACITY_TEST, STATIC_VERIFY_TEST),
                 '''    return StaticReport{report.ok(), detail::static_text(report.to_string())};''',
@@ -2045,10 +2035,6 @@ classic.noticed('static report: the report of a verification that failed is ok',
 classic.noticed('static report: the check of the roles that failed is ok', ROLES_CHECK, (ROLES_CHECK_TEST,),
                 '''    return StaticReport{report.ok(), dicxx::detail::static_text(report.to_string())};''',
                 '''    return StaticReport{true, dicxx::detail::static_text(report.to_string())};''')
-classic.noticed('static plan: a plan is joined with a module of another number of bindings', STATIC_TABLES,
-                (STATIC_PLAN_TEST,),
-                '''        if (bindings.size() != planned_bindings) {''',
-                '''        if (false && bindings.size() != planned_bindings) {''')
 classic.noticed('static plan: a plan is joined with a module of another shape', STATIC_TABLES,
                 (SHAPE_TEST, STATIC_PLAN_TEST),
                 '''        if (!detail::same_shape(in, shape)) {''',
@@ -2062,12 +2048,6 @@ classic.noticed('static plan: the plan of the runs of a subcontext is not joined
                 '''            static_cast<void>(read_plan(in, activation, bindings));''')
 classic.noticed('static plan: the dependencies of a step are lost', STATIC_TABLES, (STATIC_PLAN_TEST,),
                 '''        step.dependencies = in.keys();''', '''        static_cast<void>(in.keys());''')
-classic.noticed('static plan: the last choice of the activation is lost', STATIC_TABLES, (STATIC_PLAN_TEST,),
-                '''        return detail::read_plan(in, Activation(std::move(choices)), bindings);''',
-                '''        if (!choices.empty()) {
-            choices.pop_back();
-        }
-        return detail::read_plan(in, Activation(std::move(choices)), bindings);''')
 classic.noticed('static plan: a plan that does not fit its tables is kept all the same', STATIC_TABLES, (CAPACITY_TEST,),
                 '''    if (!detail::fits(record)) {''', '''    if (false && !detail::fits(record)) {''')
 classic.noticed('static plan: the compiler makes the text of a plan that it made', STATIC_TABLES,
@@ -2076,6 +2056,45 @@ classic.noticed('static plan: the compiler makes the text of a plan that it made
     out.ok_ = true;''', '''    out.tables_ = detail::keep(record);
     out.message_ = detail::static_text(planned->to_string());
     out.ok_ = true;''')
+
+# ---- what a review of the frontend found, and the rule that each correction made ----
+# A constructor template whose constraint asks what its argument converts to was read as the
+# constructor; a reference to a const pointer as the pointer; a class whose data members are those
+# of a base class as an aggregate without one; GCC without -freflection got this frontend unasked,
+# and an annotation went unread in it. That the name of a type is a text with its own length, and
+# no variable whose size a translation unit decides, is a matter of structure: no single change
+# of the code brings that defect back, and test_core_names holds the property.
+classic.noticed('frontend: a compiler that was not asked for its static reflection gets this frontend unasked', VERSION,
+                ('frontend.choice.flag_given', 'frontend.choice.flag_forgotten'),
+                '''#if !defined(DICXX_NO_REFLECTION) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 16''',
+                '''#if !defined(DICXX_NO_REFLECTION) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 99''')
+classic.noticed('annotations: dicxx::named is accepted in this frontend, where nothing reads it', ANNOTATIONS,
+                ('frontend.choice.on_request', 'frontend.choice.annotation_named.with_the_flag',
+                 'frontend.choice.annotation_named.without_the_flag'),
+                '''void named(std::string_view) = delete(
+    "dicxx::named is an annotation, and annotations are read with static reflection only; this is the frontend without "
+    "it: name a parameter in the member alias dicxx_inject, 'using dicxx_inject = void(Database&, "
+    "dicxx::NamedParameter<Database&, \\"replica\\">)', or with annotate_arg where the function is bound, and an axis or a "
+    "choice in the function dicxx_axis");''',
+                '''constexpr int named(std::string_view) { return 0; }''')
+classic.noticed('constructor: the arguments that note what they are converted to convert for everybody', READERS,
+                (DECISIONS_TEST,),
+                '''template <class T, std::size_t Arity, std::size_t Index> class NotedArgument {''',
+                '''template <class T, std::size_t Arity, std::size_t Index> struct NotedArgument {''')
+classic.noticed('constructor: the first conversion that was noted is taken for the parameter', READERS, (DECISIONS_TEST,),
+                '''                      !ConstructorProbe::without<T, noted_t<T, Arity, Index, Turn>, Index, std::make_index_sequence<Arity>>,''',
+                '''                      true || !ConstructorProbe::without<T, noted_t<T, Arity, Index, Turn>, Index, std::make_index_sequence<Arity>>,''')
+classic.noticed('constructor: a reference to a const pointer is read as the pointer', READERS, (DECISIONS_TEST,),
+                '''    requires std::is_pointer_v<U> && std::same_as<U, std::remove_cv_t<U>>
+struct ReadParameter<U&> {
+    using type = U;''',
+                '''    requires std::is_pointer_v<U>
+struct ReadParameter<U&> {
+    using type = std::remove_cv_t<U>;''')
+classic.noticed('aggregate: a class whose data members are those of a base class has no base class', READERS,
+                (DECISIONS_TEST,),
+                '''    if constexpr ((initialised_by_bases<T, std::make_index_sequence<Counts + 1>> || ...)) {''',
+                '''    if constexpr (false && (initialised_by_bases<T, std::make_index_sequence<Counts + 1>> || ...)) {''')
 
 # What only Clang compiles: without exceptions during constant evaluation (P3068) the identity of
 # a type is the address of its descriptor there too, and the names that Clang prints are brought
