@@ -98,7 +98,9 @@ under one activation and, up to 16 axes, under each of the 2^n activations one a
 `compile_time.sh` compiles translation units that `generate.sh` writes, one after the other, each
 three times, under GNU time, and reports the median and the minimum of the wall time and the
 largest peak of memory (the "maximum resident set size" of `/usr/bin/time`). Without GNU time it
-measures the time with `date` and says that the memory was not measured.
+measures the time with `date` and says that the memory was not measured. On its standard error it
+notes, after every compilation, the seconds of each timed run and the load averages of the
+machine.
 
 | translation unit | has |
 | --- | --- |
@@ -144,8 +146,9 @@ sh benchmarks/environment.sh
 sh benchmarks/compile_time.sh
 ```
 
-On the machine of the results, building the benchmarks took 11 minutes of processor time, 2 minutes
-with 32 jobs, most of it for the application of 1000 components, and `compile_time.sh` took 17
+On the machine of the results, building the benchmarks took 11 minutes of processor time, a minute
+and a half with 32 jobs (with load averages of 19.17, 25.07, 31.45 before and 26.24, 27.35, 31.73
+after), most of it for the application of 1000 components, and `compile_time.sh` took 16 and 18
 minutes. The comment at the head of `compile_time.sh` lists what its environment can set: the
 compiler, the flags, the number of runs, the sizes. `generate.sh` writes any of the sources on its
 own:
@@ -155,12 +158,20 @@ sh benchmarks/generate.sh verify verify_100.cpp 100
 c++ -std=c++26 -freflection -Iinclude -fsyntax-only verify_100.cpp
 ```
 
+The preset `sanitize` builds the same five programs when it is given the option. Each of them ran
+there once, under AddressSanitizer and UndefinedBehaviorSanitizer, without a report; what they
+print there measures the sanitizers. They were given few repetitions for it (`benchmark_axes 1`):
+the chain of 16 axes alone takes two minutes there.
+
 ## Results
 
-One machine; one run of each program, and three runs of the script: the main one, one without
-optimisation, and one for 1000 components. The machine was shared with other work while they ran;
-the load averages are the measure of it, on 128 logical processors (two sockets of 32 cores with
-two threads each). Nothing here was measured on another machine or with another compiler.
+One machine, between 21:54 UTC on 7 December 2026 and 00:07 UTC of the next day. The programs were
+run seven times, and the script twice as it is, twice without optimisation and once for 1000
+components. Where there are several runs the tables are those of one, and the numbers that another
+run gave differently by more than a third follow them. The machine was shared with other work
+throughout; the load averages are the measure of it, on 128 logical processors (two sockets of 32
+cores with two threads each). Nothing here was measured on another machine or with another
+compiler.
 
 ### Environment
 
@@ -181,18 +192,18 @@ What `environment.sh` printed before and after the run-time programs:
 
 Before:
 
-- date: 2026-12-07 18:56 UTC
+- date: 2026-12-07 21:54 UTC
 - processor: Intel(R) Xeon(R) Platinum 8468; logical processors: 128
 - system: Linux 6.11.0, x86_64
-- load average (1, 5 and 15 minutes): 41.66, 39.25, 43.33
+- load average (1, 5 and 15 minutes): 54.70, 65.75, 65.83
 - compiler: g++ (GCC) 16.2.0
 
 After:
 
-- date: 2026-12-07 18:57 UTC
+- date: 2026-12-07 21:55 UTC
 - processor: Intel(R) Xeon(R) Platinum 8468; logical processors: 128
 - system: Linux 6.11.0, x86_64
-- load average (1, 5 and 15 minutes): 36.57, 38.22, 42.77
+- load average (1, 5 and 15 minutes): 48.99, 62.19, 64.60
 - compiler: g++ (GCC) 16.2.0
 
 ### What the programs printed
@@ -208,33 +219,33 @@ Times are those of one operation; a repetition runs the operation as often as th
 
 | measurement                                                   | repetitions | operations |   median |  minimum | median per component |
 | ------------------------------------------------------------- | ----------: | ---------: | -------: | -------: | -------------------: |
-| nothing: two readings of the clock                            |        1001 |          1 |  27.0 ns |  25.0 ns |                      |
-| build the module: app()                                       |        1001 |          1 |  5.74 us |  5.53 us |             574.0 ns |
-| plan                                                          |        1001 |          1 |  9.13 us |  8.73 us |             913.0 ns |
-| thaw the plan of plan_static                                  |        1001 |          1 |  1.56 us |  1.46 us |             156.1 ns |
-| verify (12 pairs examined)                                    |        1001 |          1 |  8.16 us |  7.71 us |             815.7 ns |
-| produce                                                       |        1001 |         10 |  1.17 us |  1.12 us |             116.9 ns |
-| close                                                         |        1001 |         10 |  61.1 ns |  53.3 ns |              6.11 ns |
-| destroy the closed locator                                    |        1001 |         10 | 101.8 ns |  94.7 ns |              10.2 ns |
-| produce and destroy, again from one plan                      |        1001 |          1 |  1.20 us |  1.16 us |             120.2 ns |
+| nothing: two readings of the clock                            |        1001 |          1 |  26.0 ns |  23.0 ns |                      |
+| build the module: app()                                       |        1001 |          1 |  3.70 us |  3.46 us |             369.7 ns |
+| plan                                                          |        1001 |          1 |  8.91 us |  8.39 us |             891.4 ns |
+| thaw the plan of plan_static                                  |        1001 |          1 |  2.18 us |  2.01 us |             217.9 ns |
+| verify (12 pairs examined)                                    |        1001 |          1 |  8.46 us |  7.95 us |             845.7 ns |
+| produce                                                       |        1001 |         10 |  1.21 us |  1.14 us |             120.7 ns |
+| close                                                         |        1001 |         10 |  47.5 ns |  43.8 ns |              4.75 ns |
+| destroy the closed locator                                    |        1001 |         10 |  97.8 ns |  89.9 ns |              9.78 ns |
+| produce and destroy, again from one plan                      |        1001 |          1 |  1.22 us |  1.19 us |             121.8 ns |
 | by hand: construct                                            |        1001 |       1000 |  11.6 ns |  11.5 ns |              1.16 ns |
-| by hand: destroy                                              |        1001 |       1000 |  1.73 ns |  1.69 ns |              0.17 ns |
-| Locator::get of one component                                 |        1001 |       8000 |  6.58 ns |  6.03 ns |                      |
+| by hand: destroy                                              |        1001 |       1000 |  1.73 ns |  1.66 ns |              0.17 ns |
+| Locator::get of one component                                 |        1001 |       8000 |  7.11 ns |  6.85 ns |                      |
 | by hand: read of one member                                   |        1001 |       8000 |  0.12 ns |  0.12 ns |                      |
-| whole, by hand: construct, destroy                            |        1001 |       1000 |  13.2 ns |  13.1 ns |              1.32 ns |
-| whole, planned at run time: app(), plan, produce, destroy     |        1001 |          1 | 16.45 us | 15.87 us |              1.65 us |
-| whole, planned by the compiler: app(), thaw, produce, destroy |        1001 |          1 |  9.02 us |  8.81 us |             901.5 ns |
+| whole, by hand: construct, destroy                            |        1001 |       1000 |  13.1 ns |  12.6 ns |              1.31 ns |
+| whole, planned at run time: app(), plan, produce, destroy     |        1001 |          1 | 14.44 us | 13.74 us |              1.44 us |
+| whole, planned by the compiler: app(), thaw, produce, destroy |        1001 |          1 |  7.73 us |  7.32 us |             772.9 ns |
 
 | comparison                                                  | ratio of the medians | ratio of the minima |
 | ----------------------------------------------------------- | -------------------: | ------------------: |
-| produce / by hand: construct                                |                101.0 |                97.2 |
-| close / by hand: destroy                                    |                 35.4 |                31.6 |
-| produce and destroy, again from one plan / whole, by hand   |                 91.4 |                88.4 |
-| whole, planned at run time / whole, by hand                 |               1250.8 |              1213.2 |
-| whole, planned by the compiler / whole, by hand             |                685.3 |               673.1 |
-| whole, planned by the compiler / whole, planned at run time |                 0.55 |                0.55 |
-| thaw / plan                                                 |                 0.17 |                0.17 |
-| Locator::get / by hand: read of one member                  |                 53.7 |                49.4 |
+| produce / by hand: construct                                |                104.3 |                98.9 |
+| close / by hand: destroy                                    |                 27.5 |                26.3 |
+| produce and destroy, again from one plan / whole, by hand   |                 92.8 |                93.7 |
+| whole, planned at run time / whole, by hand                 |               1099.9 |              1086.4 |
+| whole, planned by the compiler / whole, by hand             |                588.8 |               578.6 |
+| whole, planned by the compiler / whole, planned at run time |                 0.54 |                0.53 |
+| thaw / plan                                                 |                 0.24 |                0.24 |
+| Locator::get / by hand: read of one member                  |                 58.6 |                57.8 |
 
 sum of what the measured operations produced: 13694672005203018667
 ```
@@ -251,32 +262,32 @@ Times are those of one operation; a repetition runs the operation as often as th
 | measurement                                                   | repetitions | operations |    median |   minimum | median per component |
 | ------------------------------------------------------------- | ----------: | ---------: | --------: | --------: | -------------------: |
 | nothing: two readings of the clock                            |        1001 |          1 |   27.0 ns |   25.0 ns |                      |
-| build the module: app()                                       |        1001 |          1 |  92.26 us |  84.97 us |             922.6 ns |
-| plan                                                          |        1001 |          1 |  94.49 us |  88.64 us |             944.9 ns |
-| thaw the plan of plan_static                                  |        1001 |          1 |  15.97 us |  14.52 us |             159.7 ns |
-| verify (120 pairs examined)                                   |        1001 |          1 |  85.27 us |  79.76 us |             852.7 ns |
-| produce                                                       |        1001 |          1 |  17.10 us |  13.92 us |             171.0 ns |
-| close                                                         |        1001 |          1 |   1.79 us |   1.59 us |              17.9 ns |
-| destroy the closed locator                                    |        1001 |          1 |  535.0 ns |  427.0 ns |              5.35 ns |
-| produce and destroy, again from one plan                      |        1001 |          1 |  10.36 us |  10.05 us |             103.6 ns |
-| by hand: construct                                            |        1001 |        100 |  150.5 ns |  142.8 ns |              1.51 ns |
+| build the module: app()                                       |        1001 |          1 |  61.99 us |  57.18 us |             620.0 ns |
+| plan                                                          |        1001 |          1 |  95.41 us |  89.01 us |             954.1 ns |
+| thaw the plan of plan_static                                  |        1001 |          1 |  21.68 us |  19.53 us |             216.8 ns |
+| verify (120 pairs examined)                                   |        1001 |          1 |  86.34 us |  80.08 us |             863.4 ns |
+| produce                                                       |        1001 |          1 |  18.55 us |  15.24 us |             185.5 ns |
+| close                                                         |        1001 |          1 |   1.25 us |   1.04 us |              12.5 ns |
+| destroy the closed locator                                    |        1001 |          1 |  422.0 ns |  320.0 ns |              4.22 ns |
+| produce and destroy, again from one plan                      |        1001 |          1 |  10.08 us |   9.89 us |             100.8 ns |
+| by hand: construct                                            |        1001 |        100 |  150.3 ns |  138.7 ns |              1.50 ns |
 | by hand: destroy                                              |        1001 |        100 |   32.4 ns |   32.2 ns |              0.32 ns |
-| Locator::get of one component                                 |        1001 |       8000 |   6.62 ns |   5.55 ns |                      |
+| Locator::get of one component                                 |        1001 |       8000 |   6.42 ns |   6.18 ns |                      |
 | by hand: read of one member                                   |        1001 |       8000 |   0.12 ns |   0.12 ns |                      |
-| whole, by hand: construct, destroy                            |        1001 |        100 |  168.8 ns |  162.7 ns |              1.69 ns |
-| whole, planned at run time: app(), plan, produce, destroy     |        1001 |          1 | 203.97 us | 191.54 us |              2.04 us |
-| whole, planned by the compiler: app(), thaw, produce, destroy |        1001 |          1 | 123.99 us | 116.70 us |              1.24 us |
+| whole, by hand: construct, destroy                            |        1001 |        100 |  160.6 ns |  153.6 ns |              1.61 ns |
+| whole, planned at run time: app(), plan, produce, destroy     |        1001 |          1 | 178.73 us | 162.57 us |              1.79 us |
+| whole, planned by the compiler: app(), thaw, produce, destroy |        1001 |          1 | 103.07 us |  95.30 us |              1.03 us |
 
 | comparison                                                  | ratio of the medians | ratio of the minima |
 | ----------------------------------------------------------- | -------------------: | ------------------: |
-| produce / by hand: construct                                |                113.6 |                97.4 |
-| close / by hand: destroy                                    |                 55.3 |                49.3 |
-| produce and destroy, again from one plan / whole, by hand   |                 61.4 |                61.8 |
-| whole, planned at run time / whole, by hand                 |               1208.5 |              1177.1 |
-| whole, planned by the compiler / whole, by hand             |                734.6 |               717.2 |
-| whole, planned by the compiler / whole, planned at run time |                 0.61 |                0.61 |
-| thaw / plan                                                 |                 0.17 |                0.16 |
-| Locator::get / by hand: read of one member                  |                 54.6 |                47.7 |
+| produce / by hand: construct                                |                123.4 |               109.9 |
+| close / by hand: destroy                                    |                 38.5 |                32.3 |
+| produce and destroy, again from one plan / whole, by hand   |                 62.8 |                64.4 |
+| whole, planned at run time / whole, by hand                 |               1113.0 |              1058.6 |
+| whole, planned by the compiler / whole, by hand             |                641.8 |               620.6 |
+| whole, planned by the compiler / whole, planned at run time |                 0.58 |                0.59 |
+| thaw / plan                                                 |                 0.23 |                0.22 |
+| Locator::get / by hand: read of one member                  |                 53.1 |                53.2 |
 
 sum of what the measured operations produced: 2793115542170223002
 ```
@@ -293,32 +304,32 @@ Times are those of one operation; a repetition runs the operation as often as th
 | measurement                                                   | repetitions | operations |    median |   minimum | median per component |
 | ------------------------------------------------------------- | ----------: | ---------: | --------: | --------: | -------------------: |
 | nothing: two readings of the clock                            |        1001 |          1 |   27.0 ns |   25.0 ns |                      |
-| build the module: app()                                       |        1001 |          1 |   1.46 ms |   1.39 ms |              1.46 us |
-| plan                                                          |        1001 |          1 | 887.81 us | 838.51 us |             887.8 ns |
-| thaw the plan of plan_static                                  |        1001 |          1 | 164.26 us | 154.78 us |             164.3 ns |
-| verify (1200 pairs examined)                                  |        1001 |          1 | 819.18 us | 775.69 us |             819.2 ns |
-| produce                                                       |        1001 |          1 | 259.95 us | 240.26 us |             259.9 ns |
-| close                                                         |        1001 |          1 |  38.51 us |  36.46 us |              38.5 ns |
-| destroy the closed locator                                    |        1001 |          1 |   2.64 us |   2.12 us |              2.64 ns |
-| produce and destroy, again from one plan                      |        1001 |          1 | 161.13 us | 150.94 us |             161.1 ns |
-| by hand: construct                                            |        1001 |         10 |   2.92 us |   2.92 us |              2.92 ns |
-| by hand: destroy                                              |        1001 |         10 |  219.8 ns |  217.3 ns |              0.22 ns |
-| Locator::get of one component                                 |        1001 |       8000 |   5.65 ns |   5.47 ns |                      |
+| build the module: app()                                       |        1001 |          1 |   1.17 ms |   1.08 ms |              1.17 us |
+| plan                                                          |        1001 |          1 | 877.97 us | 815.39 us |             878.0 ns |
+| thaw the plan of plan_static                                  |        1001 |          1 | 231.22 us | 184.65 us |             231.2 ns |
+| verify (1200 pairs examined)                                  |        1001 |          1 | 793.58 us | 742.20 us |             793.6 ns |
+| produce                                                       |        1001 |          1 | 249.64 us | 231.41 us |             249.6 ns |
+| close                                                         |        1001 |          1 |  34.24 us |  32.86 us |              34.2 ns |
+| destroy the closed locator                                    |        1001 |          1 |   1.99 us |   1.45 us |              1.99 ns |
+| produce and destroy, again from one plan                      |        1001 |          1 | 124.85 us | 117.32 us |             124.9 ns |
+| by hand: construct                                            |        1001 |         10 |   2.92 us |   2.91 us |              2.92 ns |
+| by hand: destroy                                              |        1001 |         10 |  218.0 ns |  216.0 ns |              0.22 ns |
+| Locator::get of one component                                 |        1001 |       8000 |   6.58 ns |   6.15 ns |                      |
 | by hand: read of one member                                   |        1001 |       8000 |   0.12 ns |   0.12 ns |                      |
-| whole, by hand: construct, destroy                            |        1001 |         10 |   3.89 us |   3.71 us |              3.89 ns |
-| whole, planned at run time: app(), plan, produce, destroy     |        1001 |          1 |   2.67 ms |   2.55 ms |              2.67 us |
-| whole, planned by the compiler: app(), thaw, produce, destroy |        1001 |          1 |   1.97 ms |   1.87 ms |              1.97 us |
+| whole, by hand: construct, destroy                            |        1001 |         10 |   4.01 us |   3.80 us |              4.01 ns |
+| whole, planned at run time: app(), plan, produce, destroy     |        1001 |          1 |   2.40 ms |   2.28 ms |              2.40 us |
+| whole, planned by the compiler: app(), thaw, produce, destroy |        1001 |          1 |   1.75 ms |   1.66 ms |              1.75 us |
 
 | comparison                                                  | ratio of the medians | ratio of the minima |
 | ----------------------------------------------------------- | -------------------: | ------------------: |
-| produce / by hand: construct                                |                 89.0 |                82.4 |
-| close / by hand: destroy                                    |                175.2 |               167.8 |
-| produce and destroy, again from one plan / whole, by hand   |                 41.4 |                40.7 |
-| whole, planned at run time / whole, by hand                 |                685.7 |               686.4 |
-| whole, planned by the compiler / whole, by hand             |                505.8 |               504.1 |
-| whole, planned by the compiler / whole, planned at run time |                 0.74 |                0.73 |
-| thaw / plan                                                 |                 0.19 |                0.18 |
-| Locator::get / by hand: read of one member                  |                 46.1 |                44.8 |
+| produce / by hand: construct                                |                 85.6 |                79.4 |
+| close / by hand: destroy                                    |                157.1 |               152.1 |
+| produce and destroy, again from one plan / whole, by hand   |                 31.1 |                30.9 |
+| whole, planned at run time / whole, by hand                 |                597.6 |               600.4 |
+| whole, planned by the compiler / whole, by hand             |                435.5 |               436.5 |
+| whole, planned by the compiler / whole, planned at run time |                 0.73 |                0.73 |
+| thaw / plan                                                 |                 0.26 |                0.23 |
+| Locator::get / by hand: read of one member                  |                 56.1 |                52.7 |
 
 sum of what the measured operations produced: 12728110685631476516
 ```
@@ -332,15 +343,15 @@ Times are those of one call; a repetition makes as many calls as the column says
 
 | measurement                                                    | repetitions | operations |  median | minimum | minimum / direct call | minimum / call through a pointer |
 | -------------------------------------------------------------- | ----------: | ---------: | ------: | ------: | --------------------: | -------------------------------: |
-| nothing: the loop, which reads one argument                    |        1001 |      10000 | 0.33 ns | 0.33 ns |                  0.50 |                             0.25 |
-| direct call, which the compiler may inline: add(left, right)   |        1001 |      10000 | 0.65 ns | 0.65 ns |                  1.00 |                             0.50 |
-| call through a pointer that the compiler cannot follow         |        1001 |      10000 | 1.62 ns | 1.29 ns |                  2.00 |                             1.00 |
-| functoid<&add>()                                               |        1001 |      10000 | 2.26 ns | 1.94 ns |                  2.99 |                             1.50 |
-| functoid(&add), a pointer to the function                      |        1001 |      10000 | 2.93 ns | 2.91 ns |                  4.48 |                             2.24 |
-| functoid(closure)                                              |        1001 |      10000 | 2.26 ns | 1.94 ns |                  2.99 |                             1.50 |
-| constructor<Sum>()                                             |        1001 |      10000 | 2.26 ns | 1.94 ns |                  2.99 |                             1.50 |
-| direct call and a second function: increment(add(left, right)) |        1001 |      10000 | 0.65 ns | 0.65 ns |                  1.00 |                             0.50 |
-| functoid<&add>().map(increment)                                |        1001 |      10000 | 3.55 ns | 3.55 ns |                  5.47 |                             2.74 |
+| nothing: the loop, which reads one argument                    |        1001 |      10000 | 0.32 ns | 0.32 ns |                  0.50 |                             0.25 |
+| direct call, which the compiler may inline: add(left, right)   |        1001 |      10000 | 0.63 ns | 0.63 ns |                  1.00 |                             0.50 |
+| call through a pointer that the compiler cannot follow         |        1001 |      10000 | 1.25 ns | 1.25 ns |                  1.99 |                             1.00 |
+| functoid<&add>()                                               |        1001 |      10000 | 1.88 ns | 1.88 ns |                  2.99 |                             1.50 |
+| functoid(&add), a pointer to the function                      |        1001 |      10000 | 2.82 ns | 2.81 ns |                  4.48 |                             2.25 |
+| functoid(closure)                                              |        1001 |      10000 | 1.88 ns | 1.88 ns |                  2.99 |                             1.50 |
+| constructor<Sum>()                                             |        1001 |      10000 | 1.88 ns | 1.88 ns |                  2.99 |                             1.50 |
+| direct call and a second function: increment(add(left, right)) |        1001 |      10000 | 0.63 ns | 0.63 ns |                  1.00 |                             0.50 |
+| functoid<&add>().map(increment)                                |        1001 |      10000 | 3.50 ns | 3.49 ns |                  5.56 |                             2.79 |
 
 sum of what the measured operations produced: 7463169160151029104
 ```
@@ -357,35 +368,58 @@ Verification: the time of one call of verify for the root.
 
 | arrangement  | axes | activations | bindings | pairs examined | verdict | repetitions |    median |   minimum |
 | ------------ | ---: | ----------: | -------: | -------------: | ------: | ----------: | --------: | --------: |
-| side by side |    8 |         256 |       17 |             25 |  passed |        1001 |   9.66 us |   9.21 us |
-| side by side |   16 |       65536 |       33 |             49 |  passed |        1001 |  17.67 us |  16.87 us |
-| side by side |   24 |    16777216 |       49 |             73 |  passed |        1001 |  25.35 us |  24.68 us |
-| chain        |    4 |          16 |        9 |             46 |  passed |        1001 |   8.67 us |   8.40 us |
-| chain        |    8 |         256 |       17 |            766 |  passed |        1001 | 109.49 us | 105.32 us |
-| chain        |   12 |        4096 |       25 |          12286 |  passed |        1001 |   9.40 ms |   8.77 ms |
-| chain        |   16 |       65536 |       33 |         196606 |  passed |           3 |    2.45 s |    2.40 s |
+| side by side |    8 |         256 |       17 |             25 |  passed |        1001 |   9.61 us |   9.08 us |
+| side by side |   16 |       65536 |       33 |             49 |  passed |        1001 |  18.12 us |  17.35 us |
+| side by side |   24 |    16777216 |       49 |             73 |  passed |        1001 |  25.84 us |  23.19 us |
+| chain        |    4 |          16 |        9 |             46 |  passed |        1001 |   8.76 us |   8.37 us |
+| chain        |    8 |         256 |       17 |            766 |  passed |        1001 | 111.70 us | 105.21 us |
+| chain        |   12 |        4096 |       25 |          12286 |  passed |        1001 |   9.41 ms |   8.72 ms |
+| chain        |   16 |       65536 |       33 |         196606 |  passed |           3 |    2.46 s |    2.44 s |
 
 Planning: the time of one call of plan under the first activation, and of one call under every activation,
 one after the other.
 
 | arrangement                    | axes | plans | repetitions |   median |  minimum | median per plan |
 | ------------------------------ | ---: | ----: | ----------: | -------: | -------: | --------------: |
-| side by side, one activation   |    8 |     1 |        1001 |  8.73 us |  8.47 us |         8.73 us |
-| side by side, every activation |    8 |   256 |          11 |  2.31 ms |  2.25 ms |         9.01 us |
-| side by side, one activation   |   16 |     1 |        1001 | 16.51 us | 16.00 us |        16.51 us |
-| side by side, every activation |   16 | 65536 |          11 |   1.09 s |   1.06 s |        16.63 us |
-| side by side, one activation   |   24 |     1 |        1001 | 22.87 us | 21.96 us |        22.87 us |
-| chain, one activation          |    4 |     1 |        1001 |  5.23 us |  5.08 us |         5.23 us |
-| chain, every activation        |    4 |    16 |          11 | 85.78 us | 84.90 us |         5.36 us |
-| chain, one activation          |    8 |     1 |        1001 |  9.40 us |  9.10 us |         9.40 us |
-| chain, every activation        |    8 |   256 |          11 |  2.43 ms |  2.38 ms |         9.49 us |
-| chain, one activation          |   12 |     1 |        1001 | 12.72 us | 12.45 us |        12.72 us |
-| chain, every activation        |   12 |  4096 |          11 | 53.98 ms | 53.04 ms |        13.18 us |
-| chain, one activation          |   16 |     1 |        1001 | 16.48 us | 15.82 us |        16.48 us |
-| chain, every activation        |   16 | 65536 |          11 |   1.16 s |   1.13 s |        17.77 us |
+| side by side, one activation   |    8 |     1 |        1001 |  8.53 us |  7.93 us |         8.53 us |
+| side by side, every activation |    8 |   256 |          11 |  2.22 ms |  2.21 ms |         8.68 us |
+| side by side, one activation   |   16 |     1 |        1001 | 16.28 us | 15.58 us |        16.28 us |
+| side by side, every activation |   16 | 65536 |          11 |   1.12 s |   1.07 s |        17.05 us |
+| side by side, one activation   |   24 |     1 |        1001 | 23.15 us | 22.14 us |        23.15 us |
+| chain, one activation          |    4 |     1 |        1001 |  5.28 us |  4.97 us |         5.28 us |
+| chain, every activation        |    4 |    16 |          11 | 96.22 us | 89.58 us |         6.01 us |
+| chain, one activation          |    8 |     1 |        1001 |  9.40 us |  8.99 us |         9.40 us |
+| chain, every activation        |    8 |   256 |          11 |  2.53 ms |  2.47 ms |         9.90 us |
+| chain, one activation          |   12 |     1 |        1001 | 12.67 us | 11.92 us |        12.67 us |
+| chain, every activation        |   12 |  4096 |          11 | 54.64 ms | 53.63 ms |        13.34 us |
+| chain, one activation          |   16 |     1 |        1001 | 17.38 us | 16.88 us |        17.38 us |
+| chain, every activation        |   16 | 65536 |          11 |   1.20 s |   1.18 s |        18.26 us |
 
 sum of what the measured operations produced: 39090918
 ```
+
+### Between the runs of the programs
+
+The tables above are those of the second of seven runs of every program. The first was in the
+minute before, begun with the load averages 62.60, 69.36, 66.96. The five later ones were made in
+turn with the programs of the comparison (see "Against the first measurement" below): from 22:25
+UTC (39.91, 60.32, 60.70) to 22:29 UTC (27.35, 39.38, 51.70), and the last three of
+`benchmark_axes` from 23:07 UTC (19.62, 23.58, 32.87) to 23:11 UTC (33.45, 30.95, 33.58). The
+tables have 77 rows and so 154 medians and minima. Seven of them differ by more than a third
+between two of the seven runs:
+
+| program | row | column | above | first run | five later runs |
+| --- | --- | --- | ---: | ---: | --- |
+| `benchmark_runtime_100` | produce and destroy, again from one plan | median | 10.08 us | 9.37 us | 9.63 us, 10.23 us, 9.44 us, 9.53 us, 15.40 us |
+| `benchmark_runtime_100` | by hand: construct | median | 150.3 ns | 136.3 ns | 146.0 ns, 146.7 ns, 145.2 ns, 145.2 ns, 233.4 ns |
+| `benchmark_runtime_100` | Locator::get of one component | median | 6.42 ns | 6.44 ns | 6.35 ns, 6.45 ns, 6.52 ns, 6.26 ns, 8.77 ns |
+| `benchmark_functoid` | `functoid<&add>()` | median | 1.88 ns | 3.46 ns | 1.94 ns, 1.88 ns, 1.88 ns, 1.94 ns, 1.94 ns |
+| `benchmark_functoid` | `functoid(&add)`, a pointer to the function | median | 2.82 ns | 5.30 ns | 2.91 ns, 2.82 ns, 2.82 ns, 2.91 ns, 2.91 ns |
+| `benchmark_functoid` | `functoid(&add)`, a pointer to the function | minimum | 2.81 ns | 4.55 ns | 2.76 ns, 2.81 ns, 2.80 ns, 2.87 ns, 2.81 ns |
+| `benchmark_axes` | chain, every activation, 4 axes | median | 96.22 us | 94.93 us | 91.33 us, 95.55 us, 90.39 us, 89.94 us, 140.91 us |
+
+Of the 147 others, 146 stay within a quarter and one within a third: the median of the call
+through a pointer, 1.25 to 1.66 ns.
 
 ### What `compile_time.sh` printed
 
@@ -393,19 +427,23 @@ What `environment.sh` printed before and after it:
 
 Before:
 
-- date: 2026-12-07 18:37 UTC
+- date: 2026-12-07 22:43 UTC
 - processor: Intel(R) Xeon(R) Platinum 8468; logical processors: 128
 - system: Linux 6.11.0, x86_64
-- load average (1, 5 and 15 minutes): 58.81, 56.88, 51.68
+- load average (1, 5 and 15 minutes): 51.10, 68.66, 62.63
 - compiler: g++ (GCC) 16.2.0
 
 After:
 
-- date: 2026-12-07 18:54 UTC
+- date: 2026-12-07 22:59 UTC
 - processor: Intel(R) Xeon(R) Platinum 8468; logical processors: 128
 - system: Linux 6.11.0, x86_64
-- load average (1, 5 and 15 minutes): 36.14, 38.55, 43.86
+- load average (1, 5 and 15 minutes): 27.61, 26.87, 39.48
 - compiler: g++ (GCC) 16.2.0
+
+In between, the load average of one minute, which the script notes after every compilation, was
+between 16.64 and 57.47. Of its 37 compilations, one has timed runs that differ by more than a
+third: the 8 axes took 4.60, 3.32 and 3.65 s.
 
 The script itself:
 
@@ -419,10 +457,10 @@ The library and the standard headers that it includes:
 
 | translation unit | median, s | minimum, s | peak memory, MiB | function and variable template specialisations | class template specialisations | template instantiation, s | constant expression evaluation, s |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| standard-headers | 0.77 | 0.77 | 160 | 11411 | 5338 | 0.17 | 0.02 |
-| library-header | 2.22 | 2.09 | 292 | 46863 | 12862 | 1.06 | 0.08 |
+| standard-headers | 0.75 | 0.74 | 160 | 11411 | 5338 | 0.17 | 0.02 |
+| library-header | 2.12 | 2.11 | 306 | 52375 | 14086 | 1.15 | 0.09 |
 
-Including the library costs 1.32 s (difference of the minima).
+Including the library costs 1.37 s (difference of the minima).
 
 An application of N components. Each translation unit has what the one before has, and one thing more:
 `classes` the classes, `functoids` every constructor read by reflection, `module` the module, `plan`
@@ -430,117 +468,157 @@ the module and `plan_static`, `verify` the module and `verify_static`:
 
 | components | translation unit | default limits suffice | median, s | minimum, s | peak memory, MiB | function and variable template specialisations | class template specialisations | template instantiation, s | constant expression evaluation, s |
 | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 10 | classes | yes | 2.26 | 2.23 | 291 | 46863 | 12862 | 1.08 | 0.08 |
-| 10 | functoids | yes | 2.57 | 2.48 | 312 | 47970 | 13061 | 1.18 | 0.30 |
-| 10 | module | yes | 3.19 | 2.99 | 327 | 54034 | 13989 | 1.52 | 0.43 |
-| 10 | plan | yes | 3.91 | 3.83 | 343 | 57496 | 14749 | 1.45 | 0.85 |
-| 10 | verify | yes | 3.48 | 3.36 | 313 | 54101 | 14011 | 1.44 | 0.77 |
-| 30 | classes | yes | 2.24 | 2.12 | 293 | 46863 | 12862 | 1.03 | 0.08 |
-| 30 | functoids | yes | 3.42 | 3.37 | 328 | 49279 | 13293 | 1.39 | 0.79 |
-| 30 | module | yes | 4.97 | 4.20 | 359 | 66783 | 15941 | 1.97 | 1.09 |
-| 30 | plan | yes | 6.32 | 6.11 | 470 | 67254 | 16024 | 1.97 | 2.58 |
-| 30 | verify | yes | 5.01 | 4.97 | 428 | 66850 | 15963 | 1.83 | 1.90 |
-| 60 | classes | yes | 2.20 | 2.13 | 293 | 46863 | 12862 | 1.03 | 0.08 |
-| 60 | functoids | yes | 4.11 | 4.02 | 320 | 51082 | 13632 | 1.38 | 1.31 |
-| 60 | module | yes | 5.67 | 5.53 | 454 | 81223 | 17843 | 2.28 | 2.07 |
-| 60 | plan | yes | 8.62 | 8.51 | 658 | 81694 | 17926 | 2.44 | 4.95 |
-| 60 | verify | yes | 7.74 | 7.66 | 577 | 81290 | 17865 | 2.20 | 3.64 |
-| 100 | classes | yes | 2.13 | 2.05 | 297 | 46863 | 12862 | 1.03 | 0.08 |
-| 100 | functoids | yes | 5.33 | 5.15 | 377 | 53498 | 14086 | 1.41 | 2.13 |
-| 100 | module | yes | 7.52 | 7.47 | 582 | 100489 | 20381 | 2.97 | 3.12 |
-| 100 | plan | no: 2^26 | 12.66 | 12.16 | 922 | 100960 | 20464 | 2.97 | 7.41 |
-| 100 | verify | yes | 10.58 | 10.49 | 781 | 100556 | 20403 | 2.98 | 5.86 |
+| 10 | classes | yes | 2.19 | 2.16 | 308 | 52375 | 14086 | 1.33 | 0.09 |
+| 10 | functoids | yes | 2.85 | 2.73 | 330 | 53510 | 14306 | 1.22 | 0.29 |
+| 10 | module | yes | 3.21 | 2.94 | 327 | 60012 | 15321 | 1.53 | 0.33 |
+| 10 | plan | yes | 3.63 | 3.59 | 356 | 64175 | 16273 | 1.66 | 0.69 |
+| 10 | verify | yes | 3.28 | 3.22 | 319 | 60079 | 15343 | 1.50 | 0.51 |
+| 30 | classes | yes | 2.20 | 2.16 | 308 | 52375 | 14086 | 1.22 | 0.09 |
+| 30 | functoids | yes | 3.72 | 3.55 | 329 | 54871 | 14560 | 1.30 | 0.82 |
+| 30 | module | yes | 4.40 | 3.93 | 360 | 73806 | 17478 | 1.89 | 0.73 |
+| 30 | plan | yes | 4.97 | 4.88 | 474 | 74564 | 17629 | 1.88 | 1.78 |
+| 30 | verify | yes | 4.32 | 4.28 | 417 | 73873 | 17500 | 1.77 | 1.19 |
+| 60 | classes | yes | 2.21 | 2.21 | 309 | 52375 | 14086 | 1.15 | 0.09 |
+| 60 | functoids | yes | 4.55 | 4.48 | 343 | 56815 | 14935 | 1.36 | 1.41 |
+| 60 | module | yes | 5.46 | 5.39 | 445 | 89287 | 19506 | 2.43 | 1.34 |
+| 60 | plan | yes | 7.99 | 7.69 | 649 | 90045 | 19657 | 2.82 | 3.55 |
+| 60 | verify | yes | 6.98 | 6.88 | 544 | 89354 | 19528 | 2.54 | 2.42 |
+| 100 | classes | yes | 2.09 | 2.08 | 313 | 52375 | 14086 | 1.15 | 0.09 |
+| 100 | functoids | yes | 5.71 | 5.53 | 409 | 59419 | 15437 | 1.48 | 2.46 |
+| 100 | module | yes | 6.76 | 6.53 | 558 | 109941 | 22212 | 2.87 | 1.94 |
+| 100 | plan | no: 2^26 | 10.67 | 10.19 | 895 | 110699 | 22363 | 2.98 | 5.21 |
+| 100 | verify | yes | 9.24 | 9.17 | 715 | 110008 | 22234 | 3.37 | 3.96 |
 
 The cost of each step in seconds, as differences of the minima above:
 
 | components | reflection: functoids - classes | lowering: module - functoids | planning: plan - module | verification: verify - module |
 | ---: | ---: | ---: | ---: | ---: |
-| 10 | 0.25 | 0.51 | 0.84 | 0.37 |
-| 30 | 1.25 | 0.83 | 1.91 | 0.77 |
-| 60 | 1.89 | 1.51 | 2.98 | 2.13 |
-| 100 | 3.10 | 2.32 | 4.69 | 3.02 |
+| 10 | 0.57 | 0.21 | 0.65 | 0.28 |
+| 30 | 1.39 | 0.38 | 0.95 | 0.35 |
+| 60 | 2.27 | 0.91 | 2.30 | 1.49 |
+| 100 | 3.45 | 1.00 | 3.66 | 2.64 |
 
 The same application as a program that prints the value of its root: wired by hand; planned and produced at
 run time (`program`); produced from a plan of `plan_static` (`program-static`):
 
 | components | program | default limits suffice | median, s | minimum, s | peak memory, MiB | object file, bytes | program, bytes | program without symbols, bytes |
 | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 10 | handwired | yes | 0.07 | 0.07 | 43 | 7416 | 17056 | 14528 |
-| 10 | program | yes | 10.27 | 9.79 | 439 | 505024 | 288264 | 240320 |
-| 10 | program-static | yes | 7.21 | 7.08 | 382 | 363256 | 204264 | 150208 |
+| 10 | handwired | yes | 0.08 | 0.07 | 43 | 7416 | 17056 | 14528 |
+| 10 | program | yes | 10.12 | 9.91 | 437 | 544752 | 305304 | 252512 |
+| 10 | program-static | yes | 8.45 | 7.37 | 402 | 420768 | 227976 | 166496 |
 | 30 | handwired | yes | 0.13 | 0.13 | 47 | 14888 | 17920 | 14528 |
-| 30 | program | yes | 14.55 | 14.11 | 480 | 877560 | 473696 | 380416 |
-| 30 | program-static | yes | 12.57 | 12.51 | 489 | 806616 | 426384 | 294400 |
-| 60 | handwired | yes | 0.27 | 0.26 | 54 | 26192 | 23256 | 18624 |
-| 60 | program | yes | 19.64 | 18.43 | 645 | 1345448 | 698176 | 545504 |
-| 60 | program-static | yes | 18.19 | 17.79 | 632 | 1390296 | 713256 | 475872 |
-| 100 | handwired | yes | 0.40 | 0.39 | 65 | 41680 | 33096 | 26816 |
-| 100 | program | yes | 25.74 | 25.67 | 737 | 2032264 | 1034864 | 797024 |
-| 100 | program-static | no: 2^26 | 27.07 | 26.98 | 867 | 2227680 | 1124312 | 735584 |
+| 30 | program | yes | 13.72 | 13.57 | 512 | 951072 | 498312 | 396704 |
+| 30 | program-static | yes | 11.96 | 11.96 | 516 | 925280 | 482528 | 335264 |
+| 60 | handwired | yes | 0.23 | 0.23 | 54 | 26192 | 23256 | 18624 |
+| 60 | program | yes | 21.04 | 20.82 | 654 | 1603968 | 801240 | 619136 |
+| 60 | program-static | yes | 20.41 | 18.91 | 642 | 1722776 | 869432 | 586368 |
+| 100 | handwired | yes | 0.42 | 0.41 | 64 | 41680 | 33096 | 26816 |
+| 100 | program | yes | 28.30 | 27.80 | 810 | 2477520 | 1210776 | 923904 |
+| 100 | program-static | no: 2^26 | 29.53 | 28.47 | 886 | 2797136 | 1400864 | 936192 |
 
 Modules of two-way axes that each concern one key, and `verify_static`:
 
 | axes | activations | default limits suffice | median, s | minimum, s | peak memory, MiB | constant expression evaluation, s |
 | ---: | ---: | --- | ---: | ---: | ---: | ---: |
-| 8 | 256 | yes | 3.68 | 3.68 | 360 | 0.88 |
-| 16 | 65536 | yes | 5.19 | 5.11 | 454 | 1.71 |
-| 24 | 16777216 | yes | 6.55 | 6.53 | 555 | 2.50 |
+| 8 | 256 | yes | 3.65 | 3.32 | 354 | 0.61 |
+| 16 | 65536 | yes | 4.36 | 4.24 | 439 | 0.83 |
+| 24 | 16777216 | yes | 5.30 | 5.18 | 525 | 1.20 |
+
+#### The other run of the script
+
+The script had run once before, from 21:55 UTC (load averages 48.99, 62.19, 64.60) to 22:13 UTC
+(71.28, 68.48, 62.12), with the load average of one minute between 22.17 and 83.81. Its tables
+have the same 254 numbers; 159 of them are not the same in both runs, and ten of those differ by
+more than a third:
+
+| table | row | column | above | the other run |
+| --- | --- | --- | ---: | ---: |
+| translation units | `functoids`, 30 components | constant expression evaluation, s | 0.82 | 1.25 |
+| translation units | `functoids`, 30 components | template instantiation, s | 1.30 | 2.09 |
+| steps | 10 components | reflection | 0.57 | 0.41 |
+| steps | 10 components | verification | 0.28 | 0.09 |
+| steps | 30 components | lowering | 0.38 | 0.82 |
+| programs | `program-static`, 100 components | median, s | 29.53 | 43.16 |
+| programs | `program-static`, 100 components | minimum, s | 28.47 | 42.84 |
+| axes | 24 axes | constant expression evaluation, s | 1.20 | 2.03 |
+| axes | 24 axes | median, s | 5.30 | 7.38 |
+| axes | 24 axes | minimum, s | 5.18 | 7.28 |
+
+- The three timed runs of `program-static` of 100 components took 43.16, 54.45 and 42.84 s in the
+  other run, at a load average of 83.81, and 28.47, 29.53 and 31.42 s above, at 35.68.
+- The steps are differences of two minima of two to five seconds each; at 10 and 30 components
+  the load moves a minimum by as much as a step is.
+- The columns of template instantiation and of constant expression evaluation are what the
+  compiler reported for one compilation, not a minimum of three.
+- No count of specialisations differs. Of the sizes, the object files and the programs of
+  `program-static`, and one object file of `program`, differ by 8 to 208 bytes. GCC names an array
+  that `std::define_static_string` or `std::define_static_array` made after its contents, one
+  character after the other, and some of the texts that the library keeps in such arrays contain
+  the path of the source file, which is in a new temporary directory at every run of the script.
+  Without symbols the programs have the same sizes in both runs.
 
 ### The three programs without optimisation
 
-A second run of the script, with other flags and for two sizes:
+The script with other flags and for two sizes:
 
 ```sh
 DICXX_BENCHMARK_FLAGS="-std=c++26 -freflection -O0" DICXX_BENCHMARK_SIZES="10 100" DICXX_BENCHMARK_AXES= \
     sh benchmarks/compile_time.sh
 ```
 
-It began on 2026-12-07 20:14 UTC with the load averages 30.24, 47.13, 58.50 and ended on 2026-12-07
-20:21 UTC with 43.87, 44.70, 52.80. Of what it printed, the table of the programs:
+It began on 2026-12-07 23:58 UTC with the load averages 23.76, 31.14, 36.33 and ended on 2026-12-08
+00:04 UTC with 23.65, 26.83, 32.49; in between, the load average of one minute, noted after every
+compilation, was between 16.89 and 34.19. None of the six compilations of the table below has timed
+runs that differ by more than a third. A run before it, from 22:13 UTC (71.28, 68.48, 62.12) to
+22:20 UTC (70.66, 58.78, 59.21) with the load average of one minute between 40.27 and 72.86, gave
+the times of the two programs of the library within 12% of those below, and 0.06 s for the
+hand-written program of 10 components. Of what it printed, the table of the programs:
 
 | components | program | default limits suffice | median, s | minimum, s | peak memory, MiB | object file, bytes | program, bytes | program without symbols, bytes |
 | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 10 | handwired | yes | 0.06 | 0.05 | 38 | 25880 | 19728 | 14528 |
-| 10 | program | yes | 5.45 | 5.07 | 397 | 2090064 | 883232 | 535240 |
-| 10 | program-static | yes | 4.58 | 4.50 | 347 | 1340872 | 571608 | 330440 |
-| 100 | handwired | yes | 0.28 | 0.27 | 55 | 232728 | 101456 | 67776 |
-| 100 | program | yes | 14.88 | 14.84 | 619 | 6519272 | 2645376 | 1538408 |
-| 100 | program-static | no: 2^26 | 18.88 | 17.93 | 816 | 6116432 | 2515280 | 1370472 |
+| 10 | handwired | yes | 0.05 | 0.05 | 38 | 25880 | 19728 | 14528 |
+| 10 | program | yes | 5.30 | 5.13 | 408 | 2159800 | 911048 | 551528 |
+| 10 | program-static | yes | 5.27 | 4.76 | 366 | 1451760 | 614464 | 354920 |
+| 100 | handwired | yes | 0.29 | 0.28 | 55 | 232728 | 101456 | 67776 |
+| 100 | program | yes | 14.18 | 13.95 | 658 | 7276568 | 2928000 | 1710344 |
+| 100 | program-static | no: 2^26 | 16.85 | 16.40 | 831 | 7006800 | 2886208 | 1599752 |
 
 ### An application of 1000 components in the compiler
 
-A third run of the script, for the size of the largest application, with two runs of every
-compilation, of which the table gives the lower as the median:
+The script for the size of the largest application, with two timed runs of every compilation, of
+which the table gives the lower as the median:
 
 ```sh
 DICXX_BENCHMARK_SIZES=1000 DICXX_BENCHMARK_RUNS=2 DICXX_BENCHMARK_AXES= sh benchmarks/compile_time.sh
 ```
 
-It began on 2026-12-07 20:23 UTC with the load averages 76.06, 56.60, 56.45 and ended on 2026-12-07
-21:25 UTC with 73.80, 69.06, 67.02. In between, the load average of one minute, read once a minute,
-was between 28.57 and 128.21. Its tables of the translation units, of the steps and of the programs:
+It began on 2026-12-07 22:59 UTC with the load averages 27.61, 26.87, 39.48 and ended on 2026-12-07
+23:55 UTC with 38.81, 33.98, 38.04; in between, the load average of one minute, noted after every
+compilation, was between 12.93 and 66.01. The two timed runs of a compilation differ by 7% at most.
+The run was made once; until 23:15 UTC two single processes of the comparison below ran beside it.
+Its tables of the translation units, of the steps and of the programs:
 
 | components | translation unit | default limits suffice | median, s | minimum, s | peak memory, MiB | function and variable template specialisations | class template specialisations | template instantiation, s | constant expression evaluation, s |
 | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1000 | classes | yes | 2.58 | 2.58 | 329 | 46863 | 12862 | 1.02 | 0.08 |
-| 1000 | functoids | no: 2^26 | 37.02 | 37.02 | 1630 | 108059 | 24327 | 5.36 | 23.82 |
-| 1000 | module | no: 2^27 | 62.13 | 62.13 | 3298 | 534200 | 77512 | 23.37 | 34.01 |
-| 1000 | plan | no: 2^29 | 124.32 | 124.32 | 6688 | 534671 | 77595 | 24.69 | 84.77 |
-| 1000 | verify | no: 2^28 | 98.77 | 98.77 | 5232 | 534267 | 77534 | 28.79 | 79.75 |
+| 1000 | classes | yes | 2.62 | 2.62 | 329 | 52375 | 14086 | 1.09 | 0.09 |
+| 1000 | functoids | yes | 37.49 | 37.49 | 1893 | 118168 | 26756 | 5.15 | 24.74 |
+| 1000 | module | no: 2^26 | 51.35 | 51.35 | 2838 | 574840 | 83121 | 23.64 | 22.01 |
+| 1000 | plan | no: 2^29 | 102.31 | 102.31 | 6091 | 575598 | 83272 | 24.63 | 60.75 |
+| 1000 | verify | no: 2^28 | 88.83 | 88.83 | 4328 | 574907 | 83143 | 29.38 | 50.64 |
 
 | components | reflection: functoids - classes | lowering: module - functoids | planning: plan - module | verification: verify - module |
 | ---: | ---: | ---: | ---: | ---: |
-| 1000 | 34.44 | 25.11 | 62.19 | 36.64 |
+| 1000 | 34.87 | 13.86 | 50.96 | 37.48 |
 
 | components | program | default limits suffice | median, s | minimum, s | peak memory, MiB | object file, bytes | program, bytes | program without symbols, bytes |
 | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1000 | handwired | yes | 37.07 | 37.07 | 621 | 672400 | 346848 | 256192 |
-| 1000 | program | yes | 238.74 | 238.74 | 4381 | 17664632 | 8675248 | 6462368 |
-| 1000 | program-static | no: 2^29 | 284.98 | 284.98 | 6099 | 21551984 | 10753800 | 6847392 |
+| 1000 | handwired | yes | 40.19 | 40.19 | 621 | 672400 | 346848 | 256192 |
+| 1000 | program | yes | 261.91 | 261.91 | 4649 | 22116968 | 10382000 | 7613248 |
+| 1000 | program-static | no: 2^29 | 296.25 | 296.25 | 5840 | 27072248 | 13252624 | 8510272 |
 
 `benchmark_runtime_1000` has the module of this application in ten translation units of 100
-components. One of them, compiled three times on 2026-12-07 20:21 UTC, with the load averages 43.87,
-44.70, 52.80 before and 76.06, 56.60, 56.45 after:
+components. One of them, compiled three times on 2026-12-08 00:04 UTC, with the load averages 23.65,
+26.83, 32.49 before and 19.17, 25.07, 31.45 after:
 
 ```sh
 sh benchmarks/generate.sh runtime application 1000 10
@@ -549,18 +627,61 @@ sh benchmarks/generate.sh runtime application 1000 10
 ```
 
 ```text
-22.78 s, 719744 KiB
-22.23 s, 720748 KiB
-24.38 s, 717948 KiB
+24.70 s, 738620 KiB
+24.24 s, 738780 KiB
+25.31 s, 736256 KiB
 ```
 
-Its object file has 1,830,296 bytes.
+Its object file has 2,281,376 bytes. Compiled three times before, on 2026-12-07 22:20 UTC with the
+load averages 70.66, 58.78, 59.21 before and 96.40, 68.14, 62.34 after, it took 25.37, 28.84 and
+29.94 s.
+
+### The library as first measured, in turn with the present one
+
+The first results of this file were measured with the library as it was at commit `5a62786`. To
+tell a change of the library from a change of the load, three things were done with the library of
+that commit and with the present one:
+
+- The five programs were built from both and run in turn, five times each. The runs of the present
+  ones are the five later runs named under "Between the runs of the programs", with their dates
+  and loads.
+- `library-header` and the seven translation units of 100 components were compiled against both in
+  turn, three times each, with `-std=c++26 -freflection -O2 -fconstexpr-ops-limit=67108864`: from
+  22:30 UTC (load averages 28.27, 37.17, 50.10) to 22:41 UTC (82.00, 80.21, 64.85). The load
+  average of one minute was between 24.86 and 43.30 during the first six and between 55.44 and
+  204.26 during `program` and `program-static`.
+- For four translation units of 100 components the smallest `-fconstexpr-ops-limit` with which
+  they compile was found, by halving an interval until it was narrower than 2%. It does not depend
+  on the load. Its upper end, in millions of operations, now and then: `functoids` 2.76 and 3.42,
+  `module` 6.48 and 12.75, `verify` 17.45 and 25.81, `plan` 36.00 and 42.26. The lower end of the
+  last is 35.47 now.
+
+The times of these runs are not given, so that this file has one set of tables; "Against the
+first measurement" below has their quotients.
 
 ## What the results show
 
 Every number in this section is taken from the tables above or computed from them; a quotient or a
-difference names the rows it comes from. They are the numbers of the run above and move with the
-load of the machine: of the two columns, the minimum is the steadier.
+difference names the rows it comes from. They are the numbers of the runs above and move with the
+load of the machine: of the two columns, the minimum is the steadier. The first paragraph is the
+exception: its quotients are those of the runs in turn, whose times are not given.
+
+### Against the first measurement
+
+The first results of this file are in its history. Against them, by the runs in turn with the
+library as it was (quotients of the medians of the programs and of the minima of the compilations,
+now over then): `thaw`, which now also compares the shape of the module with the one the plan was
+made from, takes 1.37 to 1.46 times as long; `Locator::get` 1.03 to 1.16 times; verifying and
+planning the modules of `benchmark_axes` 1.01 to 1.09 times in each of the 20 rows; in the
+compiler `functoids` 1.16, the library alone 1.10 and `program` 1.09 times. At 100 components the
+object file of `program` has 2,477,520 bytes where it had 2,032,264, and the program without
+symbols 923,904 where it had 797,024. `app()` takes 0.66 to 0.82 of its time, `close` 0.66 to 0.93
+and a whole assembly 0.84 to 0.88; in the compiler `module` takes 0.93, `plan` 0.91 and `verify`
+0.90. `plan`, `verify` and `produce` of the application are within 5% of what they were, and so is
+`program-static` in the compiler; a call through a functoid has the minimum it had, 1.88 ns.
+Counted in operations of constant evaluation, the module of 100 components costs 6.5 million where
+it cost 12.8, with `verify_static` 17.5 where it cost 25.8, and with `plan_static` 36.0 where it
+cost 42.3.
 
 ### Run time
 
@@ -568,130 +689,145 @@ The medians of the three sizes side by side, divided by the number of components
 
 | median per component | 10 components | 100 components | 1000 components |
 | --- | ---: | ---: | ---: |
-| build the module: app() | 574.0 ns | 922.6 ns | 1.46 us |
-| plan | 913.0 ns | 944.9 ns | 887.8 ns |
-| thaw the plan of plan_static | 156.1 ns | 159.7 ns | 164.3 ns |
-| verify | 815.7 ns | 852.7 ns | 819.2 ns |
-| produce | 116.9 ns | 171.0 ns | 259.9 ns |
-| close | 6.11 ns | 17.9 ns | 38.5 ns |
-| destroy the closed locator | 10.2 ns | 5.35 ns | 2.64 ns |
-| produce and destroy, again from one plan | 120.2 ns | 103.6 ns | 161.1 ns |
-| by hand: construct | 1.16 ns | 1.51 ns | 2.92 ns |
+| build the module: app() | 369.7 ns | 620.0 ns | 1.17 us |
+| plan | 891.4 ns | 954.1 ns | 878.0 ns |
+| thaw the plan of plan_static | 217.9 ns | 216.8 ns | 231.2 ns |
+| verify | 845.7 ns | 863.4 ns | 793.6 ns |
+| produce | 120.7 ns | 185.5 ns | 249.6 ns |
+| close | 4.75 ns | 12.5 ns | 34.2 ns |
+| destroy the closed locator | 9.78 ns | 4.22 ns | 1.99 ns |
+| produce and destroy, again from one plan | 121.8 ns | 100.8 ns | 124.9 ns |
+| by hand: construct | 1.16 ns | 1.50 ns | 2.92 ns |
 | by hand: destroy | 0.17 ns | 0.32 ns | 0.22 ns |
-| whole, by hand: construct, destroy | 1.32 ns | 1.69 ns | 3.89 ns |
-| whole, planned at run time: app(), plan, produce, destroy | 1.65 us | 2.04 us | 2.67 us |
-| whole, planned by the compiler: app(), thaw, produce, destroy | 901.5 ns | 1.24 us | 1.97 us |
+| whole, by hand: construct, destroy | 1.31 ns | 1.61 ns | 4.01 ns |
+| whole, planned at run time: app(), plan, produce, destroy | 1.44 us | 1.79 us | 2.40 us |
+| whole, planned by the compiler: app(), thaw, produce, destroy | 772.9 ns | 1.03 us | 1.75 us |
 
 - **Planning, thawing and verification** cost the same per component at 10, 100 and 1000
-  components, within 7%: 888 to 945 ns for `plan`, 156 to 164 ns for `thaw`, 816 to 853 ns for
-  `verify`. Thawing the plan of `plan_static` takes 0.17 to 0.19 of the time of planning.
+  components, within 9%: 878 to 954 ns for `plan`, 217 to 231 ns for `thaw`, 794 to 863 ns for
+  `verify`. Thawing the plan of `plan_static` takes 0.23 to 0.26 of the time of planning.
 - **Building the module, producing and closing** cost more per component in the larger
-  application: `app()` 574 ns, 923 ns and 1.46 us; `produce` 117, 171 and 260 ns; `close` 6.1, 17.9
-  and 38.5 ns. Produced again and again from one plan, without the other phases in between, a
-  component costs 120, 104 and 161 ns to produce and destroy.
+  application: `app()` 370 ns, 620 ns and 1.17 us; `produce` 121, 186 and 250 ns; `close` 4.8, 12.5
+  and 34.2 ns. Produced again and again from one plan, without the other phases in between, a
+  component costs 122, 101 and 125 ns to produce and destroy.
 - **Against the hand-written code**, which constructs a component in 1.2 to 2.9 ns, `produce` takes
-  101, 114 and 89 times as long (ratios of the medians), and `close` 35, 55 and 175 times as long
+  104, 123 and 86 times as long (ratios of the medians), and `close` 28, 39 and 157 times as long
   as the destructors, which take 0.17 to 0.32 ns per component.
-- **A whole assembly** takes 16.45 us, 203.97 us and 2.67 ms when it is planned at run time: 1251,
-  1209 and 686 times the 13.2 ns, 168.8 ns and 3.89 us of the hand-written one. Of that time
-  `app()` is 35%, 45% and 55% and `plan` 56%, 46% and 33% (the rows "build the module" and "plan"
-  over the row "whole, planned at run time"); producing, closing and destroying are 8% to 11%.
-- **With the plan of the compiler** the whole assembly takes 9.02 us, 123.99 us and 1.97 ms: 0.55,
-  0.61 and 0.74 of the time with a plan made at run time. `app()` is then 64%, 74% and 74% of it:
-  the module is still built when the program runs, because the plan is joined with it.
-- **`Locator::get`** takes 5.65 to 6.62 ns at all three sizes; reading a member of the hand-written
-  class takes 0.12 ns.
+- **A whole assembly** takes 14.44 us, 178.73 us and 2.40 ms when it is planned at run time: 1100,
+  1113 and 598 times the 13.1 ns, 160.6 ns and 4.01 us of the hand-written one. Of that time
+  `app()` is 26%, 35% and 49% and `plan` 62%, 53% and 37% (the rows "build the module" and "plan"
+  over the row "whole, planned at run time"); producing, closing and destroying are 9% to 12%.
+- **With the plan of the compiler** the whole assembly takes 7.73 us, 103.07 us and 1.75 ms: 0.54,
+  0.58 and 0.73 of the time with a plan made at run time. `app()` is then 48%, 60% and 67% of it
+  and `thaw` 28%, 21% and 13%: the module is still built when the program runs, because the plan
+  is joined with it.
+- **`Locator::get`** takes 6.42 to 7.11 ns at the three sizes; reading a member of the
+  hand-written class takes 0.12 ns.
 
 ### A call through a functoid
 
-By the minima: 1.94 ns through `functoid<&add>()`, through a functoid of a closure and through
-`constructor<Sum>()`; 2.91 ns through `functoid(&add)`, which holds the pointer to the function;
-3.55 ns through `functoid<&add>().map(increment)`. The direct call, which the compiler inlines,
-takes 0.65 ns, and a call through a pointer that it cannot follow 1.29 ns. A call through a
+By the minima: 1.88 ns through `functoid<&add>()`, through a functoid of a closure and through
+`constructor<Sum>()`; 2.81 ns through `functoid(&add)`, which holds the pointer to the function;
+3.49 ns through `functoid<&add>().map(increment)`. The direct call, which the compiler inlines,
+takes 0.63 ns, and a call through a pointer that it cannot follow 1.25 ns. A call through a
 functoid is thus 3.0 times the direct call and 1.5 times the call through a pointer; the loop
-alone takes 0.33 ns.
+alone takes 0.32 ns. Two of these rows are among those that moved: in the first of the seven runs
+`functoid<&add>()` and `functoid(&add)` took 3.46 and 5.30 ns by the median, and in the six others
+what the table has, within 4%.
 
-### Many axes
+### Many axes, side by side
 
-- **Side by side.** For 8, 16 and 24 axes verification examined 25, 49 and 73 pairs of a key and a
-  partial activation, 3n + 1 for n axes, in 9.66, 17.67 and 25.35 us, while the number of
-  activations went from 256 to 16,777,216. Planning under every activation, one after the other,
-  took 2.31 ms for 8 axes and 1.09 s for 16; for 24 axes it was not run: at the 22.87 us of one
-  plan, 16,777,216 plans are 384 s, which is a product and not a measurement.
-- **In a chain.** For 4, 8, 12 and 16 axes verification examined 46, 766, 12,286 and 196,606
-  pairs, 3 * 2^n - 2 for n axes, in 8.67 us, 109.49 us, 9.40 ms and 2.45 s. From 12 to 16 axes
-  the pairs grew 16 times and the time 261 times. At 16 axes verification took 2.1 times as long
-  as planning under each of the 65,536 activations (1.16 s). Longer chains were not run. The
-  budget of verification, 4,000,000 pairs by default, was not reached: the chain of 16 axes used
-  196,606.
+For 8, 16 and 24 axes verification examined 25, 49 and 73 pairs of a key and a partial
+activation, 3n + 1 for n axes, in 9.61, 18.12 and 25.84 us, while the number of activations went
+from 256 to 16,777,216. Planning under every activation, one after the other, took 2.22 ms for 8
+axes and 1.12 s for 16; for 24 axes it was not run: at the 23.15 us of one plan, 16,777,216 plans
+are 388 s, which is a product and not a measurement.
 
-  Both bindings of a key need the next key, each under its own choice. `solver/verify.hpp` keeps
-  the two partial activations apart at the next key instead of joining them into the one that both
-  cover, so their number doubles with every key of the chain; and `Verifier::add` compares every
-  new partial activation of a key with all that the key has, so the time grows with the square of
-  their number. `internal/solver/verify.go` of Gore, which this file transcribes, reads the same in
-  both respects; it was not run. `docs/design-decisions.md` names the limit; these are its numbers
-  for a chain.
+### A known property: axes in a chain
+
+For 4, 8, 12 and 16 axes in a chain verification examined 46, 766, 12,286 and 196,606 pairs,
+3 * 2^n - 2 for n axes, in 8.76 us, 111.70 us, 9.41 ms and 2.46 s. From 12 to 16 axes the pairs
+grew 16 times and the time 261 times. At 16 axes verification took twice as long as planning
+under each of the 65,536 activations (1.20 s). Longer chains were not run. The budget of pairs,
+4,000,000 by default, was not reached: the chain of 16 axes used 196,606.
+
+Both bindings of a key need the next key, each under its own choice. `solver/verify.hpp` keeps the
+two partial activations apart at the next key instead of joining them into the one that both
+cover, so their number doubles with every key of the chain; and `Verifier::add` compares every new
+partial activation of a key with all that the key has, so the time grows with the square of their
+number. That these two are the causes is read from the source, not measured.
+`internal/solver/verify.go` of Gore, of which that file is a transcription, reads the same in both
+respects; it was not run. `docs/design-decisions.md` names the limit, and these are its numbers
+for a chain. The library is as it was in this respect: in the runs in turn, the chain of 16 axes
+took 2.47 s with the present library and 2.45 s with the one first measured (medians of five
+runs).
 
 ### In the compiler
 
-- **Including the library** costs 1.32 s and 132 MiB over the standard headers that it includes
-  (2.09 s against 0.77 s, 292 MiB against 160 MiB), and 35,452 more specialisations of function and
-  variable templates (46,863 against 11,411).
-- **Per component.** From 10 to 100 components the steps grew by 2.85 s (reflection), 1.81 s
-  (lowering), 3.85 s (planning) and 2.65 s (verification): 32, 20, 43 and 29 ms per component (the
-  table of differences, its last row minus its first, over 90). A component added 516
-  specialisations of function and variable templates and 71 of class templates to `module`
-  (100,489 against 54,034 and 20,381 against 13,989, over 90); 61 and 11 of them are those of
-  `functoids`.
+- **Including the library** costs 1.37 s and 146 MiB over the standard headers that it includes
+  (2.11 s against 0.74 s, 306 MiB against 160 MiB), and 40,964 more specialisations of function and
+  variable templates (52,375 against 11,411). The other run of the script gives 1.46 s.
+- **Per component.** From 10 to 100 components the steps grew by 2.88 s (reflection), 0.79 s
+  (lowering), 3.01 s (planning) and 2.36 s (verification): 32, 9, 33 and 26 ms per component (the
+  table of differences, its last row minus its first, over 90). The other run of the script gives
+  34, 12, 37 and 22 ms. A component added 555 specialisations of function and variable templates
+  and 77 of class templates to `module` (109,941 against 60,012 and 22,212 against 15,321, over
+  90); 66 and 13 of them are those of `functoids`.
 - **The limits of constant evaluation.** With the limits that GCC sets, `verify_static` compiled
   at every size up to 100 components, and `plan_static` up to 60. At 100 components `plan_static`
-  needed `-fconstexpr-ops-limit=67108864` (2^26). The peak memory at 100 components was 922 MiB
-  with `plan_static` and 781 MiB with `verify_static`, against 297 MiB for the classes alone.
-- **A program that builds its module at run time** compiled in 25.67 s with 737 MiB at 100
-  components; the hand-written one in 0.39 s with 65 MiB: 66 and 11 times. Its object file has
-  2,032,264 bytes against 41,680 (49 times), the program 1,034,864 against 33,096 (31 times), and
-  without symbols 797,024 against 26,816 (30 times). From 10 to 100 components the program of the
-  library grew by 0.18 s of compilation, 16,969 bytes of object file and 6,186 bytes of program
+  needed `-fconstexpr-ops-limit=67108864` (2^26), the next power of two: by the search of the
+  comparison it compiles with 36.00 million operations, 7% more than the 33,554,432 of the
+  default, and not with 35.47 million; `verify_static` compiles with 17.45 million. The peak
+  memory at 100 components was 895 MiB with `plan_static` and 715 MiB with `verify_static`,
+  against 313 MiB for the classes alone.
+- **A program that builds its module at run time** compiled in 27.80 s with 810 MiB at 100
+  components; the hand-written one in 0.41 s with 64 MiB: 68 and 13 times. Its object file has
+  2,477,520 bytes against 41,680 (59 times), the program 1,210,776 against 33,096 (37 times), and
+  without symbols 923,904 against 26,816 (34 times). From 10 to 100 components the program of the
+  library grew by 0.20 s of compilation, 21,475 bytes of object file and 7,460 bytes of program
   without symbols per component; the hand-written one by 0.004 s, 381 bytes and 137 bytes.
 - **With the plan of the compiler** the program without symbols is smaller than with a plan made at
-  run time up to 100 components, 735,584 bytes against 797,024 at 100 and 150,208 against 240,320
-  at 10, and larger at 1000 components, 6,847,392 against 6,462,368. Its object file is larger
-  from 60 components on (2,227,680 against 2,032,264 bytes at 100).
+  run time up to 60 components, 166,496 bytes against 252,512 at 10 and 586,368 against 619,136 at
+  60, and larger from 100 on: 936,192 against 923,904 at 100, and 8,510,272 against 7,613,248 at
+  1000. Its object file is larger from 60 components on (2,797,136 against 2,477,520 bytes at
+  100). At 100 components it compiled in 28.47 s, against the 27.80 s of the program that plans at
+  run time; in the other run of the script in 42.84 s against 30.99 s.
 - **Many axes.** `verify_static` for 8, 16 and 24 axes side by side compiled within the default
-  limits in 3.68, 5.11 and 6.53 s (minima), of which the compiler gave 0.88, 1.71 and 2.50 s to
-  constant evaluation: 0.10 s per axis, while the activations went from 256 to 16,777,216.
-- **Without optimisation** the program that builds its module at run time compiled in 14.84 s at
-  100 components and in 5.07 s at 10 (minima), against 25.67 s and 9.79 s with `-O2`: 0.11 s
-  instead of 0.18 s per component. Its object file has 6,519,272 bytes at 100 components, against
-  2,032,264 with `-O2`. The hand-written program compiled in 0.27 s.
-- **1000 components.** With the limits that GCC sets none of the four translation units compiled:
-  reading the constructors needed 2^26 operations, building the module 2^27, `verify_static` 2^28
-  and `plan_static` 2^29. They took 37.02, 62.13, 98.77 and 124.32 s, with peaks of memory of
-  1,630, 3,298, 5,232 and 6,688 MiB. Per component the steps cost 34 ms (reflection), 25 ms
-  (lowering), 62 ms (planning) and 37 ms (verification), against the 32, 20, 43 and 29 ms between
+  limits in 3.32, 4.24 and 5.18 s (minima), of which the compiler gave 0.61, 0.83 and 1.20 s to
+  constant evaluation, while the activations went from 256 to 16,777,216. The other run of the
+  script gives 4.08, 5.06 and 7.28 s, and 0.56, 0.94 and 2.03 s to constant evaluation: by the one
+  run an axis costs 0.04 s of constant evaluation, by the other 0.09 s.
+- **Without optimisation** the program that builds its module at run time compiled in 13.95 s at
+  100 components and in 5.13 s at 10 (minima), against 27.80 s and 9.91 s with `-O2`: 0.10 s
+  instead of 0.20 s per component. Its object file has 7,276,568 bytes at 100 components, against
+  2,477,520 with `-O2`. The hand-written program compiled in 0.28 s.
+- **1000 components.** Reading the constructors of 1000 components stayed within the limits that
+  GCC sets; building the module needed 2^26 operations, `verify_static` 2^28 and `plan_static`
+  2^29. The four translation units took 37.49, 51.35, 88.83 and 102.31 s, with peaks of memory of
+  1,893, 2,838, 4,328 and 6,091 MiB. Per component the steps cost 35 ms (reflection), 14 ms
+  (lowering), 51 ms (planning) and 37 ms (verification), against the 32, 9, 33 and 26 ms between
   10 and 100 components.
 - **The programs of 1000 components.** The program that builds its module at run time, one
-  translation unit, compiled in 238.74 s with 4,381 MiB. Its object file has 17,664,632 bytes:
-  between 100 and 1000 components it grew by 17,369 bytes per component, between 10 and 100 by
-  16,969. The hand-written program compiled in 37.07 s: 95 times the 0.39 s of 100 components, for
+  translation unit, compiled in 261.91 s with 4,649 MiB. Its object file has 22,116,968 bytes:
+  between 100 and 1000 components it grew by 21,822 bytes per component, between 10 and 100 by
+  21,475. The hand-written program compiled in 40.19 s: 98 times the 0.41 s of 100 components, for
   ten times the components. One of the ten translation units in which `benchmark_runtime_1000`
-  has the module compiled in 22.23 s (the minimum of three) with 704 MiB at most.
+  has the module compiled in 24.24 s (the minimum of three) with 721 MiB at most.
 
 ### Incremental builds
 
 No build was measured before and after a change; the tables give what a change costs. A
-translation unit that includes the library pays the 1.32 s of the header at every compilation. A
+translation unit that includes the library pays the 1.37 s of the header at every compilation. A
 translation unit that defines a module is compiled again when the header of one of its components
-changes: that is the row `program`, 25.67 s at 100 components with `-O2` and 14.84 s with `-O0`,
-and a `verify_static` in it adds the difference "verification", 3.02 s. A module of 1000 components
-in one translation unit is 238.74 s; one of ten translation units of 100 components, which is
-what `module(part, part, ...)` joins at run time, is 22.23 s.
+changes: that is the row `program`, 27.80 s at 100 components with `-O2` and 13.95 s with `-O0`,
+and a `verify_static` in it adds the difference "verification", 2.64 s. A module of 1000 components
+in one translation unit is 261.91 s; one of ten translation units of 100 components, which is
+what `module(part, part, ...)` joins at run time, is 24.24 s.
 
 ## What the results do not show
 
-- Another machine, another compiler or other flags. One run of each program on a machine that
-  others used; no processor was reserved and no process was bound to one.
+- Another machine, another compiler or other flags. No processor was reserved and no process was
+  bound to one.
 - The cost of what components do. A component here costs 1.2 to 2.9 ns to construct by hand, and
   the ratios above are ratios to that. The benchmarks do not vary what a constructor does.
 - The first use. Every table gives the median and the minimum of 1001 repetitions in one process;
@@ -701,62 +837,3 @@ what `module(part, part, ...)` joins at run time, is 22.23 s.
   more than one thread: the application has none of them.
 - Compilation with debugging information. Of the run without optimisation only the table of the
   programs is given.
-
-## Open
-
-**With AddressSanitizer, a program does not link when two of its translation units use one
-enumeration as an axis.** `benchmark_runtime_10`, `_100` and `_1000` are such programs, so
-`CMakeLists.txt` leaves them out when `DICXX_SANITIZE` is set. `benchmark_functoid` and
-`benchmark_axes` are built then and ran without a report of the sanitizers; so did
-`benchmark_runtime_10` and `_100` when each was compiled by hand as one translation unit. From the
-root of the repository:
-
-```sh
-cat >axis.hpp <<'END'
-#include "dicxx/dicxx.hpp"
-enum class Mode { test, prod };
-dicxx::Choice other();
-END
-cat >one.cpp <<'END'
-#include "axis.hpp"
-int main() { return dicxx::Choice(Mode::prod) == other() ? 0 : 1; }
-END
-cat >two.cpp <<'END'
-#include "axis.hpp"
-dicxx::Choice other() { return dicxx::Choice(Mode::prod); }
-END
-c++ -std=c++26 -freflection -Iinclude -fsanitize=address -c one.cpp two.cpp
-c++ -fsanitize=address one.o two.o
-```
-
-```text
-`.data.rel.local..Lsrc_loc3' referenced in section `.data.rel.local' of two.o: defined in discarded section `.data.rel.local..Lsrc_loc3[_ZN5dicxx6detail15axis_descriptorI4ModeEE]' of two.o
-collect2: error: ld returned 1 exit status
-```
-
-Without `-fsanitize=address` the program links and returns 0; `-fsanitize=undefined` alone links
-too. The assembly of `two.cpp` shows the cause: `detail::axis_descriptor<Mode>` holds a
-`std::source_location`, GCC 16.2.0 puts the record behind it (`.Lsrc_loc3`) into the COMDAT group
-of the variable, and with AddressSanitizer it also lists that record among the instrumented
-globals of the object (`.LASAN0`, outside the group). The linker keeps the group of one object and
-drops that of the other, whose list then refers to nothing. The library is not needed for it:
-
-```sh
-cat >where.hpp <<'END'
-#include <source_location>
-template <class T> inline constexpr std::source_location where = std::source_location::current();
-const std::source_location* other();
-END
-cat >three.cpp <<'END'
-#include "where.hpp"
-int main() { return &where<int> == other() ? 0 : 1; }
-END
-cat >four.cpp <<'END'
-#include "where.hpp"
-const std::source_location* other() { return &where<int>; }
-END
-c++ -std=c++26 -fsanitize=address -c three.cpp four.cpp
-c++ -fsanitize=address three.o four.o
-```
-
-It fails in the same way, with `.Lsrc_loc0` and `_Z5whereIiE` in the place of the names above.
