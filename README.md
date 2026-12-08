@@ -38,7 +38,9 @@ has established is that none of them is broken.
 
 #include "dicxx/dicxx.hpp"
 
-// The application. Its types and constructors do not refer to the library.
+// The application. A class that the library constructs says with the member alias dicxx_inject
+// which constructor receives components: without static reflection the library reads no
+// constructor that is not declared to it. With static reflection the alias is optional.
 
 struct Repository {
     virtual ~Repository() = default;
@@ -52,6 +54,8 @@ struct Config {
 // Postgres holds a connection for as long as it lives.
 class Postgres : public Repository {
   public:
+    using dicxx_inject = void(const Config&);
+
     explicit Postgres(const Config& config) : dsn_(config.dsn) { std::println("connect to {}", dsn_); }
     ~Postgres() override { std::println("disconnect from {}", dsn_); }
     std::string describe() const override { return "postgres at " + dsn_; }
@@ -62,11 +66,15 @@ class Postgres : public Repository {
 
 class InMemory : public Repository {
   public:
+    using dicxx_inject = void();
+
     std::string describe() const override { return "memory"; }
 };
 
 class Service {
   public:
+    using dicxx_inject = void(Repository&);
+
     explicit Service(Repository& repository) : repository_(repository) {}
     void serve() const { std::println("serving from {}", repository_.describe()); }
 
@@ -132,7 +140,7 @@ verification failed: 1 failure, 0 unused bindings
 missing binding: Config
     path: Service -> Repository -> Config
     needed by:
-        make Repository {repo:prod} := Postgres(Config) -> Postgres (quickstart/main.cpp:55)
+        make Repository {repo:prod} := Postgres(Config) -> Postgres (quickstart/main.cpp:63)
     under: repo:prod
     counterexample: repo:prod
 verification passed: every permitted activation gives a plan (5 pairs of a key and a partial activation examined)

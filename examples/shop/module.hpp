@@ -30,6 +30,8 @@ constexpr auto dicxx_axis(Scene) { return dicxx::AxisDeclaration<Scene>().named(
 // Server is the root of the application: it handles requests and reports health.
 class Server {
   public:
+    using dicxx_inject = void(dicxx::Subcontext<OrderHandler>&, const dicxx::Set<HealthCheck>&);
+
     Server(dicxx::Subcontext<OrderHandler>& handlers, const dicxx::Set<HealthCheck>& checks)
         : handlers_(handlers), checks_(checks) {}
 
