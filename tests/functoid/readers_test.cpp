@@ -9,6 +9,7 @@
 #include "support/testing.hpp"
 
 #include <any>
+#include <concepts>
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
@@ -16,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -209,6 +211,59 @@ struct Inheriting : BaseOfInheriting {
     using BaseOfInheriting::BaseOfInheriting;
 };
 
+// ---- a constructor beside a constructor template with the same number of parameters ----
+
+// Found by review: a template that asks what its argument converts to was read as the constructor.
+// The argument with which the reader tries the class converts to anything, so it met the
+// constraint, the template took it, and the conversion that the constraint had tried was read as
+// the type of a parameter: "BesideConvertibleToInt(int)".
+struct BesideConvertibleToInt {
+    explicit BesideConvertibleToInt(Config& config) : port(config.port) {}
+    template <std::convertible_to<int> Number> explicit BesideConvertibleToInt(Number&& number) : port(static_cast<int>(number)) {}
+    int port;
+};
+// the other forms of such a constraint; every class has the constructor (Config&)
+#define DICXX_TEST_BESIDE_A_TEMPLATE(Name, ...)                         \
+    struct Name {                                                        \
+        explicit Name(Config& config) : port(config.port) {}             \
+        __VA_ARGS__                                                      \
+        int port = -1;                                                   \
+    }
+DICXX_TEST_BESIDE_A_TEMPLATE(BesideConvertibleToDouble, template <std::convertible_to<double> X> explicit BesideConvertibleToDouble(X&&) {});
+DICXX_TEST_BESIDE_A_TEMPLATE(BesideConvertibleToReference, template <std::convertible_to<Logger&> X> explicit BesideConvertibleToReference(X&&) {});
+DICXX_TEST_BESIDE_A_TEMPLATE(BesideConvertibleToConstReference,
+                             template <std::convertible_to<const Logger&> X> explicit BesideConvertibleToConstReference(X&&) {});
+DICXX_TEST_BESIDE_A_TEMPLATE(BesideConstructiblePointer,
+                             template <class X> requires std::constructible_from<Logger*, X> explicit BesideConstructiblePointer(X&&) {});
+DICXX_TEST_BESIDE_A_TEMPLATE(BesideEnableIf,
+                             template <class X, class = std::enable_if_t<std::is_convertible_v<X, long>>> explicit BesideEnableIf(X&&) {});
+DICXX_TEST_BESIDE_A_TEMPLATE(BesideConvertibleByValue, template <std::convertible_to<int> X> explicit BesideConvertibleByValue(X) {});
+// a constraint that the class writes itself, and one after the parameters
+DICXX_TEST_BESIDE_A_TEMPLATE(BesideOwnRequirement,
+                             template <class X> requires requires(X&& x) { int(static_cast<X&&>(x)); } explicit BesideOwnRequirement(X&&) {});
+DICXX_TEST_BESIDE_A_TEMPLATE(BesideTrailingRequirement,
+                             template <class X> explicit BesideTrailingRequirement(X&&) requires std::is_convertible_v<X, int> {});
+// a default template argument that converts
+DICXX_TEST_BESIDE_A_TEMPLATE(BesideDefaultTemplateArgument,
+                             template <class X, int = sizeof(int(std::declval<X>()))> explicit BesideDefaultTemplateArgument(X&&) {});
+#undef DICXX_TEST_BESIDE_A_TEMPLATE
+// the constructor takes a reference to const, and the template asks for the same type without
+struct ConstReferenceBesideATemplate {
+    explicit ConstReferenceBesideATemplate(const Config& config) : port(config.port) {}
+    template <std::convertible_to<Config&> X> explicit ConstReferenceBesideATemplate(X&&) {}
+    int port = -1;
+};
+// such a template alone: the class has no constructor to read
+struct OnlyAConvertibleTemplate {
+    template <std::convertible_to<int> Number> explicit OnlyAConvertibleTemplate(Number&&) {}
+};
+// a template that refuses what converts: it takes the argument of the reader as it is
+struct TemplateOfWhatDoesNotConvert {
+    template <class X>
+        requires(!std::convertible_to<X, std::string>)
+    explicit TemplateOfWhatDoesNotConvert(X&&) {}
+};
+
 // ---- parameters that are taken by value ----
 
 struct ByValue {
@@ -224,6 +279,12 @@ struct ByStandardValues {
                      std::shared_ptr<Config> shared, int number)
         : size(text.size() + view.size() + numbers.size() + static_cast<std::size_t>(function() + shared->port + number)) {}
     std::size_t size;
+};
+// types with a constructor template of their own, which asks what its argument converts to
+struct ByOptionalAndVariant {
+    ByOptionalAndVariant(std::optional<int> number, std::variant<int, std::string> either)
+        : sum(number.value_or(0) + static_cast<int>(either.index())) {}
+    int sum;
 };
 struct ByRvalue {
     explicit ByRvalue(Config&& config) : port(config.port) {}
@@ -241,14 +302,8 @@ struct MoveOnlyByValue {
 struct UniqueByValue {
     explicit UniqueByValue(std::unique_ptr<Config>) {}
 };
-struct OptionalByValue {
-    explicit OptionalByValue(std::optional<int>) {}
-};
 struct AnyByValue {
     explicit AnyByValue(std::any) {}
-};
-struct VariantByValue {
-    explicit VariantByValue(std::variant<int, std::string>) {}
 };
 struct SameNumberOfParameters {
     explicit SameNumberOfParameters(Config&) {}
@@ -495,10 +550,31 @@ static_assert(read_as<app::NoDeclaredConstructor>);
 static_assert(read_as<app::WithCopyAndMove, app::Config&>);
 static_assert(read_as<app::Unmovable, app::Pinned&>);
 static_assert(read_as<app::Sixteen, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&, int&>);
-// a constructor that is deleted, private, or a template is left aside, as with reflection
+// a constructor that is deleted or private is left aside, as with reflection, and so is a
+// constructor template that takes another number of arguments than the constructor
 static_assert(read_as<app::WithADeletedOne, app::Config&, app::Logger&>);
 static_assert(read_as<app::WithAPrivateOne, app::Config&>);
 static_assert(read_as<app::TemplateBesideAConstructor, app::Config&>);
+// A constructor template that takes as many arguments as the constructor, and whose constraint
+// asks what its argument converts to, is left aside too. The arguments of the reader convert only
+// where the reader constructs the class: no constraint is met by converting one.
+static_assert(read_as<app::BesideConvertibleToInt, app::Config&>);
+static_assert(read_as<app::BesideConvertibleToDouble, app::Config&>);
+static_assert(read_as<app::BesideConvertibleToReference, app::Config&>);
+static_assert(read_as<app::BesideConvertibleToConstReference, app::Config&>);
+static_assert(read_as<app::BesideConstructiblePointer, app::Config&>);
+static_assert(read_as<app::BesideEnableIf, app::Config&>);
+static_assert(read_as<app::BesideConvertibleByValue, app::Config&>);
+static_assert(read_as<app::BesideOwnRequirement, app::Config&>);
+static_assert(read_as<app::BesideTrailingRequirement, app::Config&>);
+static_assert(read_as<app::BesideDefaultTemplateArgument, app::Config&>);
+static_assert(read_as<app::ConstReferenceBesideATemplate, const app::Config&>);
+// Such a template is no constructor with a parameter of the type that it asks for: a class that
+// has nothing else has no constructor to read.
+static_assert(construction_of<app::OnlyAConvertibleTemplate> == Construction::no_public_constructor);
+// A template that takes the argument of the reader as it is has no parameter to read, whatever
+// its constraint tried on the way.
+static_assert(construction_of<app::TemplateOfWhatDoesNotConvert> == Construction::constructor_template);
 
 TEST(the_one_constructor_of_a_class_is_found) {
     auto f = constructor<app::ByReference>();
@@ -529,12 +605,31 @@ TEST(the_one_constructor_of_a_class_is_found) {
     CHECK_EQ(constructor<app::Sixteen>().provider().params().size(), std::size_t{16});
 }
 
+TEST(a_constructor_is_read_beside_a_template_that_asks_what_its_argument_converts_to) {
+    auto f = constructor<app::BesideConvertibleToInt>();
+    // the class is made from the configuration, as it is with static reflection, and not from a
+    // number that happens to be a component
+    CHECK_EQ(f.provider().to_string(), "app::BesideConvertibleToInt(app::Config) -> app::BesideConvertibleToInt");
+    CHECK(keys_of(f.provider()) == std::vector<Key>({key_of<app::Config>()}));
+    app::Config config{250};
+    Called run(f, {&config});
+    REQUIRE(run.ok());
+    CHECK_EQ(run.value().port, 250);
+    Called by_value(constructor<app::BesideConvertibleByValue>(), {&config});
+    REQUIRE(by_value.ok());
+    CHECK_EQ(by_value.value().port, 250);
+}
+
 // Limit: a parameter that is taken by value is read as a reference. The component is the same,
 // and it is copied all the same: by the constructor, from the reference.
 static_assert(read_as<app::ByValue, app::Config&, app::Logger&>);
 static_assert(read_as<app::ByConstValue, app::Config&>);
 static_assert(read_as<app::ByStandardValues, std::string&, std::string_view&, std::vector<int>&, std::function<int()>&,
                       std::shared_ptr<app::Config>&, int&>);
+// A parameter type that has a constructor template of its own, which asks what its argument
+// converts to, is read like any other that is taken by value: that template does not take the
+// argument of the reader, which converts for the reader alone.
+static_assert(read_as<app::ByOptionalAndVariant, std::optional<int>&, std::variant<int, std::string>&>);
 // An rvalue reference is read as what it is, and refused like everywhere else.
 static_assert(read_as<app::ByRvalue, app::Config&&>);
 static_assert(!constructible_from_components<app::ByRvalue>());
@@ -563,6 +658,15 @@ TEST(a_parameter_taken_by_value_is_read_as_a_reference_and_receives_a_copy) {
     // the shared pointer was copied, not moved from
     CHECK_EQ(shared.use_count(), 1L);
     CHECK(shared != nullptr);
+
+    std::optional<int> optional = 40;
+    std::variant<int, std::string> either = std::string("text");
+    auto by_templates = constructor<app::ByOptionalAndVariant>();
+    CHECK(keys_of(by_templates.provider()) ==
+          std::vector<Key>({key_of<std::optional<int>>(), (key_of<std::variant<int, std::string>>())}));
+    Called made(by_templates, {&optional, &either});
+    REQUIRE(made.ok());
+    CHECK_EQ(made.value().sum, 41);
 }
 
 // Limit: a parameter that is taken by value and whose type cannot be copied. With reflection the
@@ -570,12 +674,11 @@ TEST(a_parameter_taken_by_value_is_read_as_a_reference_and_receives_a_copy) {
 static_assert(construction_of<app::PinnedByValue> == Construction::no_public_constructor);
 static_assert(construction_of<app::MoveOnlyByValue> == Construction::no_public_constructor);
 static_assert(construction_of<app::UniqueByValue> == Construction::no_public_constructor);
-// Limit: a parameter that is taken by value and whose type can be made from an argument of any
-// type. The argument is then no longer converted to one type by the language alone: the
-// constructor is not found, or it is found and the parameter is seen to be made in several ways.
-static_assert(construction_of<app::OptionalByValue> == Construction::no_public_constructor);
+// Limit: a parameter that is taken by value and whose type has a constructor template that takes
+// an argument of any type, as std::any has. The argument of the reader is then made into the
+// parameter in two ways, by its own conversion and by that template, and the constructor is not
+// found.
 static_assert(construction_of<app::AnyByValue> == Construction::no_public_constructor);
-static_assert(construction_of<app::VariantByValue> == Construction::parameter_converted_twice);
 // Limit: two constructors with the same number of parameters are ambiguous for an argument that
 // converts to anything: neither is found.
 static_assert(construction_of<app::SameNumberOfParameters> == Construction::no_public_constructor);
@@ -600,7 +703,7 @@ static_assert(construction_of<app::Config*> == Construction::not_a_class);
 
 // none of them is a component that binds by its type alone
 static_assert(!constructible_from_components<app::PinnedByValue>());
-static_assert(!constructible_from_components<app::VariantByValue>());
+static_assert(!constructible_from_components<app::AnyByValue>());
 static_assert(!constructible_from_components<app::SameNumberOfParameters>());
 static_assert(!constructible_from_components<app::DefaultArgument>());
 static_assert(!constructible_from_components<app::Private>());
@@ -625,12 +728,9 @@ TEST(a_constructor_that_is_not_found_is_named_with_its_parameter_types) {
     Called called(two_numbers, {&config, &log});
     CHECK(called.ok());
 
-    std::variant<int, std::string> variant = 3;
-    Called by_variant(dicxx::constructor_with<app::VariantByValue, std::variant<int, std::string>>(), {&variant});
-    CHECK(by_variant.ok());
-    std::optional<int> optional = 3;
-    Called by_optional(dicxx::constructor_with<app::OptionalByValue, const std::optional<int>&>(), {&optional});
-    CHECK(by_optional.ok());
+    std::any any = 3;
+    Called by_any(dicxx::constructor_with<app::AnyByValue, std::any>(), {&any});
+    CHECK(by_any.ok());
     // a function does the same for a class whose constructor is private
     Called by_function(functoid<&app::Private::make>(), {&config});
     CHECK(by_function.ok());

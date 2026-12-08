@@ -100,9 +100,9 @@ What a user of Clang cannot do:
   `functoid<^^f>()`. `dicxx_inject`, `dicxx_axis` and `annotate_arg` say the same, for both
   frontends;
 - have the names of the parameters of a function or of a closure read from its declaration;
-- have a class read that has several constructors, a default argument, a constructor template, or
-  a parameter taken by value whose type cannot be copied or is constructible from anything
-  (`std::optional`, `std::any`, `std::variant`): such a class declares `dicxx_inject`;
+- have a class read that has several constructors, a default argument, a constructor template
+  that takes any argument, or a parameter taken by value whose type cannot be copied or is
+  constructible from anything (`std::any`): such a class declares `dicxx_inject`;
 - have the constructor that `dicxx_inject` names checked against the declarations of the class:
   it is checked that the class can be constructed from these types;
 - be told exactly what is wrong in some cases: two constructors with the same number of parameters

@@ -9,7 +9,7 @@
 //      base classes does not compile;
 //   3. the one constructor that is found by trying: the class can be constructed from exactly one
 //      number of arguments between 0 and DICXX_CONSTRUCTOR_PARAMETERS_MAX, a constructor template
-//      apart, and every argument is converted to one type. DICXX_NO_CONSTRUCTOR_DETECTION
+//      apart, and every argument is converted into its parameter. DICXX_NO_CONSTRUCTOR_DETECTION
 //      switches this step off.
 //
 // Step 3 knows less than reflection does, see detail/reflect_classic.hpp. Where it finds no
@@ -55,8 +55,6 @@ enum class Construction : std::uint8_t {
     several_constructors,
     // the class can only be constructed by a constructor template
     constructor_template,
-    // an argument was converted to several types on its way into a parameter
-    parameter_converted_twice,
     // DICXX_NO_CONSTRUCTOR_DETECTION is defined and the class declares nothing
     constructor_not_declared,
 };
@@ -114,7 +112,7 @@ template <class T> consteval Construction choose_construction() {
         if (search.readable == 0) {
             return search.templates > 0 ? Construction::constructor_template : Construction::no_public_constructor;
         }
-        return search.converted_twice ? Construction::parameter_converted_twice : Construction::constructor;
+        return Construction::constructor;
 #endif
     }
 }
@@ -175,11 +173,6 @@ template <class T> consteval Diagnostic construction_defect() {
     case Construction::constructor_template:
         return diagnostic(type_name<T>(), " has no public constructor that components could be passed to but a constructor "
                                           "template, which takes an argument of any type and so has no parameters to read",
-                          explicit_forms);
-    case Construction::parameter_converted_twice:
-        return diagnostic(type_name<T>(), " has a constructor with a parameter that cannot be read without static "
-                                          "reflection: its type is made from an argument in several ways (a std::variant "
-                                          "that is taken by value?)",
                           explicit_forms);
     case Construction::constructor_not_declared:
         return diagnostic(type_name<T>(), " declares no dicxx_inject, and DICXX_NO_CONSTRUCTOR_DETECTION says not to look for "

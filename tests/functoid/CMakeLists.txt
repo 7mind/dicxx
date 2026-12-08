@@ -168,8 +168,6 @@ dicxx_functoid_reader_misuse(DEFAULT_ARGUMENT
     "dicxx: misuse::DefaultArgument has several constructors, or one with default arguments, and without static reflection nothing says which to use${dicxx_functoid_explicit_forms}")
 dicxx_functoid_reader_misuse(CONSTRUCTOR_TEMPLATE
     "dicxx: misuse::ForwardingTemplate has no public constructor that components could be passed to but a constructor template, which takes an argument of any type and so has no parameters to read${dicxx_functoid_explicit_forms}")
-dicxx_functoid_reader_misuse(VARIANT_BY_VALUE
-    "dicxx: misuse::VariantByValue has a constructor with a parameter that cannot be read without static reflection: its type is made from an argument in several ways (a std::variant that is taken by value?)${dicxx_functoid_explicit_forms}")
 dicxx_functoid_reader_misuse(RVALUE_PARAMETER_OF_A_CONSTRUCTOR
     "dicxx: a parameter of type misuse::Config&& would take a component by rvalue reference")
 dicxx_functoid_reader_misuse(CONSTRUCTOR_NOT_DECLARED

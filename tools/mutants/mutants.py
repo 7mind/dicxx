@@ -1950,10 +1950,6 @@ classic.noticed('construction: a class that only a constructor template makes is
                 CONSTRUCTION, (READERS_TEST,),
                 '''            return search.templates > 0 ? Construction::constructor_template : Construction::no_public_constructor;''',
                 '''            return Construction::no_public_constructor;''')
-classic.noticed('construction: a parameter that is made in several ways is read all the same', CONSTRUCTION,
-                (READERS_TEST,),
-                '''        return search.converted_twice ? Construction::parameter_converted_twice : Construction::constructor;''',
-                '''        return Construction::constructor;''')
 classic.noticed('construction: DICXX_NO_CONSTRUCTOR_DETECTION does not switch the search off', CONSTRUCTION,
                 ('functoid.readers.misuse.control_without_detection', 'functoid.readers.misuse.constructor_not_declared'),
                 '''#if defined(DICXX_NO_CONSTRUCTOR_DETECTION)

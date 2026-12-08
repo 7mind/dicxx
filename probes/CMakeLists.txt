@@ -77,6 +77,21 @@ dicxx_add_probe(constructor_parameters)
 set_tests_properties(probe.constructor_parameters PROPERTIES PASS_REGULAR_EXPRESSION
     "is read as \\(const Config&, Log&\\): yes\n.*by value is read as a reference: yes\n.*reference to the pointer: yes\n.*one constructor 1, two with different numbers 2, two with the same number 0")
 
+# Such an argument converts for nobody but the code that constructs with it: its conversion
+# functions are private. Both compilers keep a constraint and a type trait from converting it. They
+# differ in whether a conversion that a constraint tried in vain leaves a note behind, and in what
+# a deleted conversion does to the choice of a constructor; the library is written for both.
+dicxx_add_probe(conversion_access)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(dicxx_conversion_tried "yes")
+    set(dicxx_conversion_deleted "yes")
+else()
+    set(dicxx_conversion_tried "no")
+    set(dicxx_conversion_deleted "no")
+endif()
+set_tests_properties(probe.conversion_access PROPERTIES PASS_REGULAR_EXPRESSION
+    "in an expression of a friend: yes\nfor a type trait: no\nfor a concept of the standard library: no\n.*beside such a template is constructed: yes, yes\n.*such a template alone is constructed: no\n.*could not use is noted: with the template alone ${dicxx_conversion_tried}\n.*leaves the class constructible: ${dicxx_conversion_deleted}\n")
+
 # The data members of an aggregate by a structured binding with a pack, and the enumerators of an
 # enumeration by what the compiler prints for a value.
 dicxx_add_probe(declaration_readers)

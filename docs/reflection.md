@@ -192,10 +192,31 @@ template <class T> struct AnyArgument {
 `T(AnyArgument<T>{}, AnyArgument<T>{})` is then a valid expression exactly when `T` has a
 constructor of two parameters, and the conversion that the compiler chooses for an argument is the
 type of the parameter. To learn which it chose, the conversion functions have an exception
-specification that the compiler evaluates only for the function that overload resolution selected,
-and evaluating it instantiates a class template that defines a friend function whose return type
-is the type converted to. The reader then asks for the return type of that function. The technique
+specification that the compiler evaluates for a function that overload resolution selected, and
+evaluating it instantiates a class template that defines a friend function whose return type is
+the type converted to. The reader then asks for the return type of that function. The technique
 is known as friend injection (the next section).
+
+Two things keep the reader from taking something else for a parameter:
+
+- The conversion functions are private, and the one piece of code that constructs the class with
+  such arguments is their friend (`ConstructorProbe`). An argument therefore converts where it
+  initialises a parameter of the constructor that is called, and nowhere else. A constructor
+  template whose constraint asks what its argument converts to, `template
+  <std::convertible_to<int> N> Timeout(N&&)` beside `Timeout(Config&)`, would otherwise accept the
+  argument, because it converts to anything, and be chosen before the constructor; so would the
+  constructor templates of `std::optional` and `std::variant` when a parameter of such a type is
+  taken by value. With private conversions no constraint, type trait or default template argument
+  is met by converting the argument: the constructor is read, as reflection reads it
+  (`a_constructor_is_read_beside_a_template_that_asks_what_its_argument_converts_to`), and a class
+  with such a template alone has no constructor to read.
+- A note is only a candidate. A compiler may evaluate the exception specification of a conversion
+  that a constraint tried before it finds the conversion inaccessible there; Clang 23 does and
+  GCC 16.2 does not (`probes/conversion_access.cpp`). So the reader asks, for every type that was
+  noted for an argument, whether the class can still be constructed when that one conversion is
+  deleted. The conversion without which it cannot is the one into the parameter. When the class
+  can do without every one of them, the constructor takes the argument as it is: a constructor
+  template, which has no parameter to read.
 
 What it cannot tell, each with what happens instead:
 
@@ -203,11 +224,11 @@ What it cannot tell, each with what happens instead:
 | --- | --- | --- |
 | a parameter taken by value, `Service(Config config)` | `Config&`: the conversion that is chosen is the one to an lvalue. The component is the same and it is copied all the same, by the constructor | `a_parameter_taken_by_value_is_read_as_a_reference_and_receives_a_copy` |
 | a parameter taken by value whose type cannot be copied | no constructor is found; with reflection the library says that the type cannot be copied | `functoid.readers.misuse.value_that_cannot_be_copied` |
-| a parameter taken by value whose type is constructible from anything (`std::optional`, `std::any`, `std::variant`) | no constructor is found, or the parameter is seen to be made in several ways and the class is refused | `functoid.readers.misuse.variant_by_value` |
+| a parameter taken by value whose type has a constructor template that takes any argument (`std::any`) | no constructor is found: the argument becomes the parameter in two ways, by its own conversion and by that template. A `std::optional` and a `std::variant` are read like any other value: their templates ask what the argument converts to | `readers_test.cpp`, `AnyByValue` and `ByOptionalAndVariant` |
 | two constructors with the same number of parameters | no constructor is found: the construction is ambiguous | `functoid.readers.misuse.same_number_of_parameters` |
 | two constructors with different numbers of parameters, or one with a default argument | "several constructors": the two cases are not told apart | `functoid.readers.misuse.default_argument` |
 | a private or protected constructor | not seen | `functoid.readers.misuse.private_constructor` |
-| a constructor template | one that takes `T&&` or `const T&` is recognised and left aside, as reflection leaves it aside; one that takes `T&` is not seen | `functoid.readers.misuse.constructor_template` |
+| a constructor template | one that takes `T&&` or `const T&` is recognised and left aside, as reflection leaves it aside, unless a constructor has as many parameters: the template is chosen before that constructor, and the class is refused where reflection reads the constructor. One whose constraint asks what its argument converts to is left aside in either case; one that takes `T&` is not seen | `functoid.readers.misuse.constructor_template`; `readers_test.cpp`, `BesideConvertibleToInt` and `OnlyAConvertibleTemplate` |
 | more than 16 parameters | not tried | `readers_test.cpp`, `Seventeen` |
 | a constructor that the class inherits; a constructor template with an empty pack; parameters before an ellipsis | found, where reflection finds none | `readers_test.cpp`, `Inheriting`, `PackOfReferences`, `WithAnEllipsis` |
 
@@ -232,10 +253,10 @@ What follows from that for the library:
 - If a compiler refuses it one day, `DICXX_NO_CONSTRUCTOR_DETECTION` is the library without it, and
   a build with that macro is part of the tests (`functoid.readers.misuse.control_without_detection`
   and `functoid.readers.misuse.constructor_not_declared`).
-- What is noted is no state that changes: for a class, a number of arguments and a position there
-  is one type, the same in every translation unit and in every order of instantiation. An
-  argument that is converted in several ways on its way into one parameter (a `std::variant` taken
-  by value tries what the argument converts to) is the exception, and such a class is refused.
+- What is read does not depend on the order in which anything is instantiated. For a class, a
+  number of arguments and a position the notes are a set of types, and the type of the parameter
+  is the one of them without which the class cannot be constructed: the same in every translation
+  unit.
 - GCC warns about a friend that is no template (`-Wnon-template-friend`) and about a function that
   is looked for before it is defined (`-Wsfinae-incomplete`); the header silences both for these
   declarations.

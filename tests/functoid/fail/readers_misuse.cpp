@@ -6,8 +6,6 @@
 // constructor, and the diagnostic names the forms that say it (dicxx_inject, constructor_with, a
 // function).
 #include <memory>
-#include <string>
-#include <variant>
 
 #include "dicxx/functoid.hpp"
 
@@ -50,9 +48,6 @@ class Private {
 struct ForwardingTemplate {
     template <class T> explicit ForwardingTemplate(T&&) {}
 };
-struct VariantByValue {
-    explicit VariantByValue(std::variant<int, std::string>) {}
-};
 struct UniqueByValue {
     explicit UniqueByValue(std::unique_ptr<Config>) {}
 };
@@ -88,8 +83,6 @@ auto f = dicxx::constructor<DefaultArgument>();
 auto f = dicxx::constructor<Private>();
 #elif defined(MISUSE_CONSTRUCTOR_TEMPLATE)
 auto f = dicxx::constructor<ForwardingTemplate>();
-#elif defined(MISUSE_VARIANT_BY_VALUE)
-auto f = dicxx::constructor<VariantByValue>();
 #elif defined(MISUSE_VALUE_THAT_CANNOT_BE_COPIED)
 auto f = dicxx::constructor<UniqueByValue>();
 #elif defined(MISUSE_RVALUE_PARAMETER_OF_A_CONSTRUCTOR)

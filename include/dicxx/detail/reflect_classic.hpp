@@ -339,16 +339,30 @@ inline constexpr std::size_t constructor_parameters_max = DICXX_CONSTRUCTOR_PARA
 // What cannot be told: a parameter that takes a T by value reads as "T&", the conversion that is
 // chosen for it. Two constructors with the same number of parameters are ambiguous, a private
 // constructor cannot be called from here, and a T that cannot be copied is not made from an
-// lvalue: none of them is found. A constructor template takes an argument as it is, without a
-// conversion, which is how it is recognised and left aside, as the rule of the frontend with
-// reflection leaves it aside.
+// lvalue: none of them is found.
+//
+// A constructor template takes an argument as it is, without a conversion. One that takes any
+// argument is chosen before a constructor with as many parameters, and the class is then known
+// to be constructed by a template and by nothing that can be read. One with a constraint that
+// asks what its argument converts to does not take these arguments: they convert for nobody but
+// the reader, see ConstructorProbe. The constructor beside it is read, as the rule of the frontend
+// with reflection reads it, and a class that has such a template alone has no constructor here.
+
+// ConstructorProbe is the one place where a class is constructed from the arguments that follow.
+// Their conversion functions are private and it is their friend: a conversion is accessible in the
+// expressions below, where it initialises a parameter of the constructor that is called, and
+// nowhere else. A constraint of a constructor template, a type trait, a default template argument
+// or the constructor of a parameter type cannot convert such an argument, and so cannot accept it
+// for what it converts to.
+struct ConstructorProbe;
 
 // AnyArgument converts to a reference to anything but the class under construction itself, so
 // that its copy and move constructors are no candidates. The conversions are for an rvalue only
 // and not const: a constructor template of a parameter type that takes anything then competes
 // with them on equal terms, which makes the construction ambiguous instead of choosing the
 // template silently. Of the two, the compiler prefers the lvalue reference wherever both fit.
-template <class T> struct AnyArgument {
+template <class T> class AnyArgument {
+    friend struct ConstructorProbe;
     template <class U>
         requires(!std::same_as<std::remove_cv_t<U>, T>)
     operator U&() && noexcept;
@@ -358,21 +372,18 @@ template <class T> struct AnyArgument {
 };
 template <class T, std::size_t> using AnyArgumentAt = AnyArgument<T>;
 
-template <class T, class Indices> inline constexpr bool constructible_from_any = false;
-template <class T, std::size_t... Is>
-inline constexpr bool constructible_from_any<T, std::index_sequence<Is...>> = requires { T(AnyArgumentAt<T, Is>{}...); };
-
 // What an argument was converted to is noted in a function that a class template defines as a
 // friend when it is instantiated ("friend injection"): ConversionNote<T, Arity, Index, Turn>
 // declares the function, and the instantiation of NotedConversion defines it with the type as
 // its result.
 //
-// The instantiation is asked for by the exception specification of the conversion function,
-// which the compiler looks at only for the function that overload resolution chose, and not for
-// the candidates that it considered. An argument can be converted several times all the same: the
-// type of a parameter that is taken by value may have a constructor template that tries what the
-// argument converts to (std::variant does). So every different type gets a turn of its own, and
-// a parameter with more than one turn is not read.
+// The instantiation is asked for by the exception specification of the conversion function, which
+// the compiler looks at for a function that overload resolution chose, and not for the candidates
+// that it considered. That is not only the conversion into the parameter: a compiler may look at
+// the exception specification of a conversion that a constraint tried before it finds the
+// conversion inaccessible there (Clang 23 does). So every different type gets a turn of its own,
+// the notes are no more than the candidates for the type of the parameter, and which of them it is
+// is asked separately, see ConversionOfParameter.
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
 // GCC wants a friend that is no template to be said so; this one is meant to be none
@@ -408,7 +419,8 @@ template <class T, std::size_t Arity, std::size_t Index, class P, std::size_t Tu
 }
 
 // NotedArgument is an AnyArgument that notes what it is converted to.
-template <class T, std::size_t Arity, std::size_t Index> struct NotedArgument {
+template <class T, std::size_t Arity, std::size_t Index> class NotedArgument {
+    friend struct ConstructorProbe;
     template <class U>
         requires(!std::same_as<std::remove_cv_t<U>, T>)
     operator U&() && noexcept(note_conversion<T, Arity, Index, U&>());
@@ -416,6 +428,77 @@ template <class T, std::size_t Arity, std::size_t Index> struct NotedArgument {
         requires(!std::same_as<std::remove_cv_t<U>, T>)
     operator U&&() && noexcept(note_conversion<T, Arity, Index, U&&>());
 };
+
+// ArgumentWithout<T, P> is an AnyArgument whose conversion to P, and to P alone, is deleted. A
+// constructor that needs that conversion for its parameter cannot be called with it. Every other
+// constructor is chosen as with an AnyArgument: the two convert to the same types.
+template <class T, class P> class ArgumentWithout {
+    friend struct ConstructorProbe;
+    template <class U>
+        requires(!std::same_as<std::remove_cv_t<U>, T> && !std::same_as<U&, P>)
+    operator U&() && noexcept;
+    template <class U>
+        requires std::same_as<U&, P>
+    operator U&() && = delete;
+    template <class U>
+        requires(!std::same_as<std::remove_cv_t<U>, T> && !std::same_as<U&&, P>)
+    operator U&&() && noexcept;
+    template <class U>
+        requires std::same_as<U&&, P>
+    operator U&&() && = delete;
+};
+// ArgumentWithoutAt is the argument at the position Index when the one at the position At is to
+// do without its conversion to P.
+template <class T, class P, std::size_t At, std::size_t Index>
+using ArgumentWithoutAt = std::conditional_t<Index == At, ArgumentWithout<T, P>, AnyArgument<T>>;
+
+struct ConstructorProbe {
+    // from_any: the class can be constructed from as many arguments as there are indices
+    template <class T, class Indices> static constexpr bool from_any = false;
+    template <class T, std::size_t... Is>
+    static constexpr bool from_any<T, std::index_sequence<Is...>> = requires { T(AnyArgumentAt<T, Is>{}...); };
+
+    // from_noted: the same, with arguments that note what they are converted to
+    template <class T, class Indices> static constexpr bool from_noted = false;
+    template <class T, std::size_t... Is>
+    static constexpr bool from_noted<T, std::index_sequence<Is...>> = requires { T(NotedArgument<T, sizeof...(Is), Is>{}...); };
+
+    // without: the same, when the argument at the position At does not convert to P
+    template <class T, class P, std::size_t At, class Indices> static constexpr bool without = false;
+    template <class T, class P, std::size_t At, std::size_t... Is>
+    static constexpr bool without<T, P, At, std::index_sequence<Is...>> = requires { T(ArgumentWithoutAt<T, P, At, Is>{}...); };
+};
+
+template <class T, class Indices> inline constexpr bool constructible_from_any = ConstructorProbe::from_any<T, Indices>;
+template <class T, class Indices> inline constexpr bool constructible_from_noted = ConstructorProbe::from_noted<T, Indices>;
+
+// noted_t is the type that was noted for an argument in a turn.
+template <class T, std::size_t Arity, std::size_t Index, std::size_t Turn>
+using noted_t = typename decltype(noted_conversion(ConversionNote<T, Arity, Index, Turn>{}))::type;
+
+// ConversionOfParameter finds, among the conversions that were noted for the argument at a
+// position, the one that initialises the parameter of the constructor: the one without which the
+// class cannot be constructed from that many arguments. There is at most one, because the
+// constructor that is called converts an argument once. There is none when the constructor takes
+// the argument as it is, whatever was noted on the way.
+//
+// It looks at the turns from Turn on; Noted says whether that turn has a note. The notes must all
+// have been made before this is named for the first time: ConstructorParameters sees to that.
+template <class T, std::size_t Arity, std::size_t Index, std::size_t Turn = 0,
+          bool Noted = requires { noted_conversion(ConversionNote<T, Arity, Index, Turn>{}); }>
+struct ConversionOfParameter {
+    static constexpr bool found = false;
+};
+template <class Candidate, bool Needed, class Others> struct ConversionAmong : Others {};
+template <class Candidate, class Others> struct ConversionAmong<Candidate, true, Others> {
+    static constexpr bool found = true;
+    using type = Candidate;
+};
+template <class T, std::size_t Arity, std::size_t Index, std::size_t Turn>
+struct ConversionOfParameter<T, Arity, Index, Turn, true>
+    : ConversionAmong<noted_t<T, Arity, Index, Turn>,
+                      !ConstructorProbe::without<T, noted_t<T, Arity, Index, Turn>, Index, std::make_index_sequence<Arity>>,
+                      ConversionOfParameter<T, Arity, Index, Turn + 1>> {};
 
 // ReadParameter is the type of a parameter as it is read from the conversion to U&. A pointer is
 // what a constructor takes by value, "const Logger*", and nobody takes a reference to one, so
@@ -429,20 +512,6 @@ struct ReadParameter<U&> {
     using type = std::remove_cv_t<U>;
 };
 
-// ParameterReading says how the reading of the parameters of a constructor went.
-enum class ParameterReading : std::uint8_t {
-    complete,
-    // a parameter took its argument without a conversion: a constructor template
-    not_converted,
-    // an argument was converted to several types
-    converted_twice,
-};
-
-template <class T, class Indices> inline constexpr bool constructible_from_noted = false;
-template <class T, std::size_t... Is>
-inline constexpr bool constructible_from_noted<T, std::index_sequence<Is...>> =
-    requires { T(NotedArgument<T, sizeof...(Is), Is>{}...); };
-
 // ConstructorParameters reads the parameters of the constructor of T that takes as many as there
 // are indices. The construction from noting arguments is asked for by the default argument,
 // before the notes are looked at.
@@ -451,18 +520,15 @@ template <class T, class Indices, bool Constructed = constructible_from_noted<T,
                                "constructible from arguments that also note what they are converted to");
 };
 template <class T, std::size_t... Is> struct ConstructorParameters<T, std::index_sequence<Is...>, true> {
-    static constexpr bool all_converted = (requires { noted_conversion(ConversionNote<T, sizeof...(Is), Is, 0>{}); } && ...);
-    static constexpr bool any_twice = (requires { noted_conversion(ConversionNote<T, sizeof...(Is), Is, 1>{}); } || ...);
-    static constexpr ParameterReading reading =
-        !all_converted ? ParameterReading::not_converted : (any_twice ? ParameterReading::converted_twice : ParameterReading::complete);
+    // all_converted: every argument is converted into its parameter, and none is taken as it is
+    static constexpr bool all_converted = (ConversionOfParameter<T, sizeof...(Is), Is>::found && ...);
 };
 
 // ReadParameters is the list of the parameter types of the constructor that takes as many as
-// there are indices; it exists when their reading is complete.
+// there are indices; it exists when every argument is converted.
 template <class T, class Indices> struct ReadParameters;
 template <class T, std::size_t... Is> struct ReadParameters<T, std::index_sequence<Is...>> {
-    using type =
-        TypeList<typename ReadParameter<typename decltype(noted_conversion(ConversionNote<T, sizeof...(Is), Is, 0>{}))::type>::type...>;
+    using type = TypeList<typename ReadParameter<typename ConversionOfParameter<T, sizeof...(Is), Is>::type>::type...>;
 };
 
 // ConstructorSearch is what trying every number of arguments tells about the constructors of a
@@ -470,25 +536,17 @@ template <class T, std::size_t... Is> struct ReadParameters<T, std::index_sequen
 struct ConstructorSearch {
     // readable counts the numbers of arguments that a constructor takes which is no template
     std::size_t readable = 0;
-    // parameters is the one such number when readable is 1, and converted_twice says that one of
-    // its parameters was not read
+    // parameters is the one such number when readable is 1
     std::size_t parameters = 0;
-    bool converted_twice = false;
-    // templates counts the numbers of arguments that only a constructor template takes
+    // templates counts the numbers of arguments that a constructor template takes
     std::size_t templates = 0;
 };
 
 template <class T, std::size_t Count> constexpr void try_arguments(ConstructorSearch& search) noexcept {
     if constexpr (constructible_from_any<T, std::make_index_sequence<Count>>) {
-        switch (ConstructorParameters<T, std::make_index_sequence<Count>>::reading) {
-        case ParameterReading::not_converted:
+        if (!ConstructorParameters<T, std::make_index_sequence<Count>>::all_converted) {
             ++search.templates;
             return;
-        case ParameterReading::converted_twice:
-            search.converted_twice = true;
-            break;
-        case ParameterReading::complete:
-            break;
         }
         ++search.readable;
         search.parameters = Count;
