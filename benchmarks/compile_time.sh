@@ -2,7 +2,9 @@
 # Measures what the library costs the compiler: the time and the peak memory of compiling
 # translation units that generate.sh writes, whether the constant evaluations in them stay within
 # the limits of the compiler, and the sizes of what comes out. It prints tables in the notation of
-# Markdown; README.md says what they mean and has the results of a run.
+# Markdown; README.md says what they mean and has the results of a run. On standard error it says,
+# for every compilation as it is done, the seconds of each timed run and the load averages of the
+# machine.
 #
 #     benchmarks/compile_time.sh
 #
@@ -109,7 +111,8 @@ timed() {
     else
         peak=
     fi
-    note "$timed_name: $median s"
+    # every run, and how busy the machine was after them: a machine that is shared moves the times
+    note "$timed_name: $(cut -d ' ' -f 1 "$work/times" | tr '\n' ' ')s; load $(uptime | sed 's/.*load average: //')"
 }
 
 # probe <name>: compiles $work/<name>.cpp once with the statistics of the compiler, and finds what
