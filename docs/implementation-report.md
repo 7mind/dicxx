@@ -106,11 +106,22 @@ their author; their tests are ports of Gore's.
 
 - **One compiler.** GCC 16.2.0 on x86_64-linux. No other compiler implements what is needed; the
   flake names aarch64-linux, which was not built. The solver alone also compiles as C++23.
-- **Cost for the compiler.** Including the library costs about 2 s per translation unit.
-  Verification by the compiler costs about 130,000 counted operations per binding; beyond roughly
-  240 bindings in one verification GCC needs `-fconstexpr-ops-limit`. The report as the message
-  of a `static_assert` must be static text (`StaticReport`), or the compiler evaluates it once per
+- **Cost for the compiler.** Including the library costs about 1.4 s per translation unit over
+  the standard headers it includes. A program of 100 components compiled in 28 s with `-O2`
+  against 0.4 s for the same application wired by hand. Verification by the compiler costs about
+  130,000 counted operations per binding of a plain chain, more for an application with axes and
+  sets: GCC's default limit is reached between 100 and 240 components for `verify_static` and at
+  about 60 for `plan_static`, and `-fconstexpr-ops-limit` lifts it. The report as the message of a
+  `static_assert` must be static text (`StaticReport`), or the compiler evaluates it once per
   character. See `docs/compiler-support.md`.
+- **Cost for the running program.** Assembling an application through the library takes hundreds
+  to a thousand times as long as constructing the same objects by hand: 0.18 ms against 0.16 us
+  for 100 components, most of it in building the module and planning. It is paid once per
+  assembly; reaching a component afterwards is a reference. `benchmarks/README.md` has the tables,
+  measured on one shared machine.
+- **Verification of axes in a chain** needs a number of partial activations that doubles with
+  every axis (16 axes: 2.5 s); axes side by side cost three pairs each. The algorithm is Gore's.
+- **Not zero-cost.** Nothing here supports such a claim, and none is made.
 - **Exceptions are required**; `-fno-exceptions` is refused with a message.
 - **Shared libraries.** One type has one identity within a program that is linked as one. Across
   shared objects with hidden visibility it may have two; this was not tried.
