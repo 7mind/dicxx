@@ -12,8 +12,13 @@ function(dicxx_example_output name)
                 -P ${PROJECT_SOURCE_DIR}/cmake/CompareOutput.cmake)
 endfunction()
 
-dicxx_add_example(quickstart quickstart/main.cpp)
-dicxx_example_output(quickstart)
+# The quickstart and the shop print with std::println (P2093). A standard library that has none,
+# that of GCC 13, does not get the two programs, and the tests of what they print are absent with
+# it. The launcher of the shop and the tests of the shop do not print in that way.
+if(DICXX_STANDARD_LIBRARY_HAS_PRINT)
+    dicxx_add_example(quickstart quickstart/main.cpp)
+    dicxx_example_output(quickstart)
+endif()
 
 # README.md quotes the quickstart and what it prints
 add_test(NAME readme.quotes.quickstart

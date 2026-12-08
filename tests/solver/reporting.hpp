@@ -13,6 +13,7 @@
 #include "dicxx/solver/problem.hpp"
 #include "dicxx/solver/solve.hpp"
 #include "dicxx/solver/verify.hpp"
+#include "solver/listed.hpp"
 #include "support/testing.hpp"
 
 namespace reporting {

@@ -44,7 +44,11 @@ constexpr std::string paint(std::string_view value, bool colors, std::initialize
 
 // shift indents every line, empty ones too.
 constexpr std::string shift(std::string_view value, std::size_t delta) {
-    const std::string pad(delta, ' ');
+    // The blanks are appended, and the text is not constructed from them as std::string(delta, ' '):
+    // with the standard library of GCC 13, Clang cannot evaluate that constructor during constant
+    // evaluation (probes/constant_string_of_characters.cpp).
+    std::string pad;
+    pad.append(delta, ' ');
     std::string out = pad;
     for (char c : value) {
         out += c;

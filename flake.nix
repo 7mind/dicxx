@@ -28,11 +28,11 @@
           cc-ldflags = (old.nixSupport.cc-ldflags or [ ]) ++ [ "-L${pkgs.llvmPackages_23.libcxx}/lib" ];
         };
       });
-      # The oldest release of GCC in nixpkgs with whose standard library the whole suite passes;
-      # docs/compiler-support.md says what the older ones lack. The name of its driver, of its
-      # preset and of its package has the number.
-      oldLibstdcxx = pkgs: pkgs.gcc15;
-      oldLibstdcxxName = "clang-libstdcxx15";
+      # The oldest release of GCC that nixpkgs has: the suite passes with its standard library, but
+      # for two example programs that need what it lacks (docs/compiler-support.md). The name of its
+      # driver, of its preset and of its package has the number.
+      oldLibstdcxx = pkgs: pkgs.gcc13;
+      oldLibstdcxxName = "clang-libstdcxx13";
       clangWithOldLibstdcxx = pkgs: pkgs.llvmPackages_23.clang.override { gccForLibs = (oldLibstdcxx pkgs).cc; };
 
       # The development shell gets the drivers of Clang under names of their own: the package of

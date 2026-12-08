@@ -32,9 +32,8 @@ inline constexpr std::size_t whole_write_locks = 16;
 
 // lock_of gives the lock of a stream buffer, by which the writers of one buffer take turns. It is
 // one of a fixed number, chosen by the address of the buffer, so two buffers may have the same
-// one; the std::osyncstream of GCC 13 to 15 has its locks in that way too. A thread may take a
-// lock again that it holds: a buffer that writes what it is given to another stream with
-// write_whole does not wait for itself when the two buffers share a lock.
+// one. A thread may take a lock again that it holds: a buffer that writes what it is given to
+// another stream with write_whole does not wait for itself when the two buffers share a lock.
 inline std::recursive_mutex& lock_of(const std::streambuf* buffer) {
     // never destroyed: a thread may still write while the program ends
     static const auto locks = new std::array<std::recursive_mutex, whole_write_locks>;

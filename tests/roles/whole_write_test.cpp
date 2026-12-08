@@ -244,8 +244,10 @@ WRITER_TEST(what_several_threads_write_to_one_stream_does_not_mix) {
         const std::size_t end = buffer.text.find('\n', begin);
         REQUIRE(end != std::string::npos);
         const std::string_view line = std::string_view(buffer.text).substr(begin, end - begin);
-        const bool whole = line.size() == length_of_a_line && line.find_first_not_of(line.front()) == std::string_view::npos &&
-                           line.front() >= 'a' && static_cast<std::size_t>(line.front() - 'a') < writers;
+        // a line of the right length, of one letter, which is the letter of a writer
+        const bool whole = line.size() == length_of_a_line &&
+                           line.find_first_not_of(line.front()) == std::string_view::npos && line.front() >= 'a' &&
+                           static_cast<std::size_t>(line.front() - 'a') < writers;
         if (whole) {
             ++lines_of[static_cast<std::size_t>(line.front() - 'a')];
         } else {

@@ -101,13 +101,13 @@
       }
     },
     {
-      "name": "clang-libstdcxx15",
-      "displayName": "Optimised build with Clang and the standard library of GCC 15",
+      "name": "clang-libstdcxx13",
+      "displayName": "Optimised build with Clang and the standard library of GCC 13",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/clang-libstdcxx15",
+      "binaryDir": "${sourceDir}/build/clang-libstdcxx13",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_CXX_COMPILER": "clang++-libstdcxx15"
+        "CMAKE_CXX_COMPILER": "clang++-libstdcxx13"
       }
     }
   ],
@@ -153,8 +153,8 @@
       "configurePreset": "clang-libcxx-sanitize"
     },
     {
-      "name": "clang-libstdcxx15",
-      "configurePreset": "clang-libstdcxx15"
+      "name": "clang-libstdcxx13",
+      "configurePreset": "clang-libstdcxx13"
     }
   ],
   "testPresets": [
@@ -229,8 +229,8 @@
       }
     },
     {
-      "name": "clang-libstdcxx15",
-      "configurePreset": "clang-libstdcxx15",
+      "name": "clang-libstdcxx13",
+      "configurePreset": "clang-libstdcxx13",
       "output": {
         "outputOnFailure": true
       }

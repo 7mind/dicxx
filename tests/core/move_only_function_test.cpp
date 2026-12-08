@@ -114,12 +114,14 @@ template <template <class> class Function> consteval bool has_the_properties() {
     // it is moved, which throws nothing, and never copied
     static_assert(!std::is_copy_constructible_v<Plain> && !std::is_copy_assignable_v<Plain>);
     static_assert(std::is_nothrow_move_constructible_v<Plain> && std::is_nothrow_move_assignable_v<Plain>);
-    static_assert(std::is_nothrow_default_constructible_v<Plain> && std::is_nothrow_constructible_v<Plain, std::nullptr_t>);
+    static_assert(std::is_nothrow_default_constructible_v<Plain>);
+    static_assert(std::is_nothrow_constructible_v<Plain, std::nullptr_t>);
     static_assert(std::is_nothrow_assignable_v<Plain&, std::nullptr_t>);
     // it is made from what can be called with the arguments of the signature, as an lvalue and as
     // an rvalue, and whose result converts to the declared one; a result is dropped for void
     static_assert(std::is_constructible_v<Plain, void (*)()> && std::is_constructible_v<Plain, int (*)()>);
-    static_assert(std::is_constructible_v<Plain, OnlyWhenConst> && std::is_constructible_v<Plain, const OnlyWhenConst&>);
+    static_assert(std::is_constructible_v<Plain, OnlyWhenConst>);
+    static_assert(std::is_constructible_v<Plain, const OnlyWhenConst&>);
     static_assert(std::is_convertible_v<void (*)(), Plain>);
     static_assert(!std::is_constructible_v<Plain, int>);
     static_assert(!std::is_constructible_v<Plain, OnlyAsRvalue>);

@@ -7,6 +7,10 @@
 // feature-test macros say so, and they are what dicxx/detail/config.hpp goes by. The standard
 // libraries of GCC 13 to 16 have both.
 //
+// The library itself uses neither std::format of a range (P2286) nor std::print (P2093). Its
+// tests format lists in their messages, and two example programs print with std::println: the
+// standard library of GCC 13 has neither, and that of GCC 14 does not format a range.
+//
 // Two more things differ that no macro announces. The standard library of LLVM declares the call
 // of std::default_delete noexcept, which the standard permits and that of GCC does not do: what
 // the destructor of an object throws ends the program there when a std::unique_ptr deletes the
@@ -56,6 +60,16 @@ int main() {
     show("std::osyncstream (P0053)", __cpp_lib_syncbuf);
 #else
     show("std::osyncstream (P0053)", 0);
+#endif
+#if defined(__cpp_lib_format_ranges)
+    show("std::format of a range (P2286)", __cpp_lib_format_ranges);
+#else
+    show("std::format of a range (P2286)", 0);
+#endif
+#if defined(__cpp_lib_print)
+    show("std::print (P2093)", __cpp_lib_print);
+#else
+    show("std::print (P2093)", 0);
 #endif
     const bool deleter_must_not_throw = noexcept(std::default_delete<Component>()(static_cast<Component*>(nullptr)));
     std::printf("the call of std::default_delete is declared noexcept: %s\n", deleter_must_not_throw ? "yes" : "no");
