@@ -43,6 +43,13 @@ enum class Hidden { here, there };
 struct Outer {
     enum class Inner { in, out };
 };
+// An enumeration that is a member of a class template. No enumerator of Feature<Untouched>::Switch
+// is named anywhere in this file before the library looks for them.
+template <class T> struct Feature {
+    enum class Switch { off, on };
+};
+struct Untouched {};
+struct Named {};
 
 }  // namespace app
 
@@ -79,6 +86,11 @@ static_assert(dicxx::detail::enumerator_min == -200 && dicxx::detail::enumerator
 static_assert(dicxx::detail::enumerator_min == -128 && dicxx::detail::enumerator_max == 127);
 #endif
 
+// Found by review: Clang 23 instantiates the enumerators of a scoped enumeration that is a member
+// of a class template only when something looks into the enumeration; before that it prints a
+// value of it as a number, and the library found no enumerator. The library looks into it first.
+static_assert(enumerators<app::Feature<app::Untouched>::Switch>.values.size() == 2);
+
 // the enumerators are known during constant evaluation
 static_assert(enumerators<app::Mode>.values.size() == 2);
 static_assert(enumerator_name(app::Mode::prod) == "prod");
@@ -101,6 +113,14 @@ TEST(the_enumerators_of_an_enumeration_are_found_with_their_identifiers) {
     CHECK_EQ(enumerator_name(app::green), "green");
     // a value that no enumerator has
     CHECK_EQ(enumerator_name(static_cast<app::Sparse>(1)), "");
+}
+
+TEST(an_enumeration_that_is_a_member_of_a_class_template) {
+    CHECK(found<app::Feature<app::Untouched>::Switch>() == Found({"off=0", "on=1"}));
+    CHECK(names_of(Axis<app::Feature<app::Untouched>::Switch>().choice_names()) == Found({"off", "on"}));
+    // one whose enumerator was named first is found in the same way
+    [[maybe_unused]] const auto named = app::Feature<app::Named>::Switch::on;
+    CHECK(found<app::Feature<app::Named>::Switch>() == Found({"off=0", "on=1"}));
 }
 
 TEST(an_enumeration_that_is_local_to_a_function) {

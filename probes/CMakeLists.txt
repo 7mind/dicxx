@@ -95,8 +95,15 @@ set_tests_properties(probe.conversion_access PROPERTIES PASS_REGULAR_EXPRESSION
 # The data members of an aggregate by a structured binding with a pack, and the enumerators of an
 # enumeration by what the compiler prints for a value.
 dicxx_add_probe(declaration_readers)
+# the enumerators of a member of a class template: Clang 23 has them once the enumeration was
+# looked into, which the library does before it asks
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(dicxx_member_enumerator "\\(probe::Feature<int>::Switch\\)1")
+else()
+    set(dicxx_member_enumerator "probe::Feature<int>::Switch::on")
+endif()
 set_tests_properties(probe.declaration_readers PROPERTIES PASS_REGULAR_EXPRESSION
-    "members of an aggregate: 3\nan enumerator: \\[probe::Mode::prod\\]\na value that is none: \\[\\(probe::Mode\\)7\\]\nthe second enumerator of a value: \\[probe::Mode::prod\\]")
+    "members of an aggregate: 3\nan enumerator: \\[probe::Mode::prod\\]\na value that is none: \\[\\(probe::Mode\\)7\\]\nthe second enumerator of a value: \\[probe::Mode::prod\\]\nan enumerator of a member of a class template: \\[${dicxx_member_enumerator}\\]\nafter a name was looked up in the enumeration: \\[probe::Feature<char>::Switch::on\\]")
 
 # The message of a static assertion as a value with data() and size(), and how each compiler
 # begins what it prints when the assertion fails.

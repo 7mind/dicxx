@@ -82,12 +82,21 @@ template <class Integer> constexpr bool representable(long long value) noexcept 
     }
 }
 
+// enumerators_instantiated is true, and asking for it looks a name up in the enumeration. A
+// scoped enumeration that is a member of a class template has its enumerators instantiated only
+// when something looks into it: until then Clang 23 prints a value of it as a number, "(app::
+// Feature<int>::Switch)1", and no enumerator would be found. The name is one that no enumerator
+// has.
+template <class E>
+inline constexpr bool enumerators_instantiated = requires { E::dicxx_looks_into_the_enumeration; } || true;
+
 // enumeration_value holds for a number that is a value of the enumeration: its underlying type
 // has it, and the conversion is a constant expression. Clang refuses the conversion of a number
-// outside the range of an enumeration that has no fixed underlying type.
+// outside the range of an enumeration that has no fixed underlying type. The enumeration is looked
+// into before anything is printed for one of its values.
 template <class E, long long Value>
-concept enumeration_value =
-    representable<std::underlying_type_t<E>>(Value) && requires { typename std::integral_constant<E, static_cast<E>(Value)>; };
+concept enumeration_value = enumerators_instantiated<E> && representable<std::underlying_type_t<E>>(Value) &&
+                            requires { typename std::integral_constant<E, static_cast<E>(Value)>; };
 
 // names_enumerator tells what the compiler printed for a value of an enumeration: the name of an
 // enumerator, "app::Mode::prod", or a conversion, "(app::Mode)7". An enumerator of an enumeration

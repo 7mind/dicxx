@@ -53,7 +53,8 @@ enum class Construction : std::uint8_t {
     no_public_constructor,
     // the class can be constructed from several numbers of arguments
     several_constructors,
-    // the class can only be constructed by a constructor template
+    // The class is constructed by a constructor template, as far as that is seen: one that takes
+    // any argument is chosen before a constructor with as many parameters, which is then not found.
     constructor_template,
     // DICXX_NO_CONSTRUCTOR_DETECTION is defined and the class declares nothing
     constructor_not_declared,
@@ -179,8 +180,9 @@ template <class T> consteval Diagnostic construction_defect() {
                                           "reflection nothing says which to use",
                           explicit_forms);
     case Construction::constructor_template:
-        return diagnostic(type_name<T>(), " has no public constructor that components could be passed to but a constructor "
-                                          "template, which takes an argument of any type and so has no parameters to read",
+        return diagnostic(type_name<T>(), " is constructed by a constructor template that takes an argument of any type, "
+                                          "which has no parameters to read; a constructor with as many parameters is not "
+                                          "found beside it without static reflection",
                           explicit_forms);
     case Construction::constructor_not_declared:
         return diagnostic(type_name<T>(), " declares no dicxx_inject, and DICXX_NO_CONSTRUCTOR_DETECTION says not to look for "

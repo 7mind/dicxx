@@ -168,8 +168,13 @@ dicxx_functoid_reader_misuse(PRIVATE_CONSTRUCTOR "dicxx: misuse::Private${dicxx_
 dicxx_functoid_reader_misuse(VALUE_THAT_CANNOT_BE_COPIED "dicxx: misuse::UniqueByValue${dicxx_functoid_not_found}")
 dicxx_functoid_reader_misuse(DEFAULT_ARGUMENT
     "dicxx: misuse::DefaultArgument has several constructors, or one with default arguments, and without static reflection nothing says which to use${dicxx_functoid_explicit_forms}")
-dicxx_functoid_reader_misuse(CONSTRUCTOR_TEMPLATE
-    "dicxx: misuse::ForwardingTemplate has no public constructor that components could be passed to but a constructor template, which takes an argument of any type and so has no parameters to read${dicxx_functoid_explicit_forms}")
+# a constructor template that takes any argument has no parameters to read, and it is chosen
+# before a constructor with as many parameters: static reflection reads that constructor
+set(dicxx_functoid_only_a_template
+    " is constructed by a constructor template that takes an argument of any type, which has no parameters to read; a constructor with as many parameters is not found beside it without static reflection${dicxx_functoid_explicit_forms}")
+dicxx_functoid_reader_misuse(CONSTRUCTOR_TEMPLATE "dicxx: misuse::ForwardingTemplate${dicxx_functoid_only_a_template}")
+dicxx_functoid_reader_misuse(TEMPLATE_BESIDE_A_CONSTRUCTOR
+    "dicxx: misuse::TemplateBesideAConstructor${dicxx_functoid_only_a_template}")
 dicxx_functoid_reader_misuse(RVALUE_PARAMETER_OF_A_CONSTRUCTOR
     "dicxx: a parameter of type misuse::Config&& would take a component by rvalue reference")
 dicxx_functoid_reader_misuse(CONSTRUCTOR_NOT_DECLARED
@@ -187,6 +192,8 @@ dicxx_functoid_reader_misuse(FUNCTION_BESIDE_A_TEMPLATE
     "dicxx: misuse::FunctionBesideATemplate has a call operator template (a generic lambda?): its parameters cannot be read")
 dicxx_functoid_reader_misuse(MEMBER_FUNCTION
     "dicxx: functoid<F>() takes a free function or a static member function, as a pointer")
+# static reflection has no function to read there, and the compiler says that the pointer is null
+dicxx_functoid_reader_misuse(NULL_FUNCTION "dicxx: functoid<F>() takes a function, and the pointer that it was given is null")
 
 # the controls: the same file compiles when the use is correct, with the search for a constructor
 # and without it (DICXX_NO_CONSTRUCTOR_DETECTION)

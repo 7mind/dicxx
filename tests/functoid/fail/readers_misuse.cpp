@@ -74,6 +74,13 @@ struct FunctionBesideATemplate {
 struct WithAMember {
     int member(int x) const { return x; }
 };
+// a constant pointer to a function that points to none
+inline constexpr int (*no_function)(int) = nullptr;
+// a constructor, and a constructor template with as many parameters that takes any argument
+struct TemplateBesideAConstructor {
+    explicit TemplateBesideAConstructor(Config&) {}
+    template <class T> explicit TemplateBesideAConstructor(T&&) {}
+};
 
 #if defined(MISUSE_SAME_NUMBER_OF_PARAMETERS)
 auto f = dicxx::constructor<SameNumberOfParameters>();
@@ -102,6 +109,10 @@ auto f = dicxx::functoid(NoCallOperator{});
 auto f = dicxx::functoid(FunctionBesideATemplate{});
 #elif defined(MISUSE_MEMBER_FUNCTION)
 auto f = dicxx::functoid<&WithAMember::member>();
+#elif defined(MISUSE_NULL_FUNCTION)
+auto f = dicxx::functoid<no_function>();
+#elif defined(MISUSE_TEMPLATE_BESIDE_A_CONSTRUCTOR)
+auto f = dicxx::constructor<TemplateBesideAConstructor>();
 #elif defined(MISUSE_NONE)
 // the control: what is declared, an aggregate and a function are read with and without the search
 // for a constructor

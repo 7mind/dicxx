@@ -244,6 +244,17 @@ template <class R, class... Ps> struct FunctionPointerTraits<R (*)(Ps...) noexce
     using Params = TypeList<Ps...>;
 };
 
+#if !DICXX_REFLECTION
+// points_to_no_function reports whether a constant pointer to a function is null. The compiler
+// decides it where it decides whether two template arguments are the same, and no comparison of
+// an address is evaluated: GCC does not accept that as a constant expression under
+// -fsanitize=undefined (see TypeId).
+template <auto Value> struct ConstantPointer {};
+template <auto Function>
+inline constexpr bool points_to_no_function =
+    std::is_same_v<ConstantPointer<Function>, ConstantPointer<static_cast<decltype(Function)>(nullptr)>>;
+#endif
+
 template <class... Ps> consteval bool check_parameters(TypeList<Ps...>) { return (check_parameter<Ps>() && ...); }
 template <class... Ps> consteval bool acceptable_parameters(TypeList<Ps...>) { return (acceptable_parameter<Ps>() && ...); }
 
@@ -519,6 +530,10 @@ template <auto Function> constexpr auto functoid(std::source_location origin = s
     if constexpr (Traits::is_function_pointer) {
         using Params = typename Traits::Params;
         using Result = typename Traits::Result;
+        // with static reflection there is no function to read behind such a pointer, and the
+        // compiler says so
+        static_assert(!detail::points_to_no_function<Function>,
+                      "dicxx: functoid<F>() takes a function, and the pointer that it was given is null");
         static_assert(detail::check_parameters(Params{}));
         static_assert(detail::check_result<Result>());
         using X = detail::produced_t<Result>;

@@ -278,6 +278,12 @@ struct ConstReferenceBesideATemplate {
     template <std::convertible_to<Config&> X> explicit ConstReferenceBesideATemplate(X&&) {}
     int port = -1;
 };
+// a template beside the constructor that takes any argument
+struct BesideATemplateOfAnything {
+    explicit BesideATemplateOfAnything(Config& config) : port(config.port) {}
+    template <class X> explicit BesideATemplateOfAnything(X&&) {}
+    int port = -1;
+};
 // such a template alone: the class has no constructor to read
 struct OnlyAConvertibleTemplate {
     template <std::convertible_to<int> Number> explicit OnlyAConvertibleTemplate(Number&&) {}
@@ -617,6 +623,11 @@ static_assert(read_as<app::BesideOwnRequirement, app::Config&>);
 static_assert(read_as<app::BesideTrailingRequirement, app::Config&>);
 static_assert(read_as<app::BesideDefaultTemplateArgument, app::Config&>);
 static_assert(read_as<app::ConstReferenceBesideATemplate, const app::Config&>);
+// Limit: a template that takes any argument is chosen before a constructor with as many
+// parameters, and the constructor is not seen. With static reflection the template is left aside
+// and the constructor is read; here the class is refused, and declares the constructor.
+static_assert(construction_of<app::BesideATemplateOfAnything> == Construction::constructor_template);
+static_assert(!constructible_from_components<app::BesideATemplateOfAnything>());
 // Such a template is no constructor with a parameter of the type that it asks for: a class that
 // has nothing else has no constructor to read.
 static_assert(construction_of<app::OnlyAConvertibleTemplate> == Construction::no_public_constructor);
@@ -690,6 +701,10 @@ TEST(a_constructor_is_read_beside_a_template_that_asks_what_its_argument_convert
     Called by_value(constructor<app::BesideConvertibleByValue>(), {&config});
     REQUIRE(by_value.ok());
     CHECK_EQ(by_value.value().port, 250);
+    // beside a template that takes anything the constructor is named
+    Called named(dicxx::constructor_with<app::BesideATemplateOfAnything, app::Config&>(), {&config});
+    REQUIRE(named.ok());
+    CHECK_EQ(named.value().port, 250);
 }
 
 // Limit: a parameter that is taken by value is read as a reference. The component is the same,
