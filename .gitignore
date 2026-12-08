@@ -12,3 +12,6 @@
 /result
 /result-*
 /.direnv/
+# python
+__pycache__/
+*.pyc
