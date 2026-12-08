@@ -49,7 +49,7 @@ something is missing the library has a replacement of its own.
 | --- | --- | --- | --- |
 | LLVM 23.1.5 | no `std::move_only_function` (P0288) | the release function of a `Resource` and what stops a service are a replacement of the library's own, `detail::replacement::MoveOnlyFunction` in `dicxx/detail/move_only_function.hpp`, where `__cpp_lib_move_only_function` is not announced | 55 of 87 translation units did not compile: "no template named 'move_only_function' in namespace 'std'"; `probes/standard_library.cpp` |
 | | `std::osyncstream` (P0053) only with `-fexperimental-library`, and that one does not flush a stream when it is asked to before it hands its text over | the log of the launcher and the output of the roles are written by `roles::write_whole`, which with this library is a replacement of the library's own, with and without the flag (`dicxx/detail/whole_write.hpp`) | "no member named 'osyncstream' in namespace 'std'"; `probes/synced_flush.cpp` |
-| | the call of `std::default_delete` is declared `noexcept`, which the standard permits: what a destructor throws ends the program when a `std::unique_ptr` deletes the object | where `std::default_delete` is declared so and the destructor of the class may throw, the library calls `delete` itself, which is what that deleter is specified to do ([ownership.md](ownership.md)) | `test_core_ownership_test` ended with "terminating due to uncaught exception"; `probes/standard_library.cpp` |
+| | the call of `std::default_delete` is declared `noexcept`, which the standard permits: what a destructor throws ends the program when a `std::unique_ptr` deletes the object | where `std::default_delete` is declared so and the destructor of the class may throw, the library calls `delete` itself, or `delete[]` for an array, which is what that deleter is specified to do ([ownership.md](ownership.md)) | `test_core_ownership_test` ended with "terminating due to uncaught exception"; `probes/standard_library.cpp` |
 | | it tells Clang by which name a specialisation of its templates goes: `std::ostream`, `std::wstring` | nothing: the names in plans and reports are those ([reflection.md](reflection.md), "Names and identity of types"). The shop has a recorded output for this library | `example.shop.output` differed in two lines; `tests/functoid/type_name_test.cpp` has both spellings |
 | GCC 13.5.0 | Clang cannot evaluate `std::string(n, c)` during constant evaluation | the one place of the library that made a text in that way, the help of the command line, appends the characters | `test_cli` did not compile: "undefined function '_M_construct' cannot be used in a constant expression"; `probes/constant_string_of_characters.cpp` |
 | | no `<print>` (P2093), which the library does not use | the quickstart and the shop print with `std::println` and are not built with this library; their five tests are absent | "'print' file not found"; `probes/standard_library.cpp` |
@@ -152,8 +152,11 @@ program that must be stopped by the sanitizer. `nix build` compiles the release 
 GCC in a sandbox and runs the same tests; `nix build .#clang`, `.#clang-libcxx` and
 `.#clang-libstdcxx13` do it with Clang 23 and each of the three standard libraries. The three
 presets of Clang with another standard library name a driver that the development shell of the
-flake provides, `clang++-libcxx` and `clang++-libstdcxx13`; elsewhere `CMAKE_CXX_COMPILER` and
-`CMAKE_CXX_FLAGS` say the same (`-stdlib=libc++`).
+flake provides, `clang++-libcxx` and `clang++-libstdcxx13`: the standard library of a build of
+this repository is chosen by the compiler driver that `CMAKE_CXX_COMPILER` names. Flags do not
+choose it: the tests that expect a diagnostic and several probes run the compiler by a command
+of their own, which has nothing of `CMAKE_CXX_FLAGS`, and would ask another standard library
+than the one the rest of the suite was built with.
 
 Warnings (`-Wall -Wextra -Wpedantic`) are errors for the code of this repository, not for a
 consumer of the library.

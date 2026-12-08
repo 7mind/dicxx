@@ -1104,8 +1104,9 @@ TEST(a_component_kept_through_a_unique_ptr_may_throw_at_its_end) {
     CHECK(errors[0].key == key_of<Grudge>());
 }
 
-// which of the two the library does: delete only for the std::default_delete of the standard
-// library, where that is declared noexcept, and a class whose destructor may throw
+// which of the two the library does: delete, and delete[] for an array, only for the
+// std::default_delete of the standard library, where that is declared noexcept, and a class whose
+// destructor may throw
 static_assert(dicxx::detail::deleted_by_the_library<Touchy, std::default_delete<Touchy>>() ==
               dicxx::detail::default_delete_must_not_throw);
 static_assert(dicxx::detail::deleted_by_the_library<Grudge, std::default_delete<Grudge>>() ==
@@ -1114,8 +1115,15 @@ static_assert(!dicxx::detail::deleted_by_the_library<Touchy, QuietDeleter>());
 static_assert(!dicxx::detail::deleted_by_the_library<Pooled, std::default_delete<Pooled>>());
 static_assert(!dicxx::detail::deleted_by_the_library<Careless, std::default_delete<Careless>>());
 static_assert(!dicxx::detail::deleted_by_the_library<std::string, std::default_delete<std::string>>());
-static_assert(!dicxx::detail::deleted_by_the_library<Touchy[], std::default_delete<Touchy[]>>());
 static_assert(!dicxx::detail::deleted_by_the_library<Opaque, std::default_delete<Opaque>>());
+static_assert(dicxx::detail::deleted_by_the_library<Touchy[], std::default_delete<Touchy[]>>() ==
+              dicxx::detail::default_delete_must_not_throw);
+static_assert(dicxx::detail::deleted_by_the_library<Touchy[][2], std::default_delete<Touchy[][2]>>() ==
+              dicxx::detail::default_delete_must_not_throw);
+static_assert(!dicxx::detail::deleted_by_the_library<Pooled[], std::default_delete<Pooled[]>>());
+static_assert(!dicxx::detail::deleted_by_the_library<std::string[], std::default_delete<std::string[]>>());
+static_assert(!dicxx::detail::deleted_by_the_library<Opaque[], std::default_delete<Opaque[]>>());
+static_assert(!dicxx::detail::deleted_by_the_library<Touchy[], QuietDeleter>());
 
 // The deleter that a pointer has is called in every other case, whichever standard library it is:
 // a deleter of the program, also when it is declared noexcept and the destructor may throw; a
@@ -1155,6 +1163,35 @@ TEST(the_deleter_of_a_unique_ptr_ends_its_pointee) {
     REQUIRE_EQ(errors.size(), std::size_t{1});
     CHECK_EQ(errors[0].message, "touched at the end");
     CHECK_EQ(loud.destroyed, 1);
+}
+
+// Found by review: a component may itself be a std::unique_ptr to an array, and the standard
+// library that declares the call of std::default_delete noexcept declares it so for arrays too.
+// An element that threw at its end ended the program there. The library calls delete[] in the
+// place of that deleter, under the condition under which it calls delete for one object.
+TEST(a_unique_ptr_to_an_array_may_have_an_element_that_throws_at_its_end) {
+    using namespace dicxx;
+    using Three = std::unique_ptr<Touchy[]>;
+    Ended ended;
+    const Module m =
+        module(make<Three>().from([&ended] { return Three(new Touchy[3]{{&ended}, {&ended, true}, {&ended}}); }));
+    Locator locator = must_produce(m, {key_of<Three>()});
+    CHECK_EQ(ended.destroyed, 0);
+    const std::vector<ReleaseError> errors = locator.close();
+    REQUIRE_EQ(errors.size(), std::size_t{1});
+    CHECK_EQ(errors[0].message, "touched at the end");
+    CHECK(errors[0].key == key_of<Three>());
+    // the elements before the one that threw ended too, and the memory of the array is given back
+    CHECK_EQ(ended.destroyed, 3);
+
+    // an array none of whose elements throws ends quietly, by whichever of the two
+    Ended quiet;
+    const Module calm = module(make<Three>().from([&quiet] { return Three(new Touchy[2]{{&quiet}, {&quiet}}); }));
+    {
+        Locator made = must_produce(calm, {key_of<Three>()});
+        CHECK(made.close().empty());
+    }
+    CHECK_EQ(quiet.destroyed, 2);
 }
 
 // Found by review: when the copy of the release function for a locator throws, what was acquired

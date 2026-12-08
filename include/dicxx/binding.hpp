@@ -100,15 +100,20 @@ inline constexpr bool default_delete_must_not_throw =
     noexcept(std::default_delete<DeleterWitness>()(static_cast<DeleterWitness*>(nullptr)));
 
 // deleted_by_the_library tells whether the library ends the pointee of a std::unique_ptr<U, D>
-// with delete, and not by the deleter of the pointer: with a standard library of that kind, for
-// a std::default_delete that is declared noexcept, when the destructor of U may throw.
-// std::default_delete is specified to call delete, so the same happens to the object, and what
-// its destructor throws is not stopped on the way. Every other deleter is called.
+// with delete, or with delete[] when U is an array, and not by the deleter of the pointer: with
+// a standard library of that kind, for a std::default_delete that is declared noexcept, when the
+// destructor of the object, or of the elements of the array, may throw. std::default_delete is
+// specified to call delete, and delete[] for an array, so the same happens to the object, and
+// what a destructor throws is not stopped on the way. Every other deleter is called.
 template <class U, class D> consteval bool deleted_by_the_library() {
-    if constexpr (default_delete_must_not_throw && std::same_as<D, std::default_delete<U>> && !std::is_array_v<U>) {
+    if constexpr (default_delete_must_not_throw && std::same_as<D, std::default_delete<U>> &&
+                  !std::is_bounded_array_v<U>) {
+        // of an array, the class of its elements
+        using Object = std::remove_all_extents_t<U>;
         // a class that is not defined here is not asked for its destructor
-        if constexpr (requires(U* object) { sizeof(U); object->~U(); }) {
-            return noexcept(std::declval<D&>()(std::declval<U*>())) && !std::is_nothrow_destructible_v<U>;
+        if constexpr (requires(Object* object) { sizeof(Object); object->~Object(); }) {
+            return noexcept(std::declval<D&>()(std::declval<std::remove_extent_t<U>*>())) &&
+                   !std::is_nothrow_destructible_v<Object>;
         }
     }
     return false;
@@ -126,10 +131,12 @@ template <class U, class D> void destroy(std::unique_ptr<U, D>* handle) {
         }
     } end{handle};
     if (auto pointee = handle->release()) {
-        if constexpr (deleted_by_the_library<U, D>()) {
-            delete pointee;
-        } else {
+        if constexpr (!deleted_by_the_library<U, D>()) {
             handle->get_deleter()(pointee);
+        } else if constexpr (std::is_array_v<U>) {
+            delete[] pointee;
+        } else {
+            delete pointee;
         }
     }
 }

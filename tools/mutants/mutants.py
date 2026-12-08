@@ -1189,10 +1189,12 @@ ownership.noticed('failure: a failure before anything was made names a component
 ownership.noticed('kept: the pointee of a unique_ptr ends in the destructor of the pointer, which must not throw',
                   BINDING, (OWNERSHIP_TEST,),
                   '''    if (auto pointee = handle->release()) {
-        if constexpr (deleted_by_the_library<U, D>()) {
-            delete pointee;
-        } else {
+        if constexpr (!deleted_by_the_library<U, D>()) {
             handle->get_deleter()(pointee);
+        } else if constexpr (std::is_array_v<U>) {
+            delete[] pointee;
+        } else {
+            delete pointee;
         }
     }
 ''', '')
