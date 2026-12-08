@@ -22,12 +22,9 @@ target_compile_definitions(test_solver_corpus PRIVATE DICXX_SOLVER_CORPUS="${DIC
 # the same solver during constant evaluation: the static assertions are checked when the program
 # is built
 dicxx_add_test(test_solver_constexpr constexpr_test.cpp constexpr_failure_test.cpp)
-if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-    # Clang counts the steps of one constant evaluation and stops at 1,048,576 by default. The
-    # largest evaluation of constexpr_test.cpp, the cases of the upstream injector test, takes
-    # about 2,800,000 (measured with Clang 23.1.5 by bisection of the limit).
-    target_compile_options(test_solver_constexpr PRIVATE -fconstexpr-steps=4194304)
-endif()
+# The largest evaluation of constexpr_test.cpp, the cases of the upstream injector test, takes
+# about 2,800,000 steps of Clang 23.1.5 (measured by bisection of the limit).
+dicxx_constexpr_steps(test_solver_constexpr 4194304)
 
 # the message of a verification that fails during constant evaluation is computed from the verdict
 # and must be in the output of the compiler. Clang names the condition that did not hold before

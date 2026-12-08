@@ -24,6 +24,27 @@ else()
     set(DICXX_PLAIN_DIAGNOSTICS -fdiagnostics-plain-output)
 endif()
 
+# dicxx_constexpr_steps(<target> <steps>): lets Clang take that many steps in one constant
+# evaluation of the target. Clang stops an evaluation after 1,048,576 steps unless
+# -fconstexpr-steps says otherwise; GCC counts operations, of which it allows 33,554,432, and no
+# test needs more. docs/compiler-support.md has what was measured.
+function(dicxx_constexpr_steps target steps)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        target_compile_options(${target} PRIVATE -fconstexpr-steps=${steps})
+    endif()
+endfunction()
+
+# dicxx_failed_assertion(<variable> <condition>): how the compiler begins what it prints for a
+# static assertion that failed, before the message of the assertion. Clang names the condition
+# that did not hold; GCC does not.
+function(dicxx_failed_assertion variable condition)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        set(${variable} "static assertion failed due to requirement '${condition}': " PARENT_SCOPE)
+    else()
+        set(${variable} "static assertion failed: " PARENT_SCOPE)
+    endif()
+endfunction()
+
 # dicxx_add_compile_failure_test(NAME <test> SOURCE <file> EXPECT <text> [DEFINITIONS <name>...])
 #
 # Adds a test that passes when compiling the file fails and the compiler prints the text: a

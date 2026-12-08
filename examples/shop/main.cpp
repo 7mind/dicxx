@@ -80,12 +80,6 @@ int main(int argc, char** argv) {
     for (const auto& [name, result] : server.health()) {
         std::println("health of {}: {}", name, result.has_value() ? "ok" : result.error());
     }
-#if DICXX_DEFINE_STATIC
-    std::println("{}", shop::wiring.message);
-#else
-    // without verify_static there is no report of the compiler to print: the same verification
-    // runs here
-    std::println("{}", dicxx::verify(shop::app(), shop::with_settings(dicxx::Verification().roots<shop::Server>())).to_string());
-#endif
+    std::println("{}", std::string_view(shop::wiring.message));
     return 0;
 }

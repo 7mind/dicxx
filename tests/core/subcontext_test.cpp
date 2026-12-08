@@ -222,26 +222,16 @@ constexpr Module served_requests() { return module(make<LocalService>().from<Loc
 constexpr Module served() {
     return module(globals(), make_subcontext<int>(served_requests()).extract_with(&local_sum).local<Arg>());
 }
-#if DICXX_DEFINE_STATIC
 constexpr StaticReport served_wiring = verify_static(served, Verification().roots<Subcontext<int>>());
 static_assert(served_wiring.ok, served_wiring.message);
-#else
-// verify_static keeps its report in static storage, which the frontend without static reflection
-// cannot: the verification runs during constant evaluation all the same
-static_assert(verify(served(), Verification().roots<Subcontext<int>>()).ok());
-#endif
 
 // unserved is the same module without the local dependency: nothing binds the argument, neither
 // the module of the subcontext nor the module around it.
 constexpr Module unserved() {
     return module(globals(), make_subcontext<int>(served_requests()).extract_with(&local_sum));
 }
-#if DICXX_DEFINE_STATIC
 constexpr StaticReport unserved_wiring = verify_static(unserved, Verification().roots<Subcontext<int>>());
 static_assert(!unserved_wiring.ok);
-#else
-static_assert(!verify(unserved(), Verification().roots<Subcontext<int>>()).ok());
-#endif
 
 // the_missing_argument_is_reported verifies `unserved` and tells whether the report has the one
 // failure that is expected: the argument is missing, on the path through the subcontext.
@@ -1040,13 +1030,9 @@ TEST(planning_and_verification_look_into_a_subcontext) {
 
 // The static assertions at the top of this file, seen at run time.
 TEST(a_subcontext_is_verified_during_constant_evaluation) {
-#if DICXX_DEFINE_STATIC
     CHECK(served_wiring.ok);
     CHECK(std::string_view(served_wiring.message).starts_with("verification passed"));
     const std::string message(unserved_wiring.message);
-#else
-    const std::string message = verify(unserved(), Verification().roots<Subcontext<int>>()).to_string();
-#endif
     CHECK(message.starts_with("verification failed: 1 failure, 0 unused bindings"));
     CHECK(message.contains("missing binding: fixtures::Arg\n"
                            "    path: dicxx::Subcontext<int> -> fixtures::LocalService -> fixtures::Arg\n"

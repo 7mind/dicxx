@@ -11,7 +11,13 @@
 
 namespace shop {
 
+// the axis has its name from an annotation, and without static reflection from a declaration
+#if DICXX_REFLECTION
 enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
+#else
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
+#endif
 
 struct Dsn {
     std::string value;

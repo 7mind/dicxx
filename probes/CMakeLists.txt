@@ -68,6 +68,17 @@ endif()
 set_tests_properties(probe.classic_identity PROPERTIES PASS_REGULAR_EXPRESSION
     "objects compare during constant evaluation: ${dicxx_addresses_compare}\n.*functions compare during constant evaluation: ${dicxx_addresses_compare}\n${dicxx_printed_names}.*\nat run time: an alias is its type: yes; types that print alike differ: yes")
 
+# An object that points into itself as a constant: both compilers accept one that its constructor
+# makes, and they differ on one that a function returns. Clang 23 accepts it; GCC 16.2 refuses it,
+# which is why the report of verify_static keeps its text as a value where there is no static
+# storage for it, and hands out no view of it.
+dicxx_add_probe(self_reference)
+add_test(NAME probe.self_reference.returned
+    COMMAND ${CMAKE_CXX_COMPILER} -std=c++26 -fsyntax-only -DPROBE_RETURNED ${CMAKE_CURRENT_SOURCE_DIR}/self_reference.cpp)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set_tests_properties(probe.self_reference.returned PROPERTIES PASS_REGULAR_EXPRESSION "used in its own initializer")
+endif()
+
 # ---- defects of GCC 16.2 that the library works around ----
 # They are asked of GCC only: a test that passes while a defect is there says nothing about
 # another compiler.

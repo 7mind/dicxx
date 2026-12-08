@@ -30,9 +30,15 @@ set_tests_properties(example.shop.open_decision PROPERTIES PASS_REGULAR_EXPRESSI
 # The shop as a role application: one program with several entrypoints, after launcher.go of Gore.
 # http.hpp is the HTTP that the role :api and the payment gateway of the real world speak.
 dicxx_add_example(shop_launcher launcher.cpp)
+# The check of every role under every activation, in a static_assert of launcher.hpp, takes
+# 950,000 steps of constant evaluation with Clang 23.1.5, of the 1,048,576 that Clang allows
+# unless it is told otherwise. The two programs that include the header get four times that, so
+# that a small change of the application does not stop its build.
+dicxx_constexpr_steps(example_shop_launcher 4194304)
 
 # the launcher inside the process of a test, and its help text as recorded in launcher_help.txt
 dicxx_add_test(example_shop_launcher_test launcher_test.cpp)
+dicxx_constexpr_steps(example_shop_launcher_test 4194304)
 target_compile_definitions(example_shop_launcher_test PRIVATE
     DICXX_SHOP_LAUNCHER_HELP="${CMAKE_CURRENT_SOURCE_DIR}/launcher_help.txt")
 

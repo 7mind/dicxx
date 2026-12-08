@@ -20,8 +20,15 @@ namespace {
 using namespace dicxx;
 using namespace std::string_view_literals;
 
+// An enumerator that is no choice and the names of two components are said by annotations.
+// Without static reflection an AxisDeclaration and the member alias dicxx_inject say the same.
 enum class Mode { test, prod };
+#if DICXX_REFLECTION
 enum class Region { eu, us, asia [[=dicxx::no_choice]] };
+#else
+enum class Region { eu, us, asia };
+constexpr auto dicxx_axis(Region) { return dicxx::AxisDeclaration<Region>().no_choice(Region::asia); }
+#endif
 
 struct Config {
     int port = 80;
@@ -34,7 +41,12 @@ struct Repository {
     virtual std::string name() const = 0;
 };
 struct Postgres : Repository {
+#if DICXX_REFLECTION
     explicit Postgres([[=dicxx::named("dsn")]] const std::string& dsn) : dsn(dsn) {}
+#else
+    using dicxx_inject = void(dicxx::NamedParameter<const std::string&, "dsn">);
+    explicit Postgres(const std::string& dsn) : dsn(dsn) {}
+#endif
     std::string dsn;
     std::string name() const override { return "postgres:" + dsn; }
 };
@@ -83,7 +95,12 @@ struct Summary {
     std::string text;
 };
 struct Server {
+#if DICXX_REFLECTION
     Server(Subcontext<Summary>& handlers, [[=dicxx::named("alias")]] Repository& repo) : handlers(&handlers), repo(&repo) {}
+#else
+    using dicxx_inject = void(Subcontext<Summary>&, dicxx::NamedParameter<Repository&, "alias">);
+    Server(Subcontext<Summary>& handlers, Repository& repo) : handlers(&handlers), repo(&repo) {}
+#endif
     Subcontext<Summary>* handlers;
     Repository* repo;
 };

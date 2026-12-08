@@ -114,7 +114,9 @@ says about it. A function builds each of these values, as a function builds the 
 the compiler can evaluate them too.
 
 ```cpp
-enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
+// The axis of the application, and the name that it has on the command line: "-u repo:prod".
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
 
 // The module binds the components, those of the roles among them.
 constexpr dicxx::Module shop_module() {

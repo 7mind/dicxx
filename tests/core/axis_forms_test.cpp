@@ -56,14 +56,8 @@ static_assert(Choice(Mode::prod).valid());
 
 // The whole space is verified with two choices of Mode. With the counting enumerator as a third
 // choice the module would have a hole there.
-#if DICXX_DEFINE_STATIC
 constexpr StaticReport wiring = verify_static(app, Verification().roots<Store>());
 static_assert(wiring.ok, wiring.message);
-#else
-// verify_static keeps its report in static storage, which the frontend without static reflection
-// cannot: the verification runs during constant evaluation all the same
-static_assert(verify(app(), Verification().roots<Store>()).ok());
-#endif
 
 constexpr bool parsed_during_constant_evaluation() {
     const auto activation = parse_activation<Repo, Mode>("repo:fake, Mode:test");

@@ -29,11 +29,9 @@ TEST(a_component_that_one_unit_made_is_found_by_the_other) {
     CHECK(spelled_long::finds(made_in_long));
 }
 
-#if DICXX_DEFINE_STATIC
 TEST(a_plan_that_the_compiler_made_in_one_unit_is_joined_in_the_other) {
     CHECK_EQ(spelled_short::thaws(spelled_short::static_plan()), "");
     CHECK_EQ(spelled_long::thaws(spelled_short::static_plan()), "");
     CHECK_EQ(spelled_short::thaws(spelled_long::static_plan()), "");
     CHECK_EQ(spelled_long::thaws(spelled_long::static_plan()), "");
 }
-#endif

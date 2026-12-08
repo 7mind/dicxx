@@ -1,0 +1,112 @@
+// One source for both frontends: what docs/api.md shows of an application that a compiler with
+// static reflection and one without both compile, and that means the same to both. The pieces
+// are the files of doc/ that the document quotes word for word (the build checks that: the test
+// docs.api.quotes); they are compiled here, by whichever frontend the build has, and every
+// expectation of this file is one text for both.
+#define DICXX_TEST_MAIN
+#include "support/testing.hpp"
+
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "dicxx/dicxx.hpp"
+
+namespace portable {
+
+struct Config {
+    std::string url = "db.internal";
+};
+struct Logger {
+    std::string prefix = "log";
+};
+struct Repository {
+    virtual ~Repository() = default;
+    virtual std::string describe() const = 0;
+};
+struct InMemory : Repository {
+    std::string describe() const override { return "memory"; }
+};
+
+#include "core/doc/portable_axis.inc"
+
+#include "core/doc/portable_classes.inc"
+
+struct Service {
+    Service(Repository& repository, Mailer& mailer, Limits limits)
+        : repository(&repository), mailer(&mailer), retries(limits.retries) {}
+    std::string describe() const { return repository->describe() + "; " + mailer->text; }
+    Repository* repository;
+    Mailer* mailer;
+    int retries;
+};
+
+#include "core/doc/portable_module.inc"
+
+}  // namespace portable
+
+namespace {
+
+using namespace dicxx;
+using namespace portable;
+
+std::vector<std::string> names_of(std::span<const char* const> names) {
+    std::vector<std::string> out;
+    for (const char* name : names) {
+        out.emplace_back(name);
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST(the_axes_mean_the_same_to_both_frontends) {
+    CHECK_EQ(Axis<Mode>().name(), "Mode");
+    CHECK(names_of(Axis<Mode>().choice_names()) == std::vector<std::string>({"test", "live"}));
+    CHECK_EQ(Axis<Repo>().name(), "repo");
+    CHECK(names_of(Axis<Repo>().choice_names()) == std::vector<std::string>({"prod", "memory"}));
+    CHECK(!Choice(Repo::count).valid());
+    CHECK_EQ((Activation{Repo::dummy, Mode::live}).to_string(), "Mode:live, repo:memory");
+    const auto read = parse_activation<Repo, Mode>("repo:memory Mode:test");
+    REQUIRE(read.has_value());
+    CHECK(*read == (Activation{Repo::dummy, Mode::test}));
+}
+
+TEST(the_plan_is_the_same_for_both_frontends) {
+    const auto planned = plan(app(), Activation{Repo::prod, Mode::live}, roots<Service>());
+    REQUIRE(planned.has_value());
+    std::string text = planned->to_string();
+    // the positions of the bindings are lines of doc/portable_module.inc; the test is about the rest
+    const std::string_view position = " (doc/portable_module.inc:";
+    for (std::size_t at = text.find(position); at != std::string::npos; at = text.find(position)) {
+        text.erase(at, text.find(')', at) - at + 1);
+    }
+    CHECK_EQ(text, "plan for portable::Service under the activation Mode:live, repo:prod\n"
+                   "  make portable::Config := value() -> portable::Config\n"
+                   "  make portable::Logger := value() -> portable::Logger\n"
+                   "  make portable::Repository := portable::Postgres(portable::Config, portable::Logger) -> portable::Postgres "
+                   "{repo:prod}\n"
+                   "  make std::string@host := value() -> std::string\n"
+                   "  make std::string@sender := portable::sender_of(portable::Config, std::string@host) -> std::string\n"
+                   "  make int@retries := value() -> int {Mode:live}\n"
+                   "  make int := value() -> int\n"
+                   "  make portable::Mailer := portable::Mailer(portable::Logger, std::string@sender, int) -> portable::Mailer\n"
+                   "  make portable::Limits := portable::Limits(int@retries, portable::Config) -> portable::Limits\n"
+                   "  make portable::Service := portable::Service(portable::Repository, portable::Mailer, portable::Limits) -> "
+                   "portable::Service");
+}
+
+TEST(the_application_runs_the_same_with_both_frontends) {
+#include "core/doc/portable_run.inc"
+    REQUIRE(described.has_value());
+    CHECK_EQ(*described, "memory; log mail from shop@db.internal, 2 tries, 5 retries");
+}
+
+TEST(the_report_of_the_compiler_is_the_report_of_the_program) {
+    CHECK(wiring.ok);
+    CHECK_EQ(std::string(wiring.message), verify(app(), Verification().roots<Service>()).to_string());
+    CHECK_EQ(std::string_view(wiring.message),
+             "verification passed: every permitted activation gives a plan (14 pairs of a key and a partial activation "
+             "examined)");
+}

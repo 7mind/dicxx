@@ -204,12 +204,12 @@ then **vacuous**: a verification that verified nothing is not reported as a succ
 `static_assert` it is used in:
 
 ```text
-examples/shop/module.hpp:149:22: error: static assertion failed: verification failed: 1 failure, 0 unused bindings
+examples/shop/module.hpp:144:22: error: static assertion failed: verification failed: 1 failure, 0 unused bindings
 
 missing binding: std::string
     path: shop::Server -> dicxx::Subcontext<shop::OrderHandler> -> shop::OrderHandler -> shop::OrderService -> shop::OrderRepository -> shop::DataDir -> std::string
     needed by:
-        make shop::DataDir {scene:provided} := shop::existing_data_dir(std::string) -> shop::DataDir (shop/module.hpp:75)
+        make shop::DataDir {scene:provided} := shop::existing_data_dir(std::string) -> shop::DataDir (shop/module.hpp:71)
     under: repo:prod, scene:provided
     counterexample: repo:prod, scene:provided, world:real
 ```

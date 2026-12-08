@@ -15,6 +15,10 @@
 #include <vector>
 
 #include "dicxx/axis.hpp"
+#if !DICXX_DEFINE_STATIC
+#include "dicxx/detail/fixed_text.hpp"
+#endif
+#include "dicxx/detail/text.hpp"
 #include "dicxx/injector.hpp"
 #include "dicxx/module.hpp"
 #include "dicxx/plan.hpp"
@@ -375,6 +379,14 @@ constexpr Report verify(const Injector& injector, const Module& module, const Ve
 
 // StaticReport is the outcome of a verification during constant evaluation, in a form that
 // outlives it.
+//
+// With std::define_static_string (P3491) the rendered report is a text in static storage, and
+// message is a std::string_view. Without it (the frontend without static reflection) the report
+// keeps its text in itself: message is a text of at most DICXX_STATIC_REPORT_CAPACITY characters
+// that has data() and size(), converts to a std::string_view and compares with one. A report that
+// is longer is cut, and its last line says so and how long it was. Code for both writes
+// std::string_view(report.message) where it needs more of a std::string_view than that.
+#if DICXX_DEFINE_STATIC
 struct StaticReport {
     bool ok;
     // message is the rendered report.
@@ -382,6 +394,15 @@ struct StaticReport {
 
     constexpr explicit operator bool() const noexcept { return ok; }
 };
+#else
+struct StaticReport {
+    bool ok;
+    // message is the rendered report, or the start of one that is longer than the capacity.
+    detail::StaticText message;
+
+    constexpr explicit operator bool() const noexcept { return ok; }
+};
+#endif
 
 // verify_static verifies a module during constant evaluation. It is given the module, or the
 // constexpr function that builds it, and is meant for a static_assert:
@@ -392,21 +413,23 @@ struct StaticReport {
 // The program does not compile unless every activation gives a plan, and the compiler prints the
 // report: the missing component, the path to it, the binding that needs it and a counterexample.
 // The activation is still chosen when the program runs.
-//
-// The rendered report needs static storage, which std::define_static_string (P3491) gives: the
-// frontend without static reflection has no verify_static yet.
 #if DICXX_DEFINE_STATIC
 consteval StaticReport verify_static(const Module& module, const Verification& verification) {
     const Report report = verify(module, verification);
     const std::string message = report.to_string();
     return StaticReport{report.ok(), std::string_view(std::define_static_string(message), message.size())};
 }
+#else
+consteval StaticReport verify_static(const Module& module, const Verification& verification) {
+    const Report report = verify(module, verification);
+    return StaticReport{report.ok(), detail::static_text(report.to_string())};
+}
+#endif
 
 template <std::invocable MakeModule>
     requires std::convertible_to<std::invoke_result_t<MakeModule>, Module>
 consteval StaticReport verify_static(MakeModule make_module, const Verification& verification) {
     return verify_static(Module(make_module()), verification);
 }
-#endif
 
 }  // namespace dicxx

@@ -34,22 +34,16 @@ struct Said {
 namespace spelled_short {
 spelled::Said said();
 dicxx::Locator produce();
-bool finds(const dicxx::Locator& locator);
-// a plan that the compiler made: where the library has plan_static
-#if DICXX_DEFINE_STATIC
 const dicxx::StaticPlan& static_plan();
+bool finds(const dicxx::Locator& locator);
 std::string thaws(const dicxx::StaticPlan& plan);
-#endif
 }  // namespace spelled_short
 
 // defined in spelling_long.cpp, which writes the default out
 namespace spelled_long {
 spelled::Said said();
 dicxx::Locator produce();
-bool finds(const dicxx::Locator& locator);
-// a plan that the compiler made: where the library has plan_static
-#if DICXX_DEFINE_STATIC
 const dicxx::StaticPlan& static_plan();
+bool finds(const dicxx::Locator& locator);
 std::string thaws(const dicxx::StaticPlan& plan);
-#endif
 }  // namespace spelled_long

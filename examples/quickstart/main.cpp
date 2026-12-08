@@ -2,6 +2,7 @@
 // both by the compiler, and a run of each.
 #include <print>
 #include <string>
+#include <string_view>
 
 #include "dicxx/dicxx.hpp"
 
@@ -42,8 +43,11 @@ class Service {
 };
 
 // The ways to assemble it: one axis with two choices, and a binding of the repository for each.
+// dicxx_axis names the axis for what is printed and read; where the compiler has static
+// reflection, the annotation [[=dicxx::named("repo")]] on the enumeration says the same.
 
-enum class [[=dicxx::named("repo")]] Repo { prod, dummy };
+enum class Repo { prod, dummy };
+constexpr auto dicxx_axis(Repo) { return dicxx::AxisDeclaration<Repo>().named("repo"); }
 
 constexpr dicxx::Module app() {
     using namespace dicxx;
@@ -69,7 +73,7 @@ static_assert(wiring.ok, wiring.message);
 
 int main() {
     using namespace dicxx;
-    std::println("{}", mistake.message);
+    std::println("{}", std::string_view(mistake.message));
 
     // the same verification at run time, for a module that is known only then
     std::println("{}", verify(fixed(), Verification().roots<Service>()).to_string());

@@ -245,20 +245,25 @@ constexpr Report App::check(const CheckConfig& config) const {
 // activation, and the compiler prints the report: the role's missing dependency, the path to it
 // and a counterexample.
 //
-// As dicxx::verify_static, it needs std::define_static_string (P3491): the frontend without static
-// reflection has no check_static yet.
+// The report is that of dicxx::verify_static: without std::define_static_string (P3491) it keeps
+// its text in itself, up to DICXX_STATIC_REPORT_CAPACITY characters.
 #if DICXX_DEFINE_STATIC
 consteval StaticReport check_static(const App& app, const CheckConfig& config) {
     const Report report = app.check(config);
     const std::string message = report.to_string();
     return StaticReport{report.ok(), std::string_view(std::define_static_string(message), message.size())};
 }
+#else
+consteval StaticReport check_static(const App& app, const CheckConfig& config) {
+    const Report report = app.check(config);
+    return StaticReport{report.ok(), dicxx::detail::static_text(report.to_string())};
+}
+#endif
 
 template <std::invocable MakeApp>
     requires std::convertible_to<std::invoke_result_t<MakeApp>, App>
 consteval StaticReport check_static(MakeApp make_app, const CheckConfig& config) {
     return check_static(App(make_app()), config);
 }
-#endif
 
 }  // namespace dicxx::roles

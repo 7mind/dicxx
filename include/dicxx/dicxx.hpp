@@ -18,11 +18,7 @@
 #include "dicxx/provider.hpp"
 #include "dicxx/resource.hpp"
 #include "dicxx/set.hpp"
-// plan_static needs static storage for the tables of a plan (P3491), which the frontend without
-// static reflection does not have yet
-#if DICXX_DEFINE_STATIC
 #include "dicxx/static_plan.hpp"
-#endif
 #include "dicxx/subcontext.hpp"
 #include "dicxx/type_id.hpp"
 #include "dicxx/verify.hpp"
